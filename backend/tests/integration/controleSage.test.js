@@ -55,6 +55,7 @@ test('paramètres invalides refusés avant toute lecture de Sage', async () => {
   for (const url of [
     '/api/sage-controle/pieces?sens=paie&nature=bl&from=2026-01-01&to=2026-12-31',
     '/api/sage-controle/pieces?sens=__proto__&nature=bl&from=2026-01-01&to=2026-12-31',
+    '/api/sage-controle/pieces?sens=vente&nature=bl&rubrique=paie&from=2026-01-01&to=2026-12-31',
     '/api/sage-controle/pieces?sens=vente&nature=commande&from=2026-01-01&to=2026-12-31',
     '/api/sage-controle/pieces?sens=vente&nature=bl&from=2026-12-31&to=2026-01-01',
   ]) {

@@ -15,20 +15,57 @@ export const PAGE_SIZE = 100;
 const LECTURE = 'SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;\n';
 const JOURNAL_AN = 'AN';
 
-export const CATEGORIES = ['assurance', 'entreprise', 'visite', 'php', 'personnel', 'comptant'];
+// Rubriques de l'arborescence demandée par la CCG (01/12/2026) :
+// groupe[.sous-groupe].rubrique. Les groupes sans rubrique (assurance,
+// entreprise, comptant) montrent directement leurs comptes.
+export const CATEGORIES = [
+  'php.mutuelle', 'php.visite', 'php.famille', 'php.sc', 'php.medicaments', 'php.tisserins',
+  'hsjm.visite', 'hsjm.frais.personnel', 'hsjm.frais.famille',
+  'assurance', 'entreprise', 'comptant',
+];
 
-// Liste donnée par la CCG (01/12/2026), en codes PAYEURS Sage. Trois codes de sa
-// liste sont des comptes collectifs : 4121100 → payeur 4112150 (WTW),
-// 4217500 → PH17500, 4215000 → PH15000. Modifiable dans l'onglet « Comptes suivis ».
+// Comptes donnés par la CCG, en codes PAYEURS Sage. Trois codes de sa liste sont
+// des comptes collectifs : 4121100 → payeur 4112150 (WTW), 4217500 → PH17500,
+// 4215000 → PH15000. Les Tisserins sont gérés par la PHP. « ONG / Diocèse de
+// Nkongsamba » = deux comptes. Modifiable dans l'onglet « Comptes suivis ».
 export const COMPTES_CCG = [
-  ['4112150', 'assurance'], ['4129100', 'assurance'],
-  ['4128000', 'entreprise'], ['4129000', 'entreprise'], ['4129200', 'entreprise'],
-  ['4125000', 'visite'], ['4126000', 'visite'],
-  ['4122000', 'php'], ['4123000', 'php'], ['4124000', 'php'], ['4127000', 'php'],
-  ['PH17500', 'personnel'], ['PH15000', 'personnel'],
+  ['4127000', 'php.mutuelle'], ['4125000', 'php.visite'], ['4122000', 'php.famille'],
+  ['4123000', 'php.sc'], ['4124000', 'php.medicaments'], ['4128000', 'php.tisserins'],
+  ['4126000', 'hsjm.visite'], ['PH17500', 'hsjm.frais.personnel'], ['PH15000', 'hsjm.frais.famille'],
+  ['4129100', 'assurance'], ['4119359', 'assurance'], ['4112150', 'assurance'], ['4112800', 'assurance'],
+  ['4112700', 'assurance'], ['4119374', 'assurance'],
+  ['4129000', 'entreprise'], ['4129200', 'entreprise'],
   ['4199999', 'comptant'], ['4199994', 'comptant'], ['4199992', 'comptant'], ['4199998', 'comptant'],
   ['4199997', 'comptant'], ['4199993', 'comptant'], ['4199996', 'comptant'], ['4199990', 'comptant'],
 ].map(([code, categorie]) => ({ code, categorie }));
+
+// Anciens comptes encore utilisés dans Sage : rubrique proposée (d'après leur
+// intitulé) dans « Payeurs à classer », jamais ajoutée sans l'accord de la CCG.
+// 4111370 (« Cl. VISITE SYSTEMATIQUE ») : PHP ou HSJM ? Pas de proposition.
+export const SUGGESTIONS = {
+  4111800: 'php.mutuelle', 4111300: 'php.famille', 4111360: 'php.medicaments', 4111350: 'php.sc',
+  4111900: 'php.tisserins', 4111380: 'hsjm.visite',
+};
+
+const ANCIENNES = { php: 'php.mutuelle', visite: 'php.visite', personnel: 'hsjm.frais.personnel' };
+
+/** Liste enregistrée avant l'arborescence (catégories à plat) → rubriques actuelles. */
+export function adapterComptes(list) {
+  return list.map(({ code, categorie }) => {
+    const defaut = COMPTES_CCG.find((c) => c.code === code)?.categorie || SUGGESTIONS[code];
+    return { code, categorie: CATEGORIES.includes(categorie) ? categorie : defaut || ANCIENNES[categorie] || 'entreprise' };
+  });
+}
+
+export const RUBRIQUE_TOUT = 'tout';
+/** Codes d'une rubrique et de ses sous-rubriques ; « tout » = tous les groupes sauf les payants comptant. */
+export function codesDeRubrique(comptes, rubrique) {
+  return comptes
+    .filter(({ categorie: k }) => (rubrique === RUBRIQUE_TOUT ? k !== 'comptant' : k === rubrique || k.startsWith(`${rubrique}.`)))
+    .map((c) => c.code);
+}
+/** Rubrique ou groupe existant (ex. « php », « hsjm.frais », « assurance »). */
+export const isRubrique = (r) => r === RUBRIQUE_TOUT || (!!r && CATEGORIES.some((k) => k === r || k.startsWith(`${r}.`)));
 
 // Types de pièces Sage proposés à l'écran, par domaine (0 ventes, 1 achats)
 export const NATURES = {
@@ -210,6 +247,7 @@ export async function fetchAClasser(pool, codes) {
     GROUP BY E.CT_NumPayeur HAVING COUNT(DISTINCT E.DO_Tiers) >= 5 ORDER BY SUM(E.DO_TotalTTC) DESC`);
   return r.recordset.map((x) => ({
     code: normCode(x.code), nom: str(x.nom), factures: num(x.factures), patients: num(x.patients), montant: num(x.ttc), derniere: iso(x.derniere),
+    suggestion: SUGGESTIONS[normCode(x.code)] || null,
   }));
 }
 

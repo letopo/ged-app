@@ -10,6 +10,7 @@ import { openSagePool } from '../utils/sageFactureSync.js';
 import { getUserPosteCodes } from '../utils/posteResolver.js';
 import {
   COMPTES_CCG, NATURES, PAGE_SIZE, PREMIERE_ANNEE, normAnnee, normCode, normComptes, isCode, isPiece,
+  adapterComptes, codesDeRubrique, isRubrique,
   fetchTiers, fetchVue, fetchAClasser, fetchPieces, fetchPiece, fetchEcritures,
 } from '../utils/sageControle.js';
 
@@ -47,7 +48,7 @@ async function withSage(tenantId, fn) {
 
 async function comptesSuivis(tenantId) {
   const row = await TenantSettings.findOne({ where: { tenantId }, attributes: ['sageControleComptes'] });
-  return Array.isArray(row?.sageControleComptes) ? row.sageControleComptes : COMPTES_CCG;
+  return Array.isArray(row?.sageControleComptes) ? adapterComptes(row.sageControleComptes) : COMPTES_CCG;
 }
 
 // Fiche consultable : un payeur suivi, ou un fournisseur. Jamais un autre compte
@@ -74,11 +75,12 @@ export const getVue = guard(async (req, res) => {
   res.json({ success: true, ...hit.data, premiereAnnee: PREMIERE_ANNEE, generatedAt: new Date(hit.at).toISOString() });
 });
 
-// GET /api/sage-controle/pieces?sens=&nature=&tiers=|categories=&from=&to=&q=&page=
+// GET /api/sage-controle/pieces?sens=&nature=&tiers=|rubrique=&from=&to=&q=&page=
 export const getPieces = guard(async (req, res) => {
   const { sens, nature, from, to, q } = req.query;
   if (!Object.hasOwn(NATURES, String(sens)) || !Object.hasOwn(NATURES[sens].types, String(nature))) throw httpError(400, 'Type de pièce invalide.');
   if (!isoDate(from) || !isoDate(to) || from > to) throw httpError(400, 'Période invalide.');
+  if (sens === 'vente' && !req.query.tiers && !isRubrique(String(req.query.rubrique || ''))) throw httpError(400, 'Rubrique invalide.');
   const page = pageOf(req.query.page);
   const data = await withSage(req.tenantId, async (pool) => {
     let codes = null; // achats : tous les fournisseurs
@@ -87,8 +89,7 @@ export const getPieces = guard(async (req, res) => {
       if ((tiers.type === 1) !== (sens === 'achat')) throw httpError(400, 'Ce compte ne correspond pas à ce type de pièce.');
       codes = [tiers.code];
     } else if (sens === 'vente') {
-      const categories = String(req.query.categories || '').split(',').filter(Boolean);
-      codes = (await comptesSuivis(req.tenantId)).filter((c) => categories.includes(c.categorie)).map((c) => c.code);
+      codes = codesDeRubrique(await comptesSuivis(req.tenantId), String(req.query.rubrique));
     }
     return fetchPieces(pool, { sens, nature, codes, from, to, q, page });
   });

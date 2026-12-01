@@ -1601,6 +1601,18 @@ const RELEASE_NOTES = [
       'La vue d’ensemble résume les points à regarder. L’onglet « Comptes suivis » montre les payeurs qui restent à classer. Chaque tableau s’exporte en Excel, et rien n’est modifié dans Sage.',
     ],
   },
+  {
+    id: '2026-12-01-controle-sage-arborescence',
+    date: '2026-12-01',
+    target: '/controle-sage',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).includes('controle_sage')),
+    title: 'Contrôle Sage : un menu par groupe',
+    items: [
+      'Le nouvel onglet « Contrôle » range les comptes par groupe : PHP, HSJM, Assurances, Entreprises et Payants comptant. Cliquez sur un groupe pour l’ouvrir, puis choisissez l’élément à contrôler.',
+      'Le total des factures de l’année et le total des BL non facturés s’affichent aussitôt à côté. Cliquez sur un total pour voir les pièces.',
+      'Ascoma, Chanas, le Diocèse de Nkongsamba et ONG-SOPRED sont ajoutés aux Assurances. Les Tisserins sont maintenant dans PHP.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
