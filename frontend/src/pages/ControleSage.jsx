@@ -6,12 +6,41 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
-import { AlertCircle, Download, Info, Loader, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { AlertCircle, ChevronDown, ChevronRight, Download, Info, Loader, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { controleSageAPI } from '../services/phpService';
 import { exportTablesToExcel } from '../utils/tableToExcel';
 
-const CATEGORIES = { assurance: 'Assurances', entreprise: 'Entreprises', visite: 'Visites systématiques', php: 'PHP', personnel: 'Personnel (RH)', comptant: 'Payants comptant' };
+// Arborescence demandée par la CCG. Les clés sont celles du serveur
+// (utils/sageControle.js) ; une rubrique sans enfants montre ses comptes si elle
+// en a plusieurs, et « parCompte » les montre toujours (Olea, Ascoma…).
+const ARBRE = [
+  { key: 'php', label: 'PHP', enfants: [
+    { key: 'php.mutuelle', label: 'Mutuelle' }, { key: 'php.visite', label: 'Visite systématique' },
+    { key: 'php.famille', label: 'Famille' }, { key: 'php.sc', label: 'S/C PHP' },
+    { key: 'php.medicaments', label: 'Médicaments' }, { key: 'php.tisserins', label: 'Tisserins' },
+  ] },
+  { key: 'hsjm', label: 'HSJM', enfants: [
+    { key: 'hsjm.visite', label: 'Visite systématique' },
+    { key: 'hsjm.frais', label: 'Frais médicaux', enfants: [
+      { key: 'hsjm.frais.personnel', label: 'Personnel' }, { key: 'hsjm.frais.famille', label: 'Famille' },
+    ] },
+  ] },
+  { key: 'assurance', label: 'Assurances', parCompte: true },
+  { key: 'entreprise', label: 'Entreprises', parCompte: true },
+  { key: 'comptant', label: 'Payants comptant', parCompte: true },
+];
+const TOUT = 'tout'; // tous les groupes sauf les payants comptant
+const groupeDe = (c) => c.categorie.split('.')[0];
+// Rubriques où l'on peut ranger un compte : { 'hsjm.frais.famille': ['HSJM', 'Frais médicaux', 'Famille'], … }
+const CHEMINS = {};
+const lister = (defs, parents = []) => defs.forEach((d) => {
+  const chemin = [...parents, d.label];
+  if (d.enfants) lister(d.enfants, chemin); else CHEMINS[d.key] = chemin;
+});
+lister(ARBRE);
+const chemin = (k, t) => (CHEMINS[k] || [k]).map((x) => t(x)).join(' › ');
+
 const NATURES = {
   vente: { facture: 'Factures', bl: 'BL non facturés' },
   achat: { facture: 'Factures', commande: 'Bons de commande', reception: 'Bons de réception' },
@@ -41,7 +70,7 @@ function Kpi({ label, value, help, onClick }) {
   const Tag = onClick ? 'button' : 'div';
   return (
     <Tag type={onClick ? 'button' : undefined} onClick={onClick} className="ged-card" data-export-kpi={label}
-      style={{ padding: 14, textAlign: 'left', color: 'var(--fg)', cursor: onClick ? 'pointer' : 'default', font: 'inherit' }}>
+      style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-start', padding: 14, textAlign: 'left', color: 'var(--fg)', cursor: onClick ? 'pointer' : 'default', font: 'inherit' }}>
       <div style={{ fontSize: 12.5, color: 'var(--fg-muted)' }}>{label}</div>
       <div data-kpi-value style={{ fontSize: 22, fontWeight: 750, margin: '2px 0' }}>{value}</div>
       <div style={{ fontSize: 12, color: 'var(--fg-muted)' }}>{help}</div>
@@ -147,37 +176,35 @@ function Lignes({ sens, piece, t }) {
   );
 }
 
-function Pieces({ sens, natureInitiale = 'facture', tiers, categories = [], annee, t }) {
-  const [nature, setNature] = useState(natureInitiale);
+function Pieces({ sens, natureFixe, tiers, rubrique, annee, t }) {
+  const [nature, setNature] = useState(natureFixe || 'facture');
   // Les pièces ouvertes (BL, commandes, réceptions) peuvent être anciennes : toutes dates
   const periode = (n) => (n === 'facture' ? { from: `${annee}-01-01`, to: `${annee}-12-31` } : { from: '2000-01-01', to: today() });
-  const [dates, setDates] = useState(() => periode(natureInitiale));
+  const [dates, setDates] = useState(() => periode(nature));
   const [saisie, setSaisie] = useState('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState(null);
   const [state, setState] = useState({ loading: true });
-  const cats = categories.join(',');
 
   useEffect(() => { setDates(periode(nature)); setPage(1); }, [annee]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setPage(1); }, [cats]);
   useEffect(() => { const id = setTimeout(() => { setQ(saisie.trim()); setPage(1); }, 400); return () => clearTimeout(id); }, [saisie]);
   useEffect(() => {
     let actif = true;
     setState({ loading: true }); setOpen(null);
-    controleSageAPI.pieces({ sens, nature, ...(tiers ? { tiers } : { categories: cats }), ...dates, q, page })
+    controleSageAPI.pieces({ sens, nature, ...(tiers ? { tiers } : rubrique ? { rubrique } : {}), ...dates, q, page })
       .then((r) => actif && setState({ data: r.data }))
       .catch((e) => actif && setState({ error: errMsg(e, t) }));
     return () => { actif = false; };
-  }, [sens, nature, tiers, cats, dates, q, page]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sens, nature, tiers, rubrique, dates, q, page]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { data, error, loading } = state;
   return (
     <>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-        <select aria-label={t('Type de pièce')} value={nature} onChange={(e) => { setNature(e.target.value); setDates(periode(e.target.value)); setPage(1); }} style={field}>
+        {!natureFixe && <select aria-label={t('Type de pièce')} value={nature} onChange={(e) => { setNature(e.target.value); setDates(periode(e.target.value)); setPage(1); }} style={field}>
           {Object.entries(NATURES[sens]).map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}
-        </select>
+        </select>}
         <input type="date" aria-label={t('Du')} value={dates.from} max={dates.to} onChange={(e) => { if (e.target.value) { setDates((d) => ({ ...d, from: e.target.value })); setPage(1); } }} style={field} />
         <input type="date" aria-label={t('Au')} value={dates.to} min={dates.from} onChange={(e) => { if (e.target.value) { setDates((d) => ({ ...d, to: e.target.value })); setPage(1); } }} style={field} />
         <input value={saisie} onChange={(e) => setSaisie(e.target.value)} aria-label={t('Rechercher')} placeholder={sens === 'vente' ? t('N° de pièce, service ou patient…') : t('N° de pièce, référence ou fournisseur…')} style={{ ...field, flex: '1 1 220px' }} />
@@ -271,39 +298,157 @@ function Ecritures({ code, annee, t }) {
   );
 }
 
-// ── Fiche d'un client ou d'un fournisseur ────────────────────────────────────
-function Fiche({ tiers, sens, annee, onClose, t }) {
+// ── Fiche d'un fournisseur ───────────────────────────────────────────────────
+function FicheFournisseur({ tiers, annee, onClose, t }) {
   const [tab, setTab] = useState('resume');
-  const f = sens === 'achat';
   return (
     <>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12 }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 18, fontWeight: 700 }}>{tiers.nom || tiers.code}</div>
-          <div style={{ fontSize: 12.5, color: 'var(--fg-muted)' }}>{tiers.code} · {f ? t('Fournisseur') : t(CATEGORIES[tiers.categorie])} · {annee}</div>
+          <div style={{ fontSize: 12.5, color: 'var(--fg-muted)' }}>{tiers.code} · {t('Fournisseur')} · {annee}</div>
         </div>
         <button type="button" style={btn} onClick={onClose}><X size={14} /> {t('Fermer la fiche')}</button>
       </div>
-      <Tabs value={tab} onChange={setTab} tabs={[['resume', t('Résumé')], ['pieces', f ? t('Factures et commandes') : t('Factures et BL')], ['ecritures', t('Écritures comptables')]]} />
+      <Tabs value={tab} onChange={setTab} tabs={[['resume', t('Résumé')], ['pieces', t('Factures et commandes')], ['ecritures', t('Écritures comptables')]]} />
       {tab === 'resume' && (
         <>
           <Kpis>
             <Kpi label={t('Facturé (Gescom)')} value={fmt(tiers.factures.montant)} help={t('{{n}} factures, dont {{p}} pas encore en Compta', { n: fmt(tiers.factures.nb), p: fmt(tiers.factures.nonCompta.nb) })} />
-            {f ? (
-              <>
-                <Kpi label={t('Bons de commande ouverts')} value={fmt(tiers.commandes.montant)} help={t('{{n}} bons, toutes dates', { n: fmt(tiers.commandes.nb) })} />
-                <Kpi label={t('Réceptions non facturées')} value={fmt(tiers.receptions.montant)} help={t('{{n}} bons, toutes dates', { n: fmt(tiers.receptions.nb) })} />
-              </>
-            ) : <Kpi label={t('BL non facturés')} value={fmt(tiers.bl.montant)} help={t('{{n}} BL, dont {{p}} de plus de 30 jours', { n: fmt(tiers.bl.nb), p: fmt(tiers.bl.nb30) })} />}
-            <Kpi label={f ? t('Solde dû au fournisseur') : t('Solde dû par le client')} value={fmt(tiers.compta.solde)} help={t('Dernier règlement : {{d}}', { d: fmtDate(tiers.compta.dernierReglement) })} />
+            <Kpi label={t('Bons de commande ouverts')} value={fmt(tiers.commandes.montant)} help={t('{{n}} bons, toutes dates', { n: fmt(tiers.commandes.nb) })} />
+            <Kpi label={t('Réceptions non facturées')} value={fmt(tiers.receptions.montant)} help={t('{{n}} bons, toutes dates', { n: fmt(tiers.receptions.nb) })} />
+            <Kpi label={t('Solde dû au fournisseur')} value={fmt(tiers.compta.solde)} help={t('Dernier règlement : {{d}}', { d: fmtDate(tiers.compta.dernierReglement) })} />
           </Kpis>
-          <CalculSolde compta={tiers.compta} fournisseur={f} t={t} />
+          <CalculSolde compta={tiers.compta} fournisseur t={t} />
           <Mensuel lignes={[tiers]} annee={annee} title={t('Facturé par mois (FCFA)')} t={t} />
         </>
       )}
-      {tab === 'pieces' && <Pieces sens={sens} tiers={tiers.code} annee={annee} t={t} />}
+      {tab === 'pieces' && <Pieces sens="achat" tiers={tiers.code} annee={annee} t={t} />}
       {tab === 'ecritures' && <Ecritures code={tiers.code} annee={annee} t={t} />}
     </>
+  );
+}
+
+// ── Contrôle : arborescence à gauche, élément choisi à droite ────────────────
+function construireArbre(clients, t) {
+  const compte = (parent, c) => ({ key: `${parent.key}:${c.code}`, label: c.nom || `${c.code} (${t('introuvable dans Sage')})`, chemin: [...parent.chemin, parent.label], comptes: [c], enfants: [] });
+  const noeud = (d, parents) => {
+    const n = { key: d.key, rubrique: d.key, label: t(d.label), chemin: parents, enfants: [] };
+    if (d.enfants) {
+      n.enfants = d.enfants.map((e) => noeud(e, [...parents, n.label]));
+      n.comptes = n.enfants.flatMap((e) => e.comptes);
+    } else {
+      n.comptes = clients.filter((c) => c.categorie === d.key).sort((a, b) => (a.nom || a.code).localeCompare(b.nom || b.code, 'fr'));
+      if (d.parCompte || n.comptes.length > 1) n.enfants = n.comptes.map((c) => compte(n, c));
+    }
+    return n;
+  };
+  const groupes = ARBRE.map((d) => noeud(d, []));
+  const suivis = groupes.filter((g) => g.key !== 'comptant');
+  return { key: TOUT, rubrique: TOUT, label: t('Tous (hors payants comptant)'), chemin: [], enfants: suivis, comptes: suivis.flatMap((g) => g.comptes), groupes };
+}
+const aplatir = (nodes) => nodes.flatMap((n) => [n, ...aplatir(n.enfants)]);
+const totaux = (n) => ({
+  nbFactures: sum(n.comptes, (c) => c.factures.nb), factures: sum(n.comptes, (c) => c.factures.montant),
+  nbBl: sum(n.comptes, (c) => c.bl.nb), bl: sum(n.comptes, (c) => c.bl.montant), solde: sum(n.comptes, (c) => c.compta.solde),
+});
+
+function Branche({ node, niveau = 0, sel, ouverts, onChoose, t }) {
+  const ouvrable = node.enfants.length > 0;
+  const ouvert = ouvrable && ouverts.includes(node.key);
+  const actif = sel === node.key;
+  const tot = totaux(node);
+  const Icone = ouvert ? ChevronDown : ChevronRight;
+  return (
+    <li>
+      <button type="button" aria-expanded={ouvrable ? ouvert : undefined} aria-current={actif ? 'true' : undefined} onClick={() => onChoose(node, ouvrable)}
+        style={{ display: 'flex', alignItems: 'flex-start', gap: 6, width: '100%', border: 'none', borderRadius: 'var(--radius-2)', padding: `8px 8px 8px ${8 + niveau * 16}px`, textAlign: 'left', cursor: 'pointer', font: 'inherit', background: actif ? 'var(--brand-soft)' : 'none', color: actif ? 'var(--brand-fg)' : 'var(--fg)' }}>
+        <span style={{ width: 16, flexShrink: 0, paddingTop: 2 }}>{ouvrable && <Icone size={15} />}</span>
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: 'block', fontSize: 13.5, fontWeight: actif || niveau === 0 ? 650 : 500, overflowWrap: 'anywhere' }}>{node.label}</span>
+          <span style={{ display: 'block', fontSize: 11.5, color: 'var(--fg-muted)' }}>{t('Factures {{f}} · BL {{b}}', { f: fmtM(tot.factures), b: fmtM(tot.bl) })}</span>
+        </span>
+      </button>
+      {ouvert && (
+        <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          {node.enfants.map((e) => <Branche key={e.key} node={e} niveau={niveau + 1} sel={sel} ouverts={ouverts} onChoose={onChoose} t={t} />)}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+function Element({ node, annee, onChoose, t }) {
+  const [tab, setTab] = useState('resume');
+  // Un seul compte : on ajoute le calcul du solde et les écritures comptables
+  const compte = !node.enfants.length && node.comptes.length === 1 ? node.comptes[0] : null;
+  const tot = totaux(node);
+  const cible = compte ? { tiers: compte.code } : { rubrique: node.rubrique };
+  if (!node.comptes.length) return <div className="ged-card" style={{ padding: 20, fontSize: 13.5, color: 'var(--fg-muted)' }}>{t('Aucun compte dans « {{x}} ». Ajoutez-en un dans l’onglet « Comptes suivis ».', { x: node.label })}</div>;
+  if (compte?.introuvable) return <div className="ged-card" style={{ padding: 20, fontSize: 13.5, color: 'var(--fg-muted)' }}>{t('Le compte {{c}} est introuvable dans Sage.', { c: compte.code })}</div>;
+  return (
+    <>
+      <div style={{ marginBottom: 12 }}>
+        {node.chemin.length > 0 && <div style={{ fontSize: 12.5, color: 'var(--fg-muted)' }}>{node.chemin.join(' › ')}</div>}
+        <div style={{ fontSize: 18, fontWeight: 700 }}>{node.label}</div>
+        <div style={{ fontSize: 12.5, color: 'var(--fg-muted)' }}>{compte ? `${compte.code}${compte.nom && compte.nom !== node.label ? ` · ${compte.nom}` : ''}` : t('{{n}} comptes', { n: node.comptes.length })}</div>
+      </div>
+      <Kpis>
+        <Kpi label={t('Total factures {{a}}', { a: annee })} value={`${fmt(tot.factures)} FCFA`} help={t('{{n}} factures · voir la liste', { n: fmt(tot.nbFactures) })} onClick={() => setTab('facture')} />
+        <Kpi label={t('Total BL non facturés')} value={`${fmt(tot.bl)} FCFA`} help={t('{{n}} BL, toutes dates · voir la liste', { n: fmt(tot.nbBl) })} onClick={() => setTab('bl')} />
+        <Kpi label={t('Solde dû')} value={`${fmt(tot.solde)} FCFA`} help={compte ? t('Dernier règlement : {{d}}', { d: fmtDate(compte.compta.dernierReglement) }) : t('Solde net en Compta, reports compris')} />
+      </Kpis>
+      <Tabs value={tab} onChange={setTab} tabs={[['resume', t('Résumé')], ['facture', t('Factures')], ['bl', t('BL non facturés')], ...(compte ? [['ecritures', t('Écritures comptables')]] : [])]} />
+      {tab === 'resume' && (
+        <>
+          {node.enfants.length > 0 && (
+            <div className="ged-card" style={{ overflowX: 'auto', marginBottom: 14 }} data-export-title={t('Détail')}>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead><tr><th style={th}>{t('Élément')}</th><th style={thR}>{t('Nb factures')}</th><th style={thR}>{t('Total factures')}</th><th style={thR}>{t('Nb BL')}</th><th style={thR}>{t('Total BL')}</th><th style={thR}>{t('Solde dû')}</th></tr></thead>
+                <tbody>{node.enfants.map((e) => {
+                  const x = totaux(e);
+                  return <tr key={e.key}><td style={td}><button type="button" style={link} onClick={() => onChoose(e)}>{e.label}</button></td><td style={tdR}>{fmt(x.nbFactures)}</td><td style={tdR}>{fmt(x.factures)}</td><td style={tdR}>{fmt(x.nbBl)}</td><td style={tdR}>{fmt(x.bl)}</td><td style={tdR}>{fmt(x.solde)}</td></tr>;
+                })}</tbody>
+                <tfoot><tr>{[t('Total'), fmt(tot.nbFactures), fmt(tot.factures), fmt(tot.nbBl), fmt(tot.bl), fmt(tot.solde)].map((v, i) => <td key={i} style={{ ...(i ? tdR : td), fontWeight: 700 }}>{v}</td>)}</tr></tfoot>
+              </table>
+            </div>
+          )}
+          {compte && <CalculSolde compta={compte.compta} t={t} />}
+          <Mensuel lignes={node.comptes} annee={annee} title={t('Facturé par mois (FCFA)')} t={t} />
+        </>
+      )}
+      {tab === 'facture' && <Pieces key="facture" sens="vente" natureFixe="facture" {...cible} annee={annee} t={t} />}
+      {tab === 'bl' && <Pieces key="bl" sens="vente" natureFixe="bl" {...cible} annee={annee} t={t} />}
+      {tab === 'ecritures' && compte && <Ecritures code={compte.code} annee={annee} t={t} />}
+    </>
+  );
+}
+
+function Controle({ clients, annee, sel, setSel, zone, t }) {
+  const racine = useMemo(() => construireArbre(clients, t), [clients, t]);
+  const noeuds = useMemo(() => [racine, ...aplatir(racine.groupes)], [racine]);
+  const node = noeuds.find((n) => n.key === sel) || racine;
+  // Ancêtres d'un élément : un seul groupe reste ouvert, le menu reste court
+  const ancetres = (n) => noeuds.filter((x) => x !== racine && x.key !== n.key && aplatir(x.enfants).includes(n)).map((x) => x.key);
+  const [ouverts, setOuverts] = useState(() => [...ancetres(node), node.key]);
+  const choisir = (n, basculer = false) => {
+    // Recliquer sur l'élément affiché le referme
+    const fermer = basculer && n.key === node.key && ouverts.includes(n.key);
+    setOuverts(fermer ? ancetres(n) : [...ancetres(n), n.key]);
+    setSel(n.key);
+  };
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
+      <nav aria-label={t('Éléments à contrôler')} className="ged-card" style={{ flex: '1 1 250px', maxWidth: '100%', padding: 8 }}>
+        <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+          <Branche node={{ ...racine, enfants: [] }} sel={node.key} ouverts={ouverts} onChoose={() => choisir(racine)} t={t} />
+          {racine.groupes.map((g) => <Branche key={g.key} node={g} sel={node.key} ouverts={ouverts} onChoose={choisir} t={t} />)}
+        </ul>
+      </nav>
+      <div ref={zone} style={{ flex: '999 1 560px', minWidth: 'min(100%, 480px)', maxWidth: '100%' }}>
+        <Element key={node.key} node={node} annee={annee} onChoose={choisir} t={t} />
+      </div>
+    </div>
   );
 }
 
@@ -330,15 +475,15 @@ function aRetenir(clients, fournisseurs, t) {
   return out;
 }
 
-function Vue({ clients, fournisseurs, annee, go, t }) {
+function Vue({ clients, fournisseurs, annee, go, controler, t }) {
   const points = aRetenir(clients, fournisseurs, t);
-  const parCat = Object.keys(CATEGORIES).map((k) => [k, clients.filter((c) => c.categorie === k)]).filter(([, l]) => l.length);
+  const parGroupe = ARBRE.map((g) => [g, clients.filter((c) => groupeDe(c) === g.key)]).filter(([, l]) => l.length);
   return (
     <>
       <Kpis>
-        <Kpi label={t('Facturé aux clients')} value={`${fmtM(sum(clients, (c) => c.factures.montant))} FCFA`} help={t('{{n}} factures en {{a}} (Gescom)', { n: fmt(sum(clients, (c) => c.factures.nb)), a: annee })} onClick={() => go('clients')} />
-        <Kpi label={t('BL non facturés')} value={`${fmtM(sum(clients, (c) => c.bl.montant))} FCFA`} help={t('{{n}} BL à ce jour, toutes dates', { n: fmt(sum(clients, (c) => c.bl.nb)) })} onClick={() => go('ventes')} />
-        <Kpi label={t('Solde dû par les clients')} value={`${fmtM(sum(clients, (c) => c.compta.solde))} FCFA`} help={t('Solde net en Compta, reports compris')} onClick={() => go('clients')} />
+        <Kpi label={t('Facturé aux clients')} value={`${fmtM(sum(clients, (c) => c.factures.montant))} FCFA`} help={t('{{n}} factures en {{a}} (Gescom)', { n: fmt(sum(clients, (c) => c.factures.nb)), a: annee })} onClick={() => controler(TOUT)} />
+        <Kpi label={t('BL non facturés')} value={`${fmtM(sum(clients, (c) => c.bl.montant))} FCFA`} help={t('{{n}} BL à ce jour, toutes dates', { n: fmt(sum(clients, (c) => c.bl.nb)) })} onClick={() => controler(TOUT)} />
+        <Kpi label={t('Solde dû par les clients')} value={`${fmtM(sum(clients, (c) => c.compta.solde))} FCFA`} help={t('Solde net en Compta, reports compris')} onClick={() => controler(TOUT)} />
         <Kpi label={t('Solde dû aux fournisseurs')} value={`${fmtM(sum(fournisseurs, (x) => x.compta.solde))} FCFA`} help={t('Solde net en Compta, reports compris')} onClick={() => go('fournisseurs')} />
       </Kpis>
       {points.length > 0 && (
@@ -348,11 +493,11 @@ function Vue({ clients, fournisseurs, annee, go, t }) {
         </div>
       )}
       <Mensuel lignes={clients} annee={annee} title={t('Facturé aux clients par mois (FCFA)')} t={t} />
-      <div className="ged-card" style={{ overflowX: 'auto' }} data-export-title={t('Par catégorie')}>
+      <div className="ged-card" style={{ overflowX: 'auto' }} data-export-title={t('Par groupe')}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr><th style={th}>{t('Catégorie')}</th><th style={thR}>{t('Facturé')}</th><th style={thR}>{t('BL non facturés')}</th><th style={thR}>{t('Règlements')}</th><th style={thR}>{t('Solde')}</th></tr></thead>
-          <tbody>{parCat.map(([k, l]) => (
-            <tr key={k}><td style={td}>{t(CATEGORIES[k])}</td><td style={tdR}>{fmt(sum(l, (c) => c.factures.montant))}</td><td style={tdR}>{fmt(sum(l, (c) => c.bl.montant))}</td><td style={tdR}>{fmt(sum(l, (c) => c.compta.reglements))}</td><td style={{ ...tdR, fontWeight: 700 }}>{fmt(sum(l, (c) => c.compta.solde))}</td></tr>
+          <thead><tr><th style={th}>{t('Groupe')}</th><th style={thR}>{t('Facturé')}</th><th style={thR}>{t('BL non facturés')}</th><th style={thR}>{t('Règlements')}</th><th style={thR}>{t('Solde')}</th></tr></thead>
+          <tbody>{parGroupe.map(([g, l]) => (
+            <tr key={g.key}><td style={td}><button type="button" style={link} onClick={() => controler(g.key)}>{t(g.label)}</button></td><td style={tdR}>{fmt(sum(l, (c) => c.factures.montant))}</td><td style={tdR}>{fmt(sum(l, (c) => c.bl.montant))}</td><td style={tdR}>{fmt(sum(l, (c) => c.compta.reglements))}</td><td style={{ ...tdR, fontWeight: 700 }}>{fmt(sum(l, (c) => c.compta.solde))}</td></tr>
           ))}</tbody>
         </table>
       </div>
@@ -360,15 +505,13 @@ function Vue({ clients, fournisseurs, annee, go, t }) {
   );
 }
 
-// ── Listes clients et fournisseurs ───────────────────────────────────────────
-function Liste({ sens, lignes, onOpen, t }) {
+// ── Liste des fournisseurs ───────────────────────────────────────────────────
+function Fournisseurs({ lignes, onOpen, t }) {
   const [q, setQ] = useState('');
-  const f = sens === 'achat';
   const needle = q.trim().toLowerCase();
   const vues = lignes.filter((l) => !needle || `${l.nom || ''} ${l.code}`.toLowerCase().includes(needle)).sort((a, b) => b.compta.solde - a.compta.solde);
   const cols = [
-    [t('Facturé'), (l) => l.factures.montant],
-    ...(f ? [[t('Commandes'), (l) => l.commandes.montant], [t('Réceptions'), (l) => l.receptions.montant]] : [[t('BL non facturés'), (l) => l.bl.montant]]),
+    [t('Facturé'), (l) => l.factures.montant], [t('Commandes'), (l) => l.commandes.montant], [t('Réceptions'), (l) => l.receptions.montant],
     [t('Report'), (l) => l.compta.report], [t('Règlements'), (l) => l.compta.reglements], [t('Op. diverses'), (l) => l.compta.od],
     [t('Solde dû'), (l) => l.compta.solde],
   ];
@@ -379,16 +522,16 @@ function Liste({ sens, lignes, onOpen, t }) {
         <input value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Rechercher')} placeholder={t('Nom ou numéro de compte…')} style={{ ...field, width: '100%', paddingLeft: 30, boxSizing: 'border-box' }} />
       </div>
       <div data-export-note style={{ fontSize: 13, color: 'var(--fg-muted)', marginBottom: 8 }}>
-        {t('« Facturé » vient de la Gescom. Le report, les règlements, les opérations diverses et le solde viennent de la Compta. Cliquez sur un nom pour ouvrir sa fiche.')}
+        {t('« Facturé », les commandes et les réceptions viennent de la Gescom. Le report, les règlements, les opérations diverses et le solde viennent de la Compta. Cliquez sur un nom pour ouvrir sa fiche.')}
       </div>
       <div className="ged-card" style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead><tr><th style={th}>{f ? t('Fournisseur') : t('Client')}</th><th style={th}>{f ? t('Collectif') : t('Catégorie')}</th>{cols.map(([l]) => <th key={l} style={thR}>{l}</th>)}<th style={th}>{t('Dernier règlement')}</th></tr></thead>
+          <thead><tr><th style={th}>{t('Fournisseur')}</th><th style={th}>{t('Collectif')}</th>{cols.map(([l]) => <th key={l} style={thR}>{l}</th>)}<th style={th}>{t('Dernier règlement')}</th></tr></thead>
           <tbody>
             {vues.map((l) => (
               <tr key={l.code}>
-                <td style={td}>{l.introuvable ? <span>{l.code} · {t('introuvable dans Sage')}</span> : <button type="button" style={link} onClick={() => onOpen(l.code)}>{l.nom || l.code}</button>}<div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>{l.code}</div></td>
-                <td style={td}>{f ? l.collectif : t(CATEGORIES[l.categorie])}</td>
+                <td style={td}><button type="button" style={link} onClick={() => onOpen(l.code)}>{l.nom || l.code}</button><div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>{l.code}</div></td>
+                <td style={td}>{l.collectif}</td>
                 {cols.map(([label, get], i) => <td key={label} style={{ ...tdR, fontWeight: i === cols.length - 1 ? 700 : 400 }}>{fmt(get(l))}</td>)}
                 <td style={{ ...td, whiteSpace: 'nowrap' }}>{fmtDate(l.compta.dernierReglement)}</td>
               </tr>
@@ -421,29 +564,31 @@ function Comptes({ clients, onSaved, t }) {
   };
   const actuels = clients.map(({ code: c, categorie: k }) => ({ code: c, categorie: k }));
   const ajouter = (c, k) => save([...actuels.filter((x) => x.code !== c), { code: c, categorie: k }]);
-  const options = Object.entries(CATEGORIES).map(([k, l]) => <option key={k} value={k}>{t(l)}</option>);
+  const options = Object.keys(CHEMINS).map((k) => <option key={k} value={k}>{chemin(k, t)}</option>);
+  // Ancien compte au nom explicite : rubrique proposée, à valider avec « Suivre »
+  const choixDe = (p) => choix[p.code] ?? p.suggestion ?? '';
 
   return (
     <>
       <div style={{ fontSize: 13, color: 'var(--fg-muted)', marginBottom: 12 }}>
-        {t('Les ventes sont classées par compte payeur. Ces choix sont enregistrés dans la GED pour toutes les personnes qui ont accès à cette page. Rien ne change dans Sage. Les fournisseurs sont tous affichés automatiquement.')}
+        {t('Les ventes sont classées par compte payeur, dans les rubriques du menu « Contrôle ». Ces choix sont enregistrés dans la GED pour toutes les personnes qui ont accès à cette page. Rien ne change dans Sage. Les fournisseurs sont tous affichés automatiquement.')}
       </div>
       {error && <ErrorBox>{error}</ErrorBox>}
       <div className="ged-card" style={{ padding: 14, marginBottom: 14 }}>
         <strong style={{ fontSize: 14 }}>{t('Payeurs à classer')}</strong>
-        <div style={{ fontSize: 12.5, color: 'var(--fg-muted)', margin: '4px 0 8px' }}>{t('Ces comptes paient pour au moins 5 patients depuis 2022, mais ne sont pas suivis : leurs montants ne sont dans aucun total.')}</div>
+        <div style={{ fontSize: 12.5, color: 'var(--fg-muted)', margin: '4px 0 8px' }}>{t('Ces comptes paient pour au moins 5 patients depuis 2022, mais ne sont pas suivis : leurs montants ne sont dans aucun total. Pour certains anciens comptes, une rubrique est proposée : vérifiez-la, puis cliquez sur « Suivre ».')}</div>
         {!payeurs ? <Spinner /> : (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-              <thead><tr><th style={th}>{t('Payeur')}</th><th style={thR}>{t('Patients')}</th><th style={thR}>{t('Factures')}</th><th style={thR}>{t('Montant depuis 2022')}</th><th style={th}>{t('Dernière facture')}</th><th style={th}>{t('Catégorie')}</th></tr></thead>
+              <thead><tr><th style={th}>{t('Payeur')}</th><th style={thR}>{t('Patients')}</th><th style={thR}>{t('Factures')}</th><th style={thR}>{t('Montant depuis 2022')}</th><th style={th}>{t('Dernière facture')}</th><th style={th}>{t('Rubrique')}</th></tr></thead>
               <tbody>
                 {payeurs.map((p) => (
                   <tr key={p.code}>
                     <td style={td}>{p.nom}<div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>{p.code}</div></td>
                     <td style={tdR}>{fmt(p.patients)}</td><td style={tdR}>{fmt(p.factures)}</td><td style={tdR}>{fmt(p.montant)}</td><td style={td}>{fmtDate(p.derniere)}</td>
                     <td style={td}><div style={{ display: 'flex', gap: 6 }}>
-                      <select aria-label={t('Catégorie')} value={choix[p.code] || ''} onChange={(e) => setChoix((c) => ({ ...c, [p.code]: e.target.value }))} style={field}><option value="">{t('— choisir —')}</option>{options}</select>
-                      <button type="button" style={btn} disabled={saving || !choix[p.code]} onClick={() => ajouter(p.code, choix[p.code])}><Plus size={14} /> {t('Suivre')}</button>
+                      <select aria-label={t('Rubrique')} value={choixDe(p)} onChange={(e) => setChoix((c) => ({ ...c, [p.code]: e.target.value }))} style={field}><option value="">{t('— choisir —')}</option>{options}</select>
+                      <button type="button" style={btn} disabled={saving || !choixDe(p)} onClick={() => ajouter(p.code, choixDe(p))}><Plus size={14} /> {t('Suivre')}</button>
                     </div></td>
                   </tr>
                 ))}
@@ -457,16 +602,16 @@ function Comptes({ clients, onSaved, t }) {
         <strong style={{ fontSize: 14 }}>{t('Comptes suivis')}</strong>
         <form onSubmit={async (e) => { e.preventDefault(); if (await ajouter(code.trim().toUpperCase(), categorie)) setCode(''); }} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, margin: '10px 0' }}>
           <input value={code} onChange={(e) => setCode(e.target.value)} aria-label={t('Code du compte payeur')} placeholder={t('Code du compte payeur (ex. 4112800)')} style={{ ...field, flex: '1 1 240px' }} />
-          <select aria-label={t('Catégorie')} value={categorie} onChange={(e) => setCategorie(e.target.value)} style={field}>{options}</select>
+          <select aria-label={t('Rubrique')} value={categorie} onChange={(e) => setCategorie(e.target.value)} style={field}>{options}</select>
           <button type="submit" style={btn} disabled={saving || !code.trim()}><Plus size={14} /> {t('Ajouter')}</button>
         </form>
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead><tr><th style={th}>{t('Payeur')}</th><th style={th}>{t('Catégorie')}</th><th style={th} aria-label={t('Retirer')} /></tr></thead>
+            <thead><tr><th style={th}>{t('Payeur')}</th><th style={th}>{t('Rubrique')}</th><th style={th} aria-label={t('Retirer')} /></tr></thead>
             <tbody>{clients.map((c) => (
               <tr key={c.code}>
                 <td style={td}>{c.introuvable ? t('introuvable dans Sage') : c.nom}<div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>{c.code}</div></td>
-                <td style={td}><select aria-label={t('Catégorie')} disabled={saving} value={c.categorie} onChange={(e) => save(actuels.map((x) => (x.code === c.code ? { ...x, categorie: e.target.value } : x)))} style={field}>{options}</select></td>
+                <td style={td}><select aria-label={t('Rubrique')} disabled={saving} value={c.categorie} onChange={(e) => save(actuels.map((x) => (x.code === c.code ? { ...x, categorie: e.target.value } : x)))} style={field}>{options}</select></td>
                 <td style={{ ...td, textAlign: 'right' }}><button type="button" style={btn} disabled={saving} title={t('Ne plus suivre ce compte')} aria-label={`${t('Ne plus suivre ce compte')} ${c.code}`} onClick={() => save(actuels.filter((x) => x.code !== c.code))}><Trash2 size={14} /></button></td>
               </tr>
             ))}</tbody>
@@ -484,10 +629,11 @@ export default function ControleSage() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [tab, setTab] = useState('vue');
-  const [fiche, setFiche] = useState(null); // { sens, code }
-  // Payants comptant masqués au départ, affichables d'un clic
-  const [cats, setCats] = useState(() => Object.keys(CATEGORIES).filter((k) => k !== 'comptant'));
+  const [tab, setTab] = useState('controle');
+  const [sel, setSel] = useState(TOUT); // élément choisi dans l'arborescence
+  const [fiche, setFiche] = useState(null); // code du fournisseur ouvert
+  // Vue d'ensemble : payants comptant masqués au départ, affichables d'un clic
+  const [groupes, setGroupes] = useState(() => ARBRE.map((g) => g.key).filter((k) => k !== 'comptant'));
   const zone = useRef(null);
   const appel = useRef(0);
 
@@ -500,17 +646,19 @@ export default function ControleSage() {
   }, [annee, t]);
   useEffect(() => { load(); }, [load]);
 
-  const clients = useMemo(() => (data?.clients || []).filter((c) => cats.includes(c.categorie)), [data, cats]);
+  const clients = useMemo(() => (data?.clients || []).filter((c) => groupes.includes(groupeDe(c))), [data, groupes]);
   const fournisseurs = data?.fournisseurs || [];
-  const ouverte = fiche && (fiche.sens === 'achat' ? fournisseurs : data?.clients || []).find((x) => x.code === fiche.code);
+  const ouverte = fiche && fournisseurs.find((x) => x.code === fiche);
   const go = (id) => { setFiche(null); setTab(id); };
+  const controler = (key) => { setSel(key); go('controle'); };
   const annees = Array.from({ length: anneeCourante - 2022 + 1 }, (_, i) => anneeCourante - i);
   const pret = data && data.annee === annee;
 
   const exporter = async () => {
     try {
       const nom = ouverte ? ouverte.nom || ouverte.code : t('Contrôle Sage');
-      const n = await exportTablesToExcel(zone.current, { fileName: `controle-sage-${ouverte?.code || tab}-${annee}`, sheetName: t('Contrôle Sage'), title: `${nom} ${annee}` });
+      const suffixe = ouverte?.code || (tab === 'controle' ? sel.replace(/[^\w-]+/g, '-') : tab);
+      const n = await exportTablesToExcel(zone.current, { fileName: `controle-sage-${suffixe}-${annee}`, sheetName: t('Contrôle Sage'), title: `${nom} ${annee}` });
       if (!n) toast.error(t('Aucun tableau à exporter ici. Ouvrez d’abord « Voir les chiffres » ou une liste.'));
     } catch { toast.error(t('Export impossible.')); }
   };
@@ -540,29 +688,28 @@ export default function ControleSage() {
           {!data.reportsPresents && <ErrorBox>{t('Les reports de {{a}} ne sont pas encore passés dans Sage : les soldes ne tiennent pas compte des années précédentes.', { a: annee })}</ErrorBox>}
           {!ouverte && (
             <>
-              <Tabs value={tab} onChange={go} tabs={[['vue', t('Vue d’ensemble')], ['clients', t('Clients')], ['ventes', t('Factures et BL')], ['fournisseurs', t('Fournisseurs')], ['achats', t('Achats')], ['comptes', t('Comptes suivis')]]} />
-              {['vue', 'clients', 'ventes'].includes(tab) && (
+              <Tabs value={tab} onChange={go} tabs={[['controle', t('Contrôle')], ['vue', t('Vue d’ensemble')], ['fournisseurs', t('Fournisseurs')], ['achats', t('Achats')], ['comptes', t('Comptes suivis')]]} />
+              {tab === 'vue' && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
-                  {Object.entries(CATEGORIES).map(([k, l]) => {
-                    const on = cats.includes(k);
-                    return <button key={k} type="button" aria-pressed={on} onClick={() => setCats((c) => (on ? c.filter((x) => x !== k) : [...c, k]))} style={{ ...btn, borderRadius: 999, height: 30, background: on ? 'var(--brand-soft)' : 'var(--surface)', color: on ? 'var(--brand-fg)' : 'var(--fg-muted)', fontWeight: on ? 600 : 400 }}>{on ? '✓ ' : ''}{t(l)}</button>;
+                  {ARBRE.map(({ key: k, label: l }) => {
+                    const on = groupes.includes(k);
+                    return <button key={k} type="button" aria-pressed={on} onClick={() => setGroupes((c) => (on ? c.filter((x) => x !== k) : [...c, k]))} style={{ ...btn, borderRadius: 999, height: 30, background: on ? 'var(--brand-soft)' : 'var(--surface)', color: on ? 'var(--brand-fg)' : 'var(--fg-muted)', fontWeight: on ? 600 : 400 }}>{on ? '✓ ' : ''}{t(l)}</button>;
                   })}
                 </div>
               )}
             </>
           )}
-          <div ref={zone}>
-            {ouverte ? <Fiche key={`${fiche.sens}-${fiche.code}`} tiers={ouverte} sens={fiche.sens} annee={annee} onClose={() => setFiche(null)} t={t} /> : (
+          {!ouverte && tab === 'controle' && <Controle clients={data.clients} annee={annee} sel={sel} setSel={setSel} zone={zone} t={t} />}
+          {(ouverte || tab !== 'controle') && <div ref={zone}>
+            {ouverte ? <FicheFournisseur key={fiche} tiers={ouverte} annee={annee} onClose={() => setFiche(null)} t={t} /> : (
               <>
-                {tab === 'vue' && <Vue clients={clients} fournisseurs={fournisseurs} annee={annee} go={go} t={t} />}
-                {tab === 'clients' && <Liste key="clients" sens="vente" lignes={clients} onOpen={(code) => setFiche({ sens: 'vente', code })} t={t} />}
-                {tab === 'ventes' && <Pieces key="ventes" sens="vente" natureInitiale="bl" categories={cats} annee={annee} t={t} />}
-                {tab === 'fournisseurs' && <Liste key="fournisseurs" sens="achat" lignes={fournisseurs} onOpen={(code) => setFiche({ sens: 'achat', code })} t={t} />}
+                {tab === 'vue' && <Vue clients={clients} fournisseurs={fournisseurs} annee={annee} go={go} controler={controler} t={t} />}
+                {tab === 'fournisseurs' && <Fournisseurs lignes={fournisseurs} onOpen={setFiche} t={t} />}
                 {tab === 'achats' && <Pieces key="achats" sens="achat" annee={annee} t={t} />}
                 {tab === 'comptes' && <Comptes clients={data.clients} onSaved={() => load(true)} t={t} />}
               </>
             )}
-          </div>
+          </div>}
         </>
       )}
     </div>
