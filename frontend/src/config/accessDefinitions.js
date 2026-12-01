@@ -35,6 +35,7 @@ export const POSTES_STATIC = [
   { code: 'employes_saisie', label: 'Saisie du personnel', color: '#db2777', description: 'Ajouter et modifier les fiches employés (sans désactivation ni import/export)' },
   { code: 'caisse_pharmacie', label: 'Caisse pharmacie', color: '#16a34a', description: 'Accès au module Caisse pharmacie (état de caisse Sage) et tenue de la caisse de permanence' },
   { code: 'bons_commande', label: 'Bons de commande', color: '#ca8a04', description: 'Envoyer en signature les bons de commande fournisseurs préparés dans Sage (BCF / BLF)' },
+  { code: 'controle_sage', label: 'Contrôle Sage', color: '#4f46e5', description: 'Consultation de la Gescom et de la Compta Sage (CCG, Contrôle interne) — les administrateurs et le DG n\'y ont pas accès sans ce poste' },
   { code: 'bloc_saisie',   label: 'Saisie du programme opératoire', color: '#0f766e', description: 'Ajoute les interventions de son service au programme opératoire de la semaine' },
   { code: 'bloc_responsable', label: 'Responsable du programme opératoire', color: '#115e59', description: 'Clôt le programme opératoire et l\'envoie au Médecin Chef puis au DG' },
   { code: 'dg',            label: 'Dir. Général',         color: '#7c3aed', description: 'Validation en dernier recours des workflows' },
@@ -131,6 +132,12 @@ export const MODULES = [
     path: '/bons-commande', description: 'Bons de commande fournisseurs préparés dans Sage, envoyés en signature Émetteur → DG ou DGA → Comptable',
     roles: ['superadmin','admin'],
     postes: ['bons_commande'],
+  },
+  {
+    id: 'controle_sage', category: 'Applications', label: 'Contrôle Sage',
+    path: '/controle-sage', description: 'Clients, assurances, visites systématiques et fournisseurs : Gescom et Compta Sage en consultation',
+    roles: ['superadmin'],
+    postes: ['controle_sage'],
   },
   {
     id: 'sage_bl_php', category: 'Applications', label: 'PHP — BL en attente',

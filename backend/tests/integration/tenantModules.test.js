@@ -37,7 +37,7 @@ test('couper Sage : routes Sage et Caisse pharmacie refusées (403 MODULE_DISABL
   const off = await request(app).put('/api/modules/sage').set(as(f, admin)).send({ enabled: false });
   assert.equal(off.status, 200, off.body?.message);
   assert.match(off.body.message, /Caisse pharmacie/);
-  for (const url of ['/api/sage-bl/access', '/api/sage-factures', '/api/sage-bons-commande', '/api/caisse-pharmacie/permanence']) {
+  for (const url of ['/api/sage-bl/access', '/api/sage-factures', '/api/sage-bons-commande', '/api/sage-controle/vue', '/api/caisse-pharmacie/permanence']) {
     const r = await request(app).get(url).set(as(f, admin));
     assert.equal(r.status, 403, url);
     assert.equal(r.body.code, 'MODULE_DISABLED', url);
