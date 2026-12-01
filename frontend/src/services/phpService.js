@@ -192,6 +192,16 @@ export const caissePharmacieAPI = {
   permanenceSupprimer: (id, motif) => api.delete(`/caisse-pharmacie/permanence/seances/${id}`, { data: { motif } }),
 };
 
+// Contrôle Sage : consultation Gescom + Compta (CCG, Contrôle interne)
+export const controleSageAPI = {
+  vue: (params) => api.get('/sage-controle/vue', { params, timeout: 120000 }),
+  pieces: (params) => api.get('/sage-controle/pieces', { params, timeout: 60000 }),
+  piece: (sens, piece) => api.get(`/sage-controle/pieces/${sens}/${encodeURIComponent(piece)}`),
+  ecritures: (code, params) => api.get(`/sage-controle/ecritures/${encodeURIComponent(code)}`, { params, timeout: 60000 }),
+  aClasser: () => api.get('/sage-controle/a-classer', { timeout: 60000 }),
+  saveComptes: (comptes) => api.put('/sage-controle/comptes', { comptes }),
+};
+
 // Bons de commande fournisseurs préparés dans Sage → signature (12/11/2026)
 export const bonsCommandeAPI = {
   list: (params) => api.get('/sage-bons-commande', { params }),

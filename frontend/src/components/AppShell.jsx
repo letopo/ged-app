@@ -148,6 +148,8 @@ const makeCanAccess = (user) => (item) => {
   if (item.sageFacturesOnly) return isAdmin || !!user.canSeeSageBl;
   if (item.caissePharmacieOnly) return user.role === 'superadmin' || !!user.canSeeCaissePharmacie;
   if (item.bonsCommandeOnly) return isAdmin || (user.postes || []).includes('bons_commande');
+  // Même règle que le serveur : le poste seulement (ni admins ni DG sans lui)
+  if (item.controleSageOnly) return user.role === 'superadmin' || (user.postes || []).includes('controle_sage');
   if (item.fleetOnly)       return !!user.fleet?.hasModule;
   if (item.blocOnly)        return isAdmin || ['director','dds','medical_chief'].includes(user.role) || (user.postes || []).some(p => ['bloc_saisie','bloc_responsable'].includes(p));
   return true;
@@ -186,6 +188,7 @@ const buildOrgGroups = (t, user) => {
       { path: '/sage-factures-php',  icon: FileSpreadsheet, label: t('Factures PHP (Sage)'), sageFacturesOnly: true, module: 'sage' },
       { path: '/sage-bl-php',        icon: ClipboardList,   label: t('BL PHP en attente'),   sageBlOnly: true, module: 'sage' },
       { path: '/caisse-pharmacie',   icon: Pill,            label: t('Caisse pharmacie'),    caissePharmacieOnly: true, module: 'caisse_pharmacie' },
+      { path: '/controle-sage',      icon: FileSpreadsheet, label: t('Contrôle Sage'),       controleSageOnly: true, module: 'sage' },
       { path: '/bons-commande',      icon: ShoppingCart,    label: t('Bons de commande'),    bonsCommandeOnly: true, module: 'sage' },
     ]},
     { id: 'bloc', color: '#0F766E', icon: Scissors, label: t('Bloc opératoire'), items: [
@@ -463,6 +466,7 @@ const ROUTE_CRUMBS = {
   '/php/pharmacie':       ['Module PHP', 'Registre de pharmacie'],
   '/sage-factures-php':   ['Factures PHP (Sage)'],
   '/sage-bl-php':         ['Finances', 'BL PHP en attente'],
+  '/controle-sage':       ['Finances', 'Contrôle Sage'],
   '/caisse-pharmacie':    ['Finances', 'Caisse pharmacie'],
 };
 

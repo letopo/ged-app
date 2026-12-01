@@ -18,6 +18,8 @@ class TenantSettings extends Model<InferAttributes<TenantSettings>, InferCreatio
   declare stampRealSize: CreationOptional<boolean>;
   /** Codes de postes autorisés à voir « BL PHP en attente ». */
   declare sageBlAccessPostes: CreationOptional<string[]>;
+  /** Contrôle Sage : comptes payeurs suivis ; null = liste de la CCG. */
+  declare sageControleComptes: CreationOptional<{ code: string; categorie: string }[] | null>;
   declare fleetAdminAccess: CreationOptional<boolean>;
   /** Services qui remplissent le programme opératoire de la semaine. */
   declare blocServices: CreationOptional<string[]>;
@@ -39,6 +41,8 @@ initModel(TenantSettings, {
   stampRealSize:        { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
   // Postes autorisés à voir « BL PHP en attente » (le superadmin y a toujours accès)
   sageBlAccessPostes:   { type: DataTypes.JSONB, allowNull: false, defaultValue: ['facturation', 'dg', 'ccg'] },
+  // Contrôle Sage : comptes payeurs suivis [{ code, categorie }] ; null = liste de la CCG
+  sageControleComptes:  { type: DataTypes.JSONB, allowNull: true, field: 'sage_controle_comptes' },
   // Parc véhicules ouvert aux administrateurs (décidé par le superadmin)
   fleetAdminAccess:     { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false, field: 'fleet_admin_access' },
   // Services qui remplissent le programme opératoire de la semaine

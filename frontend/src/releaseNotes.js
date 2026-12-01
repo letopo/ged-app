@@ -1589,6 +1589,18 @@ const RELEASE_NOTES = [
       'Filtre « Origine » : saisis dans la GED ou depuis le DME. Un rendez-vous déjà saisi dans la GED n’est pas affiché en double : la ligne indique son statut dans le DME.',
     ],
   },
+  {
+    id: '2026-12-01-controle-sage',
+    date: '2026-12-01',
+    target: 'app',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).includes('controle_sage')),
+    title: 'Contrôle Sage : Gescom et Compta sur une seule page',
+    items: [
+      'Menu Finances › Contrôle Sage : facturé, BL non facturés, règlements et soldes par client (assurances, entreprises, visites systématiques, PHP, personnel), depuis 2022. Les payants comptant s’affichent d’un clic.',
+      'Fournisseurs : factures, bons de commande, réceptions et soldes. Cliquez sur un nom pour ouvrir sa fiche, avec ses pièces et ses écritures comptables.',
+      'La vue d’ensemble résume les points à regarder. L’onglet « Comptes suivis » montre les payeurs qui restent à classer. Chaque tableau s’exporte en Excel, et rien n’est modifié dans Sage.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
