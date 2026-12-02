@@ -62,7 +62,13 @@ const thR = { ...th, textAlign: 'right' };
 const tdR = { ...td, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' };
 const link = { background: 'none', border: 'none', padding: 0, color: 'var(--brand)', fontWeight: 600, cursor: 'pointer', textAlign: 'left', fontSize: 13 };
 
-const Spinner = () => <div style={{ padding: 40, textAlign: 'center' }}><Loader size={20} className="animate-spin" color="var(--fg-muted)" /></div>;
+// Roue centrée : les icônes sont en display: block (Tailwind), text-align ne les centre pas
+const Spinner = ({ message }) => (
+  <div role="status" aria-live="polite" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 40, width: '100%', boxSizing: 'border-box', textAlign: 'center' }}>
+    <Loader size={22} className="animate-spin" color="var(--fg-muted)" aria-hidden="true" />
+    {message && <div style={{ fontSize: 13, color: 'var(--fg-muted)' }}>{message}</div>}
+  </div>
+);
 const ErrorBox = ({ children }) => <div className="ged-card" role="alert" style={{ padding: 14, marginBottom: 14, color: 'var(--danger)', display: 'flex', gap: 8, alignItems: 'center', fontSize: 13.5 }}><AlertCircle size={16} /> {children}</div>;
 
 // Carte de chiffre, avec l'explication en dessous
@@ -681,7 +687,7 @@ export default function ControleSage() {
       </div>
 
       {error && <ErrorBox>{error}</ErrorBox>}
-      {loading && !pret && <><Spinner /><div style={{ textAlign: 'center', fontSize: 13, color: 'var(--fg-muted)' }}>{t('Lecture de Sage en cours, quelques secondes…')}</div></>}
+      {loading && !pret && <Spinner message={t('Lecture de Sage en cours, quelques secondes…')} />}
 
       {pret && (
         <>
