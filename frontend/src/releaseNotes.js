@@ -1625,6 +1625,14 @@ const RELEASE_NOTES = [
       'Votre choix est gardé sur ce poste pour la prochaine visite.',
     ],
   },
+  {
+    id: '2026-12-02-roues-chargement-centrees',
+    date: '2026-12-02',
+    title: 'Roues de chargement bien centrées',
+    items: [
+      'Pendant le chargement, la roue s’affiche maintenant au centre de l’écran, et non plus en haut à gauche : Factures PHP, BL PHP en attente, Bons de commande, Caisse pharmacie, Facturation assistée, Rapprochement DME, Modèles de circuits et les autres écrans.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
