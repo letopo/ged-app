@@ -1613,6 +1613,18 @@ const RELEASE_NOTES = [
       'Ascoma, Chanas, le Diocèse de Nkongsamba et ONG-SOPRED sont ajoutés aux Assurances. Les Tisserins sont maintenant dans PHP.',
     ],
   },
+  {
+    id: '2026-12-02-controle-sage-devise',
+    date: '2026-12-02',
+    target: '/controle-sage',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).includes('controle_sage')),
+    title: 'Contrôle Sage : montants en FCFA ou en euros',
+    items: [
+      'Un nouveau choix « FCFA / Euro (€) » est placé à côté de l’année. Il change tous les montants de la page : totaux, tableaux, graphiques, écritures et export Excel.',
+      'Les euros sont calculés à la parité fixe : 1 € = 655,957 FCFA. Sage reste tenu en FCFA.',
+      'Votre choix est gardé sur ce poste pour la prochaine visite.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

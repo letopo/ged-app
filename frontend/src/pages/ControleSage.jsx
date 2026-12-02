@@ -49,6 +49,18 @@ const MOIS = ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août'
 
 const fmt = (n) => Math.round(Number(n) || 0).toLocaleString('fr-FR');
 const fmtM = (n) => (Math.abs(n) >= 1e6 ? `${(n / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M` : fmt(n));
+// Devise d'affichage : Sage tient les comptes en FCFA ; l'euro est calculé à la
+// parité fixe (1 € = 655,957 FCFA). Choisie en haut de la page, elle est posée
+// ici à chaque rendu de la page : tous les écrans se redessinent avec elle.
+const PARITE_EURO = 655.957;
+const DEVISES = { XAF: 'FCFA', EUR: '€' };
+let devise = 'XAF';
+const enDevise = (n) => (devise === 'EUR' ? (Number(n) || 0) / PARITE_EURO : Number(n) || 0);
+const unite = () => DEVISES[devise];
+const mt = (n) => (devise === 'EUR'
+  ? enDevise(n).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  : fmt(n));
+const mtM = (n) => fmtM(enDevise(n));
 const fmtDate = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('fr-FR') : '—');
 const today = () => new Date(Date.now() + 3600 * 1000).toISOString().slice(0, 10); // Douala
 const sum = (list, f) => list.reduce((s, x) => s + f(x), 0);
@@ -119,8 +131,8 @@ function Mensuel({ lignes, annee, title, t }) {
         <BarChart data={data} margin={{ top: 12, right: 8, bottom: 0, left: 0 }} barGap={2}>
           <CartesianGrid stroke="var(--border)" vertical={false} />
           <XAxis dataKey="mois" tick={{ fontSize: 11, fill: 'var(--fg-muted)' }} tickLine={false} axisLine={false} />
-          <YAxis tickFormatter={fmtM} tick={{ fontSize: 11, fill: 'var(--fg-muted)' }} tickLine={false} axisLine={false} width={64} />
-          <Tooltip cursor={{ fill: 'var(--surface-2)' }} formatter={(v) => `${fmt(v)} FCFA`} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12, color: 'var(--fg)' }} itemStyle={{ color: 'var(--fg)' }} />
+          <YAxis tickFormatter={mtM} tick={{ fontSize: 11, fill: 'var(--fg-muted)' }} tickLine={false} axisLine={false} width={64} />
+          <Tooltip cursor={{ fill: 'var(--surface-2)' }} formatter={(v) => `${mt(v)} ${unite()}`} contentStyle={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, fontSize: 12, color: 'var(--fg)' }} itemStyle={{ color: 'var(--fg)' }} />
           <Legend iconType="square" iconSize={10} formatter={(v) => <span style={{ color: 'var(--fg-muted)', fontSize: 12 }}>{v}</span>} />
           <Bar dataKey={String(annee - 1)} fill="var(--fg-subtle)" radius={[4, 4, 0, 0]} maxBarSize={16} />
           <Bar dataKey={String(annee)} fill="var(--brand)" radius={[4, 4, 0, 0]} maxBarSize={16} />
@@ -131,7 +143,7 @@ function Mensuel({ lignes, annee, title, t }) {
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead><tr><th style={th}>{t('Mois')}</th><th style={thR}>{annee - 1}</th><th style={thR}>{annee}</th></tr></thead>
-            <tbody>{data.map((d) => <tr key={d.mois}><td style={td}>{d.mois}</td><td style={tdR}>{fmt(d[annee - 1])}</td><td style={tdR}>{fmt(d[annee])}</td></tr>)}</tbody>
+            <tbody>{data.map((d) => <tr key={d.mois}><td style={td}>{d.mois}</td><td style={tdR}>{mt(d[annee - 1])}</td><td style={tdR}>{mt(d[annee])}</td></tr>)}</tbody>
           </table>
         </div>
       </details>
@@ -151,7 +163,7 @@ function CalculSolde({ compta, fournisseur, t }) {
       <strong style={{ fontSize: 14 }}>{t('Comment le solde est calculé')}</strong>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, marginTop: 10 }}>
         {cases.map(([label, v], i) => (
-          <div key={label}><div style={{ fontSize: 12, color: 'var(--fg-muted)' }}>{label}</div><div style={{ fontSize: 16, fontWeight: i === 4 ? 800 : 600 }}>{fmt(v)}</div></div>
+          <div key={label}><div style={{ fontSize: 12, color: 'var(--fg-muted)' }}>{label}</div><div style={{ fontSize: 16, fontWeight: i === 4 ? 800 : 600 }}>{mt(v)}</div></div>
         ))}
       </div>
       {compta.solde < 0 && <div style={{ fontSize: 12.5, marginTop: 10, color: 'var(--fg-muted)' }}>{fournisseur
@@ -173,8 +185,8 @@ function Lignes({ sens, piece, t }) {
       {data.lignes.map((l, i) => (
         <div key={i} style={{ display: 'flex', gap: 12, padding: '5px 0', fontSize: 12.5, borderBottom: '1px solid var(--border)' }}>
           <span style={{ flex: 1, minWidth: 180 }}>{l.designation}{l.reference && <span style={{ color: 'var(--fg-muted)' }}> · {l.reference}</span>}{sens === 'vente' && l.pieceBL && <span style={{ color: 'var(--fg-muted)' }}> · {t('BL')} {l.pieceBL}{l.dateBL ? ` (${fmtDate(l.dateBL)})` : ''}</span>}</span>
-          <span style={{ whiteSpace: 'nowrap' }}>{l.quantite.toLocaleString('fr-FR')} × {fmt(l.prixUnitaire)}</span>
-          <strong style={{ whiteSpace: 'nowrap', minWidth: 80, textAlign: 'right' }}>{fmt(l.montant)}</strong>
+          <span style={{ whiteSpace: 'nowrap' }}>{l.quantite.toLocaleString('fr-FR')} × {mt(l.prixUnitaire)}</span>
+          <strong style={{ whiteSpace: 'nowrap', minWidth: 80, textAlign: 'right' }}>{mt(l.montant)}</strong>
         </div>
       ))}
       {!data.lignes.length && <span style={{ fontSize: 13 }}>{t('Aucune ligne dans Sage.')}</span>}
@@ -220,7 +232,7 @@ function Pieces({ sens, natureFixe, tiers, rubrique, annee, t }) {
       {data && (
         <>
           <div data-export-note style={{ fontSize: 13, color: 'var(--fg-muted)', marginBottom: 8 }}>
-            {t('{{n}} pièces, {{m}} FCFA au total.', { n: fmt(data.total), m: fmt(data.montant) })}
+            {t('{{n}} pièces, {{m}} {{u}} au total.', { n: fmt(data.total), m: mt(data.montant), u: unite() })}
             {data.total > data.pageSize && ` ${t('L’export Excel contient la page affichée.')}`}
           </div>
           <div className="ged-card" style={{ overflowX: 'auto' }} data-export-title={t(NATURES[sens][nature])}>
@@ -244,7 +256,7 @@ function Pieces({ sens, natureFixe, tiers, rubrique, annee, t }) {
                         {sens === 'vente' && !tiers && <td style={td}>{p.payeur.nom || p.payeur.code}</td>}
                         <td style={td}>{p.reference || '—'}</td>
                         {nature === 'facture' && <td style={td}>{p.comptabilisee ? t('Oui') : t('Pas encore')}</td>}
-                        <td style={tdR}>{fmt(p.montant)}</td>
+                        <td style={tdR}>{mt(p.montant)}</td>
                       </tr>
                       {open === key && <tr><td colSpan={7} style={{ ...td, background: 'var(--surface-2)' }}><Lignes sens={sens} piece={p.piece} t={t} /></td></tr>}
                     </React.Fragment>
@@ -292,7 +304,7 @@ function Ecritures({ code, annee, t }) {
             {data.ecritures.map((e) => (
               <tr key={e.no}>
                 <td style={{ ...td, whiteSpace: 'nowrap' }}>{fmtDate(e.date)}</td><td style={td}>{e.journal}</td><td style={td}>{e.compte}</td><td style={td}>{e.piece || '—'}</td><td style={td}>{e.libelle}</td>
-                <td style={tdR}>{e.debit ? fmt(e.debit) : ''}</td><td style={tdR}>{e.credit ? fmt(e.credit) : ''}</td><td style={td}>{e.lettrage || '—'}</td><td style={{ ...tdR, fontWeight: 600 }}>{fmt(e.solde)}</td>
+                <td style={tdR}>{e.debit ? mt(e.debit) : ''}</td><td style={tdR}>{e.credit ? mt(e.credit) : ''}</td><td style={td}>{e.lettrage || '—'}</td><td style={{ ...tdR, fontWeight: 600 }}>{mt(e.solde)}</td>
               </tr>
             ))}
             {!data.ecritures.length && <tr><td colSpan={9} style={{ ...td, textAlign: 'center', color: 'var(--fg-muted)' }}>{t('Aucune écriture cette année.')}</td></tr>}
@@ -320,13 +332,13 @@ function FicheFournisseur({ tiers, annee, onClose, t }) {
       {tab === 'resume' && (
         <>
           <Kpis>
-            <Kpi label={t('Facturé (Gescom)')} value={fmt(tiers.factures.montant)} help={t('{{n}} factures, dont {{p}} pas encore en Compta', { n: fmt(tiers.factures.nb), p: fmt(tiers.factures.nonCompta.nb) })} />
-            <Kpi label={t('Bons de commande ouverts')} value={fmt(tiers.commandes.montant)} help={t('{{n}} bons, toutes dates', { n: fmt(tiers.commandes.nb) })} />
-            <Kpi label={t('Réceptions non facturées')} value={fmt(tiers.receptions.montant)} help={t('{{n}} bons, toutes dates', { n: fmt(tiers.receptions.nb) })} />
-            <Kpi label={t('Solde dû au fournisseur')} value={fmt(tiers.compta.solde)} help={t('Dernier règlement : {{d}}', { d: fmtDate(tiers.compta.dernierReglement) })} />
+            <Kpi label={t('Facturé (Gescom)')} value={`${mt(tiers.factures.montant)} ${unite()}`} help={t('{{n}} factures, dont {{p}} pas encore en Compta', { n: fmt(tiers.factures.nb), p: fmt(tiers.factures.nonCompta.nb) })} />
+            <Kpi label={t('Bons de commande ouverts')} value={`${mt(tiers.commandes.montant)} ${unite()}`} help={t('{{n}} bons, toutes dates', { n: fmt(tiers.commandes.nb) })} />
+            <Kpi label={t('Réceptions non facturées')} value={`${mt(tiers.receptions.montant)} ${unite()}`} help={t('{{n}} bons, toutes dates', { n: fmt(tiers.receptions.nb) })} />
+            <Kpi label={t('Solde dû au fournisseur')} value={`${mt(tiers.compta.solde)} ${unite()}`} help={t('Dernier règlement : {{d}}', { d: fmtDate(tiers.compta.dernierReglement) })} />
           </Kpis>
           <CalculSolde compta={tiers.compta} fournisseur t={t} />
-          <Mensuel lignes={[tiers]} annee={annee} title={t('Facturé par mois (FCFA)')} t={t} />
+          <Mensuel lignes={[tiers]} annee={annee} title={t('Facturé par mois ({{u}})', { u: unite() })} t={t} />
         </>
       )}
       {tab === 'pieces' && <Pieces sens="achat" tiers={tiers.code} annee={annee} t={t} />}
@@ -372,7 +384,7 @@ function Branche({ node, niveau = 0, sel, ouverts, onChoose, t }) {
         <span style={{ width: 16, flexShrink: 0, paddingTop: 2 }}>{ouvrable && <Icone size={15} />}</span>
         <span style={{ minWidth: 0 }}>
           <span style={{ display: 'block', fontSize: 13.5, fontWeight: actif || niveau === 0 ? 650 : 500, overflowWrap: 'anywhere' }}>{node.label}</span>
-          <span style={{ display: 'block', fontSize: 11.5, color: 'var(--fg-muted)' }}>{t('Factures {{f}} · BL {{b}}', { f: fmtM(tot.factures), b: fmtM(tot.bl) })}</span>
+          <span style={{ display: 'block', fontSize: 11.5, color: 'var(--fg-muted)' }}>{t('Factures {{f}} · BL {{b}}', { f: mtM(tot.factures), b: mtM(tot.bl) })}</span>
         </span>
       </button>
       {ouvert && (
@@ -400,9 +412,9 @@ function Element({ node, annee, onChoose, t }) {
         <div style={{ fontSize: 12.5, color: 'var(--fg-muted)' }}>{compte ? `${compte.code}${compte.nom && compte.nom !== node.label ? ` · ${compte.nom}` : ''}` : t('{{n}} comptes', { n: node.comptes.length })}</div>
       </div>
       <Kpis>
-        <Kpi label={t('Total factures {{a}}', { a: annee })} value={`${fmt(tot.factures)} FCFA`} help={t('{{n}} factures · voir la liste', { n: fmt(tot.nbFactures) })} onClick={() => setTab('facture')} />
-        <Kpi label={t('Total BL non facturés')} value={`${fmt(tot.bl)} FCFA`} help={t('{{n}} BL, toutes dates · voir la liste', { n: fmt(tot.nbBl) })} onClick={() => setTab('bl')} />
-        <Kpi label={t('Solde dû')} value={`${fmt(tot.solde)} FCFA`} help={compte ? t('Dernier règlement : {{d}}', { d: fmtDate(compte.compta.dernierReglement) }) : t('Solde net en Compta, reports compris')} />
+        <Kpi label={t('Total factures {{a}}', { a: annee })} value={`${mt(tot.factures)} ${unite()}`} help={t('{{n}} factures · voir la liste', { n: fmt(tot.nbFactures) })} onClick={() => setTab('facture')} />
+        <Kpi label={t('Total BL non facturés')} value={`${mt(tot.bl)} ${unite()}`} help={t('{{n}} BL, toutes dates · voir la liste', { n: fmt(tot.nbBl) })} onClick={() => setTab('bl')} />
+        <Kpi label={t('Solde dû')} value={`${mt(tot.solde)} ${unite()}`} help={compte ? t('Dernier règlement : {{d}}', { d: fmtDate(compte.compta.dernierReglement) }) : t('Solde net en Compta, reports compris')} />
       </Kpis>
       <Tabs value={tab} onChange={setTab} tabs={[['resume', t('Résumé')], ['facture', t('Factures')], ['bl', t('BL non facturés')], ...(compte ? [['ecritures', t('Écritures comptables')]] : [])]} />
       {tab === 'resume' && (
@@ -413,14 +425,14 @@ function Element({ node, annee, onChoose, t }) {
                 <thead><tr><th style={th}>{t('Élément')}</th><th style={thR}>{t('Nb factures')}</th><th style={thR}>{t('Total factures')}</th><th style={thR}>{t('Nb BL')}</th><th style={thR}>{t('Total BL')}</th><th style={thR}>{t('Solde dû')}</th></tr></thead>
                 <tbody>{node.enfants.map((e) => {
                   const x = totaux(e);
-                  return <tr key={e.key}><td style={td}><button type="button" style={link} onClick={() => onChoose(e)}>{e.label}</button></td><td style={tdR}>{fmt(x.nbFactures)}</td><td style={tdR}>{fmt(x.factures)}</td><td style={tdR}>{fmt(x.nbBl)}</td><td style={tdR}>{fmt(x.bl)}</td><td style={tdR}>{fmt(x.solde)}</td></tr>;
+                  return <tr key={e.key}><td style={td}><button type="button" style={link} onClick={() => onChoose(e)}>{e.label}</button></td><td style={tdR}>{fmt(x.nbFactures)}</td><td style={tdR}>{mt(x.factures)}</td><td style={tdR}>{fmt(x.nbBl)}</td><td style={tdR}>{mt(x.bl)}</td><td style={tdR}>{mt(x.solde)}</td></tr>;
                 })}</tbody>
-                <tfoot><tr>{[t('Total'), fmt(tot.nbFactures), fmt(tot.factures), fmt(tot.nbBl), fmt(tot.bl), fmt(tot.solde)].map((v, i) => <td key={i} style={{ ...(i ? tdR : td), fontWeight: 700 }}>{v}</td>)}</tr></tfoot>
+                <tfoot><tr>{[t('Total'), fmt(tot.nbFactures), mt(tot.factures), fmt(tot.nbBl), mt(tot.bl), mt(tot.solde)].map((v, i) => <td key={i} style={{ ...(i ? tdR : td), fontWeight: 700 }}>{v}</td>)}</tr></tfoot>
               </table>
             </div>
           )}
           {compte && <CalculSolde compta={compte.compta} t={t} />}
-          <Mensuel lignes={node.comptes} annee={annee} title={t('Facturé par mois (FCFA)')} t={t} />
+          <Mensuel lignes={node.comptes} annee={annee} title={t('Facturé par mois ({{u}})', { u: unite() })} t={t} />
         </>
       )}
       {tab === 'facture' && <Pieces key="facture" sens="vente" natureFixe="facture" {...cible} annee={annee} t={t} />}
@@ -465,17 +477,17 @@ function aRetenir(clients, fournisseurs, t) {
   const nb30 = sum(clients, (c) => c.bl.nb30);
   if (nb30) {
     const top = [...clients].sort((a, b) => b.bl.montant30 - a.bl.montant30)[0];
-    out.push(t('{{n}} BL de plus de 30 jours ne sont pas facturés ({{m}} FCFA). Montant le plus élevé : {{top}}.', { n: fmt(nb30), m: fmt(sum(clients, (c) => c.bl.montant30)), top: top.nom || top.code }));
+    out.push(t('{{n}} BL de plus de 30 jours ne sont pas facturés ({{m}} {{u}}). Montant le plus élevé : {{top}}.', { n: fmt(nb30), u: unite(), m: mt(sum(clients, (c) => c.bl.montant30)), top: top.nom || top.code }));
   }
   const attente = sum(clients, (c) => c.factures.nonCompta.nb);
-  if (attente) out.push(t('{{n}} factures clients ({{m}} FCFA) ne sont pas encore en Compta : elles ne sont pas dans les soldes.', { n: fmt(attente), m: fmt(sum(clients, (c) => c.factures.nonCompta.montant)) }));
+  if (attente) out.push(t('{{n}} factures clients ({{m}} {{u}}) ne sont pas encore en Compta : elles ne sont pas dans les soldes.', { n: fmt(attente), u: unite(), m: mt(sum(clients, (c) => c.factures.nonCompta.montant)) }));
   const sansReglement = clients.filter((c) => c.compta.solde >= 1 && !c.compta.dernierReglement);
   if (sansReglement.length) out.push(t('Solde dû mais aucun règlement cette année : {{noms}}. Le règlement peut être passé sur un autre compte.', { noms: sansReglement.map((c) => c.nom || c.code).join(', ') }));
   const negC = clients.filter((c) => c.compta.solde <= -1).length;
   const negF = fournisseurs.filter((x) => x.compta.solde <= -1).length;
   if (negC || negF) out.push(t('Soldes négatifs à vérifier (avance, ou facture pas encore saisie) : clients {{c}}, fournisseurs {{f}}.', { c: negC, f: negF }));
   const od = sum(fournisseurs, (x) => Math.abs(x.compta.od));
-  if (od >= 1) out.push(t('Fournisseurs : {{m}} FCFA (net par fournisseur) sont en opérations diverses. À rapprocher des factures d’achat de la Gescom.', { m: fmt(od) }));
+  if (od >= 1) out.push(t('Fournisseurs : {{m}} {{u}} (net par fournisseur) sont en opérations diverses. À rapprocher des factures d’achat de la Gescom.', { m: mt(od), u: unite() }));
   const ecr = sum([...clients, ...fournisseurs], (x) => x.compta.ecrituresFacture);
   if (ecr) out.push(t('{{p}} % des écritures de factures sont lettrées. Sans lettrage, Sage ne dit pas quelles factures sont payées : seuls les soldes par compte sont affichés.', { p: ((sum([...clients, ...fournisseurs], (x) => x.compta.lettrees) / ecr) * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) }));
   return out;
@@ -487,10 +499,10 @@ function Vue({ clients, fournisseurs, annee, go, controler, t }) {
   return (
     <>
       <Kpis>
-        <Kpi label={t('Facturé aux clients')} value={`${fmtM(sum(clients, (c) => c.factures.montant))} FCFA`} help={t('{{n}} factures en {{a}} (Gescom)', { n: fmt(sum(clients, (c) => c.factures.nb)), a: annee })} onClick={() => controler(TOUT)} />
-        <Kpi label={t('BL non facturés')} value={`${fmtM(sum(clients, (c) => c.bl.montant))} FCFA`} help={t('{{n}} BL à ce jour, toutes dates', { n: fmt(sum(clients, (c) => c.bl.nb)) })} onClick={() => controler(TOUT)} />
-        <Kpi label={t('Solde dû par les clients')} value={`${fmtM(sum(clients, (c) => c.compta.solde))} FCFA`} help={t('Solde net en Compta, reports compris')} onClick={() => controler(TOUT)} />
-        <Kpi label={t('Solde dû aux fournisseurs')} value={`${fmtM(sum(fournisseurs, (x) => x.compta.solde))} FCFA`} help={t('Solde net en Compta, reports compris')} onClick={() => go('fournisseurs')} />
+        <Kpi label={t('Facturé aux clients')} value={`${mtM(sum(clients, (c) => c.factures.montant))} ${unite()}`} help={t('{{n}} factures en {{a}} (Gescom)', { n: fmt(sum(clients, (c) => c.factures.nb)), a: annee })} onClick={() => controler(TOUT)} />
+        <Kpi label={t('BL non facturés')} value={`${mtM(sum(clients, (c) => c.bl.montant))} ${unite()}`} help={t('{{n}} BL à ce jour, toutes dates', { n: fmt(sum(clients, (c) => c.bl.nb)) })} onClick={() => controler(TOUT)} />
+        <Kpi label={t('Solde dû par les clients')} value={`${mtM(sum(clients, (c) => c.compta.solde))} ${unite()}`} help={t('Solde net en Compta, reports compris')} onClick={() => controler(TOUT)} />
+        <Kpi label={t('Solde dû aux fournisseurs')} value={`${mtM(sum(fournisseurs, (x) => x.compta.solde))} ${unite()}`} help={t('Solde net en Compta, reports compris')} onClick={() => go('fournisseurs')} />
       </Kpis>
       {points.length > 0 && (
         <div className="ged-card" style={{ padding: 14, marginBottom: 14 }}>
@@ -498,12 +510,12 @@ function Vue({ clients, fournisseurs, annee, go, controler, t }) {
           <ul style={{ margin: '8px 0 0', paddingLeft: 20, fontSize: 13.5, lineHeight: 1.7, listStyle: 'disc' }}>{points.map((p) => <li key={p}>{p}</li>)}</ul>
         </div>
       )}
-      <Mensuel lignes={clients} annee={annee} title={t('Facturé aux clients par mois (FCFA)')} t={t} />
+      <Mensuel lignes={clients} annee={annee} title={t('Facturé aux clients par mois ({{u}})', { u: unite() })} t={t} />
       <div className="ged-card" style={{ overflowX: 'auto' }} data-export-title={t('Par groupe')}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead><tr><th style={th}>{t('Groupe')}</th><th style={thR}>{t('Facturé')}</th><th style={thR}>{t('BL non facturés')}</th><th style={thR}>{t('Règlements')}</th><th style={thR}>{t('Solde')}</th></tr></thead>
           <tbody>{parGroupe.map(([g, l]) => (
-            <tr key={g.key}><td style={td}><button type="button" style={link} onClick={() => controler(g.key)}>{t(g.label)}</button></td><td style={tdR}>{fmt(sum(l, (c) => c.factures.montant))}</td><td style={tdR}>{fmt(sum(l, (c) => c.bl.montant))}</td><td style={tdR}>{fmt(sum(l, (c) => c.compta.reglements))}</td><td style={{ ...tdR, fontWeight: 700 }}>{fmt(sum(l, (c) => c.compta.solde))}</td></tr>
+            <tr key={g.key}><td style={td}><button type="button" style={link} onClick={() => controler(g.key)}>{t(g.label)}</button></td><td style={tdR}>{mt(sum(l, (c) => c.factures.montant))}</td><td style={tdR}>{mt(sum(l, (c) => c.bl.montant))}</td><td style={tdR}>{mt(sum(l, (c) => c.compta.reglements))}</td><td style={{ ...tdR, fontWeight: 700 }}>{mt(sum(l, (c) => c.compta.solde))}</td></tr>
           ))}</tbody>
         </table>
       </div>
@@ -538,13 +550,13 @@ function Fournisseurs({ lignes, onOpen, t }) {
               <tr key={l.code}>
                 <td style={td}><button type="button" style={link} onClick={() => onOpen(l.code)}>{l.nom || l.code}</button><div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>{l.code}</div></td>
                 <td style={td}>{l.collectif}</td>
-                {cols.map(([label, get], i) => <td key={label} style={{ ...tdR, fontWeight: i === cols.length - 1 ? 700 : 400 }}>{fmt(get(l))}</td>)}
+                {cols.map(([label, get], i) => <td key={label} style={{ ...tdR, fontWeight: i === cols.length - 1 ? 700 : 400 }}>{mt(get(l))}</td>)}
                 <td style={{ ...td, whiteSpace: 'nowrap' }}>{fmtDate(l.compta.dernierReglement)}</td>
               </tr>
             ))}
             {!vues.length && <tr><td colSpan={cols.length + 3} style={{ ...td, textAlign: 'center', color: 'var(--fg-muted)' }}>{t('Aucun compte à afficher.')}</td></tr>}
           </tbody>
-          {vues.length > 0 && <tfoot><tr><td style={{ ...td, fontWeight: 700 }} colSpan={2}>{t('Total')}</td>{cols.map(([label, get]) => <td key={label} style={{ ...tdR, fontWeight: 700 }}>{fmt(sum(vues, get))}</td>)}<td style={td} /></tr></tfoot>}
+          {vues.length > 0 && <tfoot><tr><td style={{ ...td, fontWeight: 700 }} colSpan={2}>{t('Total')}</td>{cols.map(([label, get]) => <td key={label} style={{ ...tdR, fontWeight: 700 }}>{mt(sum(vues, get))}</td>)}<td style={td} /></tr></tfoot>}
         </table>
       </div>
     </>
@@ -591,7 +603,7 @@ function Comptes({ clients, onSaved, t }) {
                 {payeurs.map((p) => (
                   <tr key={p.code}>
                     <td style={td}>{p.nom}<div style={{ fontSize: 11.5, color: 'var(--fg-muted)' }}>{p.code}</div></td>
-                    <td style={tdR}>{fmt(p.patients)}</td><td style={tdR}>{fmt(p.factures)}</td><td style={tdR}>{fmt(p.montant)}</td><td style={td}>{fmtDate(p.derniere)}</td>
+                    <td style={tdR}>{fmt(p.patients)}</td><td style={tdR}>{fmt(p.factures)}</td><td style={tdR}>{mt(p.montant)}</td><td style={td}>{fmtDate(p.derniere)}</td>
                     <td style={td}><div style={{ display: 'flex', gap: 6 }}>
                       <select aria-label={t('Rubrique')} value={choixDe(p)} onChange={(e) => setChoix((c) => ({ ...c, [p.code]: e.target.value }))} style={field}><option value="">{t('— choisir —')}</option>{options}</select>
                       <button type="button" style={btn} disabled={saving || !choixDe(p)} onClick={() => ajouter(p.code, choixDe(p))}><Plus size={14} /> {t('Suivre')}</button>
@@ -632,6 +644,9 @@ export default function ControleSage() {
   const { t } = useTranslation();
   const anneeCourante = Number(today().slice(0, 4));
   const [annee, setAnnee] = useState(anneeCourante);
+  const [choixDevise, setChoixDevise] = useState(() => (localStorage.getItem('controleSage.devise') === 'EUR' ? 'EUR' : 'XAF'));
+  devise = choixDevise;
+  const changerDevise = (d) => { setChoixDevise(d); try { localStorage.setItem('controleSage.devise', d); } catch { /* navigation privée */ } };
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -664,7 +679,7 @@ export default function ControleSage() {
     try {
       const nom = ouverte ? ouverte.nom || ouverte.code : t('Contrôle Sage');
       const suffixe = ouverte?.code || (tab === 'controle' ? sel.replace(/[^\w-]+/g, '-') : tab);
-      const n = await exportTablesToExcel(zone.current, { fileName: `controle-sage-${suffixe}-${annee}`, sheetName: t('Contrôle Sage'), title: `${nom} ${annee}` });
+      const n = await exportTablesToExcel(zone.current, { fileName: `controle-sage-${suffixe}-${annee}`, sheetName: t('Contrôle Sage'), title: `${nom} ${annee} (${t('montants en {{u}}', { u: unite() })})` });
       if (!n) toast.error(t('Aucun tableau à exporter ici. Ouvrez d’abord « Voir les chiffres » ou une liste.'));
     } catch { toast.error(t('Export impossible.')); }
   };
@@ -676,11 +691,15 @@ export default function ControleSage() {
           <h1 style={{ fontSize: 22, fontWeight: 700, color: 'var(--fg)', margin: '0 0 4px' }}>{t('Contrôle Sage')}</h1>
           <div style={{ fontSize: 13, color: 'var(--fg-muted)' }}>
             {t('Gescom et Compta réunies, en consultation. Rien n’est modifié dans Sage.')}
+            {choixDevise === 'EUR' && <> · {t('Euros calculés à la parité fixe 1 € = 655,957 FCFA')}</>}
             {pret && <> · {t('Lu à {{h}}', { h: new Date(data.generatedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) })}</>}
           </div>
         </div>
         <div className="stats-actions" style={{ flexWrap: 'wrap' }}>
           <select aria-label={t('Année')} value={annee} onChange={(e) => setAnnee(Number(e.target.value))} style={field}>{annees.map((a) => <option key={a} value={a}>{a}</option>)}</select>
+          <select aria-label={t('Devise')} value={choixDevise} onChange={(e) => changerDevise(e.target.value)} style={field}>
+            <option value="XAF">{t('FCFA')}</option><option value="EUR">{t('Euro (€)')}</option>
+          </select>
           <button type="button" style={btn} onClick={exporter} disabled={!pret}><Download size={14} /> {t('Excel')}</button>
           <button type="button" style={btn} onClick={() => load(true)} disabled={loading}><RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> {t('Actualiser')}</button>
         </div>
