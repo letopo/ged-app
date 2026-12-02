@@ -980,3 +980,13 @@ a.kpi-card:active { transform: scale(0.98); }
   .festive-snow, .festive-garland, .festive-hat,
   .campaign-banner, .campaign-badge, .campaign-confetti { display: none !important; }
 }
+
+/* Roues de chargement centrées (02/12/2026). Tailwind met les icônes en
+   display: block : un « text-align: center » sur le bloc parent ne les centre
+   pas, la roue restait en haut à gauche. Les marges automatiques la centrent
+   dans tous les écrans d'un coup. */
+div[style*="text-align: center"] > svg.animate-spin,
+div.text-center > svg.animate-spin {
+  margin-left: auto;
+  margin-right: auto;
+}

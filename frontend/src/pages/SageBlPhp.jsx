@@ -155,7 +155,7 @@ function AccessModal({ onClose, t }) {
           <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--fg-muted)', display: 'flex' }}><X size={18} /></button>
         </div>
         <p style={{ fontSize: 12.5, color: 'var(--fg-muted)', margin: '0 0 12px' }}>{t('Le superadmin y a toujours accès. Cochez les postes autorisés ; les titulaires se gèrent dans Administration › Postes & Fonctions.')}</p>
-        {!data ? <Loader size={18} className="animate-spin" /> : (
+        {!data ? <div style={{ display: 'flex', justifyContent: 'center', padding: 20 }}><Loader size={18} className="animate-spin" /></div> : (
           <div style={{ maxHeight: '50vh', overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius-2)' }}>
             {data.postes.map(p => (
               <label key={p.code} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderBottom: '1px solid var(--border)', cursor: 'pointer', fontSize: 13 }}>
