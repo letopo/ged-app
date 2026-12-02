@@ -33,7 +33,7 @@ export const isNoteForUser = (note, user, createdAt) => {
 };
 
 const matchesRoute = (target, pathname) =>
-  target.startsWith('/') && (pathname === target || pathname.startsWith(target + '/'));
+  typeof target === 'string' && target.startsWith('/') && (pathname === target || pathname.startsWith(target + '/'));
 
 const fmtDate = (d, lang) =>
   new Date(`${d}T12:00:00`).toLocaleDateString(lang || 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -86,7 +86,7 @@ export function ReleaseNotesProvider({ children }) {
     if (!state || showModal) return;
     const note = notes.find(n => eligible(n) && (
       matchesRoute(n.target, location.pathname) ||
-      (n.target.startsWith('form:') && forms.includes(n.target.slice(5)))
+      (n.target?.startsWith('form:') && forms.includes(n.target.slice(5)))
     )) || null;
     // Bulle affichée puis écran quitté sans la fermer : elle a été vue quand même
     if (bubbleRef.current && bubbleRef.current.id !== note?.id) markSeen([bubbleRef.current.id]);
