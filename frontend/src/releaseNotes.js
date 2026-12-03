@@ -1646,6 +1646,17 @@ const RELEASE_NOTES = [
       'Elle s’applique aussi aux documents déjà enregistrés. Les statistiques continuent de les compter.',
     ],
   },
+  {
+    id: '2026-12-03-documents-tableau-lisible',
+    date: '2026-12-03',
+    target: '/documents',
+    title: 'Documents : le mode Table est plus lisible',
+    items: [
+      'Les étiquettes Type et Statut ne se coupent plus en deux, et le nom de l’auteur tient sur une ligne.',
+      'Le titre du document prend la place libre et se termine par « … » s’il est trop long : ouvrez le document pour le lire en entier.',
+      'Sur un écran étroit, le tableau défile vers la droite au lieu d’être coupé.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
