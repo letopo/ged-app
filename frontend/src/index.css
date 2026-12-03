@@ -990,3 +990,22 @@ div.text-center > svg.animate-spin {
   margin-left: auto;
   margin-right: auto;
 }
+
+/* Documents en mode Table, sur ordinateur (03/12/2026). Les badges Type et Statut
+   se coupaient en deux (« En / validation »), les noms d'auteur aussi, et la
+   droite du tableau (Workflow, actions) était coupée sans pouvoir défiler.
+   Sous 860 px, les lignes restent des cartes (voir plus haut). */
+@media (min-width: 861px) {
+  .ged-card:has(> .dl-table) { overflow-x: auto !important; }
+  .dl-table .ged-badge { white-space: nowrap; }
+  .dl-table td.dl-td-meta,
+  .dl-table td.dl-td-date,
+  .dl-table td.dl-td-wf { white-space: nowrap; }
+  /* Type : catégorie puis visibilité, l'une sous l'autre et alignées */
+  .dl-table td.dl-td-meta .ged-badge { display: flex; width: fit-content; }
+  .dl-table td.dl-td-meta .ged-badge + .ged-badge { margin-left: 0 !important; margin-top: 4px; }
+  /* Le titre prend la place qui reste et se termine par « … » au besoin */
+  .dl-table td.dl-td-doc { width: 100%; max-width: 0 !important; min-width: 200px; }
+  .dl-table th, .dl-table td { padding-left: 10px !important; padding-right: 10px !important; }
+  .dl-table td.dl-td-actions > div { flex-wrap: nowrap; }
+}
