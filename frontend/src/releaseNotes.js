@@ -1634,6 +1634,18 @@ const RELEASE_NOTES = [
       'Pendant le chargement, la roue s’affiche maintenant au centre de l’écran, et non plus en haut à gauche : Factures PHP, BL PHP en attente, Bons de commande, Caisse pharmacie, Facturation assistée, Rapprochement DME, Modèles de circuits et les autres écrans.',
     ],
   },
+  {
+    id: '2026-12-03-documents-super-admin-prives',
+    date: '2026-12-03',
+    target: 'app',
+    access: (user) => user?.role === 'superadmin',
+    title: 'Vos documents restent entre les bonnes mains',
+    items: [
+      'Les documents que vous émettez ne sont plus visibles par tous les administrateurs ni par le DG. Seuls les voient : les personnes de leur circuit de validation, celles à qui vous les transmettez, et les super-admins.',
+      'La règle suit aussi les documents qui en découlent, comme la pièce de caisse créée par le comptable : seul son circuit (comptable, DG, bénéficiaire, caissière…) la voit.',
+      'Elle s’applique aussi aux documents déjà enregistrés. Les statistiques continuent de les compter.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
