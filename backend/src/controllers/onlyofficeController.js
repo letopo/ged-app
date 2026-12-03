@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url';
 import https from 'https';
 import http from 'http';
 import { Document } from '../models/index.js';
+import { hasDocumentReadAccess, hasAdminRightsOn } from '../utils/documentVisibility.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -40,7 +41,7 @@ export const getOnlyOfficeConfig = async (req, res) => {
 
     // Récupérer le document
     const document = await Document.findByPk(documentId);
-    if (!document) {
+    if (!document || !(await hasDocumentReadAccess(document, user))) {
       return res.status(404).json({ message: 'Document non trouvé' });
     }
 
@@ -52,7 +53,7 @@ export const getOnlyOfficeConfig = async (req, res) => {
 
     // Déterminer si l'utilisateur peut éditer
     // Peut éditer : propriétaire du document OU admin OU validateur dans le workflow
-    const canEdit = document.userId === user.id || ['admin','superadmin'].includes(user.role);
+    const canEdit = document.userId === user.id || await hasAdminRightsOn(document, user);
     const editorMode = canEdit ? 'edit' : 'view';
 
     // URL que OnlyOffice utilise pour télécharger le fichier (réseau Docker interne en prod)

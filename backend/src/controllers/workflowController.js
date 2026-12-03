@@ -21,6 +21,7 @@ import { sendNewTaskPushNotification } from '../services/pushNotificationService
 import { mergePDFs } from '../utils/pdfMerger.js';
 import { PDFExtract } from 'pdf.js-extract';
 import { computeDeadline } from '../utils/workflowAutoExpire.js';
+import { hasAdminRightsOn, hasDocumentReadAccess } from '../utils/documentVisibility.js';
 import { generateVerificationHash, generateQRCodeBuffer, buildVerificationUrl, resolveAppUrl } from '../utils/qrVerification.js';
 import { notifyValidator, createWorkflowForDocument, resolveValidatorIdsFromTemplate, currentCycleSteps } from '../utils/workflowEngine.js';
 import { applySignerLabels, getSignerTitleOptions, FIXED_LABEL_CATEGORIES } from '../utils/signatureLabels.js';
@@ -1095,6 +1096,10 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
 export const getDocumentWorkflow = async (req, res) => {
   try {
     const { documentId } = req.params;
+    const document = await Document.findByPk(documentId);
+    if (!document || !(await hasDocumentReadAccess(document, req.user))) {
+      return res.status(404).json({ success: false, message: 'Aucun workflow trouvé pour ce document.' });
+    }
     const workflows = await Workflow.findAll({
       where: { documentId },
       include: [
@@ -1605,7 +1610,7 @@ export const getWorkflowComments = async (req, res) => {
     // Vérifier que l'utilisateur est soumetteur ou validateur du document
     const workflows = await Workflow.findAll({ where: { documentId } });
     const validatorIds = workflows.map(w => w.validatorId);
-    const isParticipant = document.userId === req.user.id || validatorIds.includes(req.user.id) || ['admin','superadmin'].includes(req.user.role);
+    const isParticipant = document.userId === req.user.id || validatorIds.includes(req.user.id) || await hasAdminRightsOn(document, req.user);
     if (!isParticipant) return res.status(403).json({ success: false, message: 'Accès refusé.' });
 
     const comments = await WorkflowComment.findAll({
@@ -1632,7 +1637,7 @@ export const addWorkflowComment = async (req, res) => {
     // Vérifier participation au workflow
     const workflows = await Workflow.findAll({ where: { documentId } });
     const validatorIds = workflows.map(w => w.validatorId);
-    const isParticipant = document.userId === req.user.id || validatorIds.includes(req.user.id) || ['admin','superadmin'].includes(req.user.role);
+    const isParticipant = document.userId === req.user.id || validatorIds.includes(req.user.id) || await hasAdminRightsOn(document, req.user);
     if (!isParticipant) return res.status(403).json({ success: false, message: 'Seuls les participants du workflow peuvent commenter.' });
 
     const comment = await WorkflowComment.create({ documentId, userId: req.user.id, text: text.trim() });
@@ -1672,7 +1677,7 @@ export const relancerValidation = async (req, res) => {
 
     // Seul le soumetteur ou un admin peut relancer
     const isOwner = document.userId === req.user.id;
-    if (!isOwner && !['admin','superadmin'].includes(req.user.role)) {
+    if (!isOwner && !(await hasAdminRightsOn(document, req.user))) {
       return res.status(403).json({ success: false, message: 'Seul le soumetteur ou un administrateur peut relancer la validation.' });
     }
 

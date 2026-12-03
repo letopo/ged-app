@@ -17,6 +17,7 @@ import { mergePDFs, validatePDF } from '../utils/pdfMerger.js';
 import { resolveStoredFileOrNull } from '../utils/storedFiles.js';
 import { deleteThumbnails } from '../utils/thumbnails.js';
 import { postDocumentEvent, personName } from '../utils/documentChatEvents.js';
+import { hasDocumentReadAccess, canSeeProtectedDocument } from '../utils/documentVisibility.js';
 
 const CATEGORY = 'Pièce de caisse';
 const ETAPES_DECIDEES = new Set(['approved', 'en_pause']);
@@ -71,7 +72,7 @@ const chargerEtapes = (documentId, options = {}) => Workflow.findAll({
 export const getEtatModification = async (req, res) => {
   try {
     const document = await Document.findByPk(req.params.id);
-    if (!document) return res.status(404).json({ success: false, message: 'Document non trouvé.' });
+    if (!document || !(await hasDocumentReadAccess(document, req.user))) return res.status(404).json({ success: false, message: 'Document non trouvé.' });
     if (document.category !== CATEGORY) return res.json({ success: true, data: { modifiable: false } });
     res.json({ success: true, data: etatModification(document, req.user, await chargerEtapes(document.id)) });
   } catch (error) {
@@ -127,6 +128,8 @@ export const modifierPieceDeCaisse = async (req, res) => {
     const resultat = await sequelize.transaction(async (transaction) => {
       const document = await Document.findByPk(req.params.id, { transaction, lock: transaction.LOCK.UPDATE });
       if (!document) return { status: 404, message: 'Document non trouvé.' };
+      // Pièce issue d'un document du super-admin : un admin hors circuit ne la voit pas
+      if (!(await canSeeProtectedDocument(document, req.user))) return { status: 404, message: 'Document non trouvé.' };
       // Les étapes sont verrouillées : une validation en cours attend la fin de la modification
       const etapes = await Workflow.findAll({ where: { documentId: document.id }, order: [['step', 'ASC']], transaction, lock: transaction.LOCK.UPDATE });
       const validateurs = await User.findAll({ where: { id: [...new Set(etapes.map((e) => e.validatorId))] }, attributes: ['id', 'firstName', 'lastName', 'email'], transaction });

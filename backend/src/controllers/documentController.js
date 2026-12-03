@@ -8,6 +8,7 @@ import {
   buildCategoryRestrictionWhere,
   buildDocumentAccessWhere,
   hasDocumentReadAccess,
+  hasAdminRightsOn,
   readableWhere,
   resolveUploaderServiceId,
 } from '../utils/documentVisibility.js';
@@ -440,7 +441,7 @@ export const updateDocument = async (req, res) => {
   try {
     const document = await Document.findByPk(req.params.id);
     if (!document) return res.status(404).json({ success: false, message: 'Document non trouvé.' });
-    if (!['admin','superadmin'].includes(req.user.role) && document.userId !== req.user.id) {
+    if (!(await hasAdminRightsOn(document, req.user)) && document.userId !== req.user.id) {
       return res.status(403).json({ success: false, message: 'Accès non autorisé.' });
     }
     const body = req.body || {};
@@ -474,7 +475,7 @@ export const deleteDocument = async (req, res, next) => {
     if (!id) return res.status(400).json({ success: false, message: "ID du document manquant." });
     const document = await Document.findByPk(id);
     if (!document) return res.status(404).json({ success: false, message: 'Document non trouvé.' });
-    if (!['admin','superadmin'].includes(req.user.role) && document.userId !== req.user.id) {
+    if (!(await hasAdminRightsOn(document, req.user)) && document.userId !== req.user.id) {
       return res.status(403).json({ success: false, message: 'Accès non autorisé.' });
     }
     const fullPath = resolveStoredFileOrNull(document.filePath);
@@ -589,7 +590,7 @@ export const addPageToDocument = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Document original non trouvé.' });
     }
     // Réécrit le fichier : même règle que la modification et la suppression
-    if (!['admin', 'superadmin'].includes(req.user.role) && document.userId !== req.user.id) {
+    if (!(await hasAdminRightsOn(document, req.user)) && document.userId !== req.user.id) {
       await cleanupUpload();
       return res.status(403).json({ success: false, message: 'Seul le propriétaire du document peut y ajouter des pages.' });
     }
@@ -671,7 +672,7 @@ export const archiveDocument = async (req, res) => {
     const document = await Document.findByPk(req.params.id);
     if (!document) return res.status(404).json({ success: false, message: 'Document non trouvé.' });
     // Vérifier que l'utilisateur a le droit (propriétaire ou admin/director)
-    if (document.userId !== req.user.id && !['admin','superadmin'].includes(req.user.role) && req.user.role !== 'director') {
+    if (document.userId !== req.user.id && !(await hasAdminRightsOn(document, req.user, ['admin', 'superadmin', 'director']))) {
       return res.status(403).json({ success: false, message: 'Accès refusé.' });
     }
     await document.update({ archived: true });
@@ -686,7 +687,7 @@ export const unarchiveDocument = async (req, res) => {
   try {
     const document = await Document.findByPk(req.params.id);
     if (!document) return res.status(404).json({ success: false, message: 'Document non trouvé.' });
-    if (document.userId !== req.user.id && !['admin','superadmin'].includes(req.user.role) && req.user.role !== 'director') {
+    if (document.userId !== req.user.id && !(await hasAdminRightsOn(document, req.user, ['admin', 'superadmin', 'director']))) {
       return res.status(403).json({ success: false, message: 'Accès refusé.' });
     }
     await document.update({ archived: false });

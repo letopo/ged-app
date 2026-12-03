@@ -4,7 +4,7 @@
 
 import { Op } from 'sequelize';
 import { getPosteHolders } from './posteResolver.js';
-import { ServiceMember, Workflow, DocumentTransmission } from '../models/index.js';
+import { ServiceMember, Workflow, DocumentTransmission, Document, User } from '../models/index.js';
 import { canReadDocumentCategory, buildCategoryRestrictionWhere as categoryWhere } from './categoryAccess.js';
 
 // Documents générés par le RH : visibles uniquement par l'admin
@@ -30,7 +30,7 @@ async function getInvolvedDocumentIds(userId) {
   return [...new Set([...validatorRows, ...receivedRows].map(r => r.documentId))];
 }
 
-async function isInvolvedInDocument(documentId, userId) {
+export async function isInvolvedInDocument(documentId, userId) {
   const [asValidator, asRecipient] = await Promise.all([
     Workflow.findOne({ where: { documentId, validatorId: userId }, attributes: ['id'] }),
     DocumentTransmission.findOne({ where: { documentId, toUserId: userId }, attributes: ['id'] }),
@@ -38,10 +38,89 @@ async function isInvolvedInDocument(documentId, userId) {
   return Boolean(asValidator || asRecipient);
 }
 
+// ── Documents du super-admin (03/12/2026) ────────────────────────────────────
+// Un document émis par un super-admin, et tout document qui en découle (pièce de
+// caisse, document lié… via linkedDocumentId, à n'importe quelle profondeur), n'est
+// visible que par : son auteur, les personnes de son circuit de validation, celles
+// à qui on l'a transmis, et les super-admins. Les admins et le DG n'ont plus leur
+// accès général à ces documents. Les statistiques (comptages) ne sont pas filtrées.
+const MAX_PROFONDEUR = 20;
+
+async function getSuperadminIds() {
+  return (await User.findAll({ where: { role: 'superadmin' }, attributes: ['id'] })).map(u => u.id);
+}
+
+// Tous les documents protégés : ceux des super-admins, puis leurs descendants
+export async function getProtectedDocumentIds() {
+  const superIds = await getSuperadminIds();
+  if (!superIds.length) return [];
+  const ids = new Set();
+  let frontier = (await Document.findAll({ where: { userId: { [Op.in]: superIds } }, attributes: ['id'] })).map(d => d.id);
+  for (let depth = 0; frontier.length && depth < MAX_PROFONDEUR; depth++) {
+    frontier.forEach(id => ids.add(id));
+    const enfants = await Document.findAll({ where: { linkedDocumentId: { [Op.in]: frontier } }, attributes: ['id'] });
+    frontier = enfants.map(d => d.id).filter(id => !ids.has(id));
+  }
+  return [...ids];
+}
+
+// Ce document (ou un de ses ancêtres) a-t-il été émis par un super-admin ?
+export async function isProtectedDocument(document) {
+  const superIds = await getSuperadminIds();
+  if (!superIds.length || !document) return false;
+  // Document chargé sans ses liens (attributs partiels) : on le relit
+  let doc = document.userId === undefined || document.linkedDocumentId === undefined
+    ? await Document.findByPk(document.id, { attributes: ['id', 'userId', 'linkedDocumentId'] })
+    : document;
+  const vus = new Set();
+  for (let depth = 0; doc && depth < MAX_PROFONDEUR; depth++) {
+    if (superIds.includes(doc.userId)) return true;
+    if (!doc.linkedDocumentId || vus.has(doc.linkedDocumentId)) return false;
+    vus.add(doc.id);
+    doc = await Document.findByPk(doc.linkedDocumentId, { attributes: ['id', 'userId', 'linkedDocumentId'] });
+  }
+  return false;
+}
+
+// Accès à un document protégé : super-admin, auteur, circuit ou destinataire.
+// Vrai aussi pour tout document non protégé (les autres règles s'appliquent alors).
+export async function canSeeProtectedDocument(document, user) {
+  if (user.role === 'superadmin' || document.userId === user.id) return true;
+  if (!(await isProtectedDocument(document))) return true;
+  return isInvolvedInDocument(document.id, user.id);
+}
+
+// Les droits d'admin (modifier, supprimer, archiver, relancer…) ne s'appliquent
+// pas aux documents du super-admin : seuls les super-admins les gardent. Un admin
+// du circuit peut lire et valider, pas supprimer ni modifier. L'auteur garde ses
+// droits d'auteur (vérifiés à part par l'appelant).
+export async function hasAdminRightsOn(document, user, roles = ['admin', 'superadmin']) {
+  if (!roles.includes(user.role)) return false;
+  if (user.role === 'superadmin') return true;
+  return !(await isProtectedDocument(document));
+}
+
+// Fragment qui retire des listes les documents protégés où l'utilisateur n'intervient pas
+async function buildProtectedWhere(user) {
+  if (user.role === 'superadmin') return null;
+  const protectedIds = await getProtectedDocumentIds();
+  if (!protectedIds.length) return null;
+  const involvedIds = await getInvolvedDocumentIds(user.id);
+  const permis = [{ id: { [Op.notIn]: protectedIds } }, { userId: user.id }];
+  if (involvedIds.length) permis.push({ id: { [Op.in]: involvedIds } });
+  return { [Op.or]: permis };
+}
+
 // Fragment Sequelize (à combiner via Op.and avec le reste du where, jamais un 2e Op.or
 // directement sur le même objet) qui filtre les documents qu'un utilisateur peut lister.
 // Retourne `null` si aucune restriction n'est nécessaire (admin/superadmin sans exclusion HR).
 export async function buildDocumentAccessWhere(user) {
+  const [base, protege] = await Promise.all([buildBaseAccessWhere(user), buildProtectedWhere(user)]);
+  if (!protege) return base;
+  return base ? { [Op.and]: [base, protege] } : protege;
+}
+
+async function buildBaseAccessWhere(user) {
   if (isAdminOrDirector(user)) {
     if (canViewHRDocuments(user)) return null;
     const hrUserIds = await getHRUserIds();
@@ -92,6 +171,7 @@ export async function readableWhere(user, where = {}) {
 
 // Vérifie l'accès à UN document déjà chargé (getDocument, downloadDocument, ...).
 export async function hasDocumentReadAccess(document, user) {
+  if (!(await canSeeProtectedDocument(document, user))) return false;
   if (isAdminOrDirector(user)) {
     const hrUserIds = await getHRUserIds();
     if (hrUserIds.includes(document.userId) && !canViewHRDocuments(user) && document.userId !== user.id
