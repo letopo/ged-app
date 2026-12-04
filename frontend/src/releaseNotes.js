@@ -1667,6 +1667,16 @@ const RELEASE_NOTES = [
       'Les boutons « Relancer » et « Détails » de la colonne Workflow ouvrent la fenêtre du circuit, avec la discussion et la relance, comme en mode Grille.',
     ],
   },
+  {
+    id: '2026-12-04-programme-operatoire-excel',
+    date: '2026-12-04',
+    target: '/bloc-operatoire',
+    title: 'Programme opératoire : export Excel',
+    items: [
+      'Le bouton « Exporter en Excel » télécharge le programme de la semaine affichée, sur le modèle du PDF : titre, tableau, 1re ligne de chaque jour en jaune, format paysage.',
+      'Chaque intervention occupe une ligne, avec le jour et la date. Les filtres sont déjà posés sur l’en-tête pour trier ou compter par service, intervenant ou salle.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

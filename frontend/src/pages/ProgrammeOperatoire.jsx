@@ -7,9 +7,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Lock, Unlock, Send, Loader, Settings2, X, Check } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, Lock, Unlock, Send, Loader, Settings2, X, Check, FileSpreadsheet } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { blocAPI, getSocket, initializeSocket } from '../services/api';
+import { exportProgrammeOperatoireExcel } from '../utils/programmeOperatoireExcel';
 
 const JOURS = ['LUNDI', 'MARDI', 'MERCREDI', 'JEUDI', 'VENDREDI', 'SAMEDI', 'DIMANCHE'];
 const EMPTY = { service: '', jour: '', nomPatient: '', age: '', natureIntervention: '', intervenant: '', numeroSalle: '' };
@@ -248,6 +249,20 @@ export default function ProgrammeOperatoire() {
     navigate('/create-from-template', { state: { templateName: 'Planning Opératoire', blocPrefill } });
   };
 
+  // Excel sur le modèle du PDF, toute la semaine (tous services), pour les statistiques
+  const [exporting, setExporting] = useState(false);
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      await exportProgrammeOperatoireExcel({ weekStart, periode, lignes: data.interventions, t });
+    } catch (err) {
+      console.error(err);
+      toast.error(t("Impossible de créer le fichier Excel."));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   if (loading && !data) {
     return <div style={{ display: 'flex', justifyContent: 'center', padding: 60 }}><Loader className="animate-spin" /></div>;
   }
@@ -295,8 +310,14 @@ export default function ProgrammeOperatoire() {
                 </button>
               )}
             </span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <button type="button" disabled={exporting || !data.interventions.length} onClick={exportExcel}
+                title={t('Toute la semaine, sur le modèle du PDF')}
+                style={{ ...btn('#16A34A'), opacity: !data.interventions.length ? 0.5 : 1 }}>
+                {exporting ? <Loader size={14} className="animate-spin" /> : <FileSpreadsheet size={14} />} {t('Exporter en Excel')}
+              </button>
             {data.access.manage && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <>
                 <button type="button" onClick={() => setShowServices(v => !v)} style={btn('var(--surface-2)', 'var(--fg)')}><Settings2 size={14} /> {t('Services')}</button>
                 {status === 'ouvert' && (
                   <button type="button" disabled={busy || !data.interventions.length} onClick={() => setStatus('cloture')} style={btn('#7C3AED')}><Lock size={14} /> {t('Clôturer la semaine')}</button>
@@ -307,8 +328,9 @@ export default function ProgrammeOperatoire() {
                 {status === 'cloture' && (
                   <button type="button" disabled={busy} onClick={generate} style={btn('#2563EB')}><Send size={14} /> {t('Générer et envoyer à la signature')}</button>
                 )}
-              </div>
+              </>
             )}
+            </div>
           </div>
 
           {showServices && <ServicesEditor services={services} t={t} onClose={() => setShowServices(false)} onSaved={() => { setShowServices(false); load(); }} />}
