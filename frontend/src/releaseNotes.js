@@ -1657,6 +1657,16 @@ const RELEASE_NOTES = [
       'Sur un écran étroit, le tableau défile vers la droite au lieu d’être coupé.',
     ],
   },
+  {
+    id: '2026-12-04-documents-rejetes-table',
+    date: '2026-12-04',
+    target: '/documents',
+    title: 'Documents rejetés : affichage compact dans le tableau',
+    items: [
+      'En mode Table, un document rejeté ne déplie plus tout son circuit sous la ligne : une ligne rouge « Rejeté par … · date » suivie du motif s’affiche sous le titre (survolez-la pour lire le motif en entier).',
+      'Les boutons « Relancer » et « Détails » de la colonne Workflow ouvrent la fenêtre du circuit, avec la discussion et la relance, comme en mode Grille.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

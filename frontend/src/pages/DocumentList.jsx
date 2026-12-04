@@ -12,7 +12,7 @@ import { documentsAPI, workflowAPI, usersAPI, templatePermissionsAPI, workflowTe
 import DocumentViewer from '../components/DocumentViewer';
 import DocumentThumbnail from '../components/DocumentThumbnail';
 import Pagination, { usePageSize, GRID_PAGE_SIZE_OPTIONS } from '../components/Pagination';
-import { WorkflowBar, RejectionSummary, WorkflowDetailsModal } from '../components/DocumentCardWorkflow';
+import { WorkflowBar, RejectionSummary, RejectionLine, RejectionActions, WorkflowDetailsModal } from '../components/DocumentCardWorkflow';
 import WorkflowProgress from '../components/WorkflowProgress';
 import { DocumentGridSkeleton, DocumentTableSkeleton } from '../components/SkeletonLoader';
 import { StatusBadge } from '../utils/statusHelpers.jsx';
@@ -33,6 +33,9 @@ const isServerChainCategory = (category) => SERVER_CHAIN_CATEGORIES.includes(cat
 // Circuits imposés : les cadres de signature gardent leurs libellés de rôle
 const FIXED_LABEL_CATEGORIES = ['Pièce de caisse', 'Ordre de mission', "Demande d'explication", 'Demande de permutation', 'Bon de prise en charge', 'Planning Opératoire'];
 
+// Statuts acceptés dans l'adresse (?status=…)
+const STATUTS_URL = ['draft', 'pending_validation', 'approved', 'rejected'];
+
 const DocumentList = () => {
   const { t } = useTranslation();
   const { lang } = useLanguage();
@@ -48,7 +51,12 @@ const DocumentList = () => {
   const [searchInput, setSearchInput] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedDocument, setSelectedDocument] = useState(null);
-  const [filterStatus, setFilterStatus] = useState('all');
+  // ?status=… (cartes de l'Accueil : En validation, Approuvés, rejetés) appliqué dès
+  // le premier chargement, sinon une liste non filtrée s'affichait d'abord
+  const [filterStatus, setFilterStatus] = useState(() => {
+    const s = searchParams.get('status');
+    return STATUTS_URL.includes(s) ? s : 'all';
+  });
   // « Mes documents » ou « Reçus » (documents transmis par d'autres utilisateurs)
   const [scope, setScope] = useState(() => (searchParams.get('tab') === 'recus' ? 'received' : 'mine'));
   const [received, setReceived] = useState({ list: [], unread: 0, loading: false });
@@ -102,7 +110,7 @@ const DocumentList = () => {
   const [bulkLoading, setBulkLoading] = useState(false);
   const [allCategories, setAllCategories] = useState([]);
   const [expandedWorkflows, setExpandedWorkflows] = useState(new Set());
-  const [wfDetails, setWfDetails] = useState(null); // { doc, relance } : circuit d'un document (vue Grille)
+  const [wfDetails, setWfDetails] = useState(null); // { doc, relance } : circuit d'un document rejeté (Grille et Table)
   const toggleWorkflow = (id, e) => { e.stopPropagation(); setExpandedWorkflows(prev => { const s = new Set(prev); s.has(id) ? s.delete(id) : s.add(id); return s; }); };
 
   // Ouverture du document via l'URL /documents/:id (liens du dashboard, partage, rechargement).
@@ -127,15 +135,6 @@ const DocumentList = () => {
     setViewingDocument(null);
     if (routeDocId) navigate('/documents', { replace: true });
   }, [routeDocId, navigate]);
-
-  // Auto-déplier les documents rejetés pour que le soumetteur puisse commenter / relancer
-  useEffect(() => {
-    setExpandedWorkflows(prev => {
-      const s = new Set(prev);
-      documents.filter(d => d.status === 'rejected').forEach(d => s.add(d.id));
-      return s;
-    });
-  }, [documents]);
 
   const toggleSelect = (id) => setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
   const toggleSelectAll = () => setSelectedIds(prev => prev.length === pagedDocuments.length ? [] : pagedDocuments.map(d => d.id));
@@ -233,7 +232,7 @@ const DocumentList = () => {
     if (q) setSearchInput(q);
     // ?status=… (liens des cartes de l'Accueil : En validation, Approuvés, rejetés)
     const status = searchParams.get('status');
-    if (['draft', 'pending_validation', 'approved', 'rejected'].includes(status)) setFilterStatus(status);
+    if (STATUTS_URL.includes(status)) setFilterStatus(status);
   }, [searchParams]);
 
   // ?soumettre=<id> : ouvre directement la fenêtre « Soumettre » de ce document
@@ -309,7 +308,11 @@ const DocumentList = () => {
       .catch(() => {});
   }, []);
 
+  // Seule la dernière demande compte : une réponse plus ancienne (ex. liste sans
+  // filtre arrivée après la liste filtrée) ne doit pas l'écraser
+  const derniereDemande = useRef(0);
   const loadDocuments = async (pageNum = currentPage) => {
+    const demande = ++derniereDemande.current;
     try {
       setLoading(true);
       setError(null);
@@ -324,6 +327,7 @@ const DocumentList = () => {
       if (filterDateTo) params.dateTo = filterDateTo;
 
       const response = await documentsAPI.getAll(params);
+      if (demande !== derniereDemande.current) return;
       if (response.data && Array.isArray(response.data.data)) {
         setDocuments(response.data.data);
         if (response.data.pagination) {
@@ -335,11 +339,12 @@ const DocumentList = () => {
         setTotalDocuments(0);
       }
     } catch (err) {
+      if (demande !== derniereDemande.current) return;
       setError('Erreur lors du chargement des documents');
       setDocuments([]);
       console.error(err);
     } finally {
-      setLoading(false);
+      if (demande === derniereDemande.current) setLoading(false);
     }
   };
 
@@ -885,6 +890,7 @@ const DocumentList = () => {
                               </button>
                               <div style={{ minWidth: 0 }}>
                                 <div className="dl-title" style={{ fontWeight: 600, fontSize: 13, color: 'var(--fg)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{doc.title}</div>
+                                {doc.status === 'rejected' && <RejectionLine doc={doc} />}
                                 {doc.receivedAt && (
                                   <div className="dl-received" title={t('Transmis par {{name}}', { name: doc.receivedFrom || '—' })}>
                                     <Inbox size={10} /> {t('Reçu le {{date}} de {{name}}', { date: formatDate(doc.receivedAt), name: doc.receivedFrom || '—' })}
@@ -915,7 +921,12 @@ const DocumentList = () => {
                             {formatDate(doc.createdAt)}
                           </td>
                           <td className="dl-td-wf" style={tdStyle}>
-                            {hasWf && (
+                            {doc.status === 'rejected' ? (
+                              <RejectionActions
+                                canRelance={doc.userId === user?.id || ['admin', 'superadmin'].includes(user?.role)}
+                                onDetails={() => setWfDetails({ doc, relance: false })}
+                                onRelance={() => setWfDetails({ doc, relance: true })} />
+                            ) : hasWf && (
                               <button onClick={e => toggleWorkflow(doc.id, e)} style={{ background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--fg-muted)' }}>
                                 {wfApproved}/{wfTotal}
                               </button>
@@ -930,7 +941,7 @@ const DocumentList = () => {
                             </div>
                           </td>
                         </tr>
-                        {hasWf && expandedWorkflows.has(doc.id) && (
+                        {hasWf && doc.status !== 'rejected' && expandedWorkflows.has(doc.id) && (
                           <tr className="dl-wf-row" style={{ background: 'var(--surface-2)' }}>
                             <td colSpan={8} style={{ padding: '12px 18px' }}>
                               <WorkflowProgress
