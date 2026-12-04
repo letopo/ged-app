@@ -1,6 +1,6 @@
 // frontend/src/components/DocumentCardWorkflow.jsx
-// Circuit de validation sur les cartes de la vue Grille, en version compacte :
-// toutes les cartes gardent la même hauteur. Le détail (progression complète,
+// Circuit de validation en version compacte (cartes de la Grille, lignes de la
+// Table) : les documents rejetés ne déplient plus tout le circuit. Le détail (progression complète,
 // discussion, relance) s'ouvre dans une fenêtre.
 import React from 'react';
 import ReactDOM from 'react-dom';
@@ -28,13 +28,58 @@ export function WorkflowBar({ approved, total, status }) {
 }
 
 // Bandeau « Rejeté par … · date · « motif » » + Relancer / Détails
-export function RejectionSummary({ doc, canRelance, onDetails, onRelance }) {
+// Étape qui a rejeté le document : qui, quand, motif
+function useRejection(doc) {
   const { t, i18n } = useTranslation();
   const locale = { fr: 'fr-FR', en: 'en-US', es: 'es-ES', ar: 'ar-SA' }[i18n.language] || 'fr-FR';
   const step = (doc.workflows || []).filter((w) => w.status === 'rejected')
     .sort((a, b) => new Date(a.validatedAt || a.updatedAt || 0) - new Date(b.validatedAt || b.updatedAt || 0))[0];
   const who = step?.validator ? `${step.validator.firstName || ''} ${step.validator.lastName || ''}`.trim() : '';
   const when = fmtShort(step?.validatedAt || step?.updatedAt, locale);
+  return { t, step, who, when };
+}
+
+// Vue Table : une ligne rouge sous le titre (le motif complet est dans l'infobulle)
+export function RejectionLine({ doc }) {
+  const { t, step, who, when } = useRejection(doc);
+  const label = `${who ? t('Rejeté par {{name}}', { name: who }) : t('Rejeté')}${when ? ` · ${when}` : ''}`;
+  return (
+    <div className="dl-reject-line" title={step?.comment ? `${label} — « ${step.comment} »` : label}
+      style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--danger)', marginTop: 2, minWidth: 0, overflow: 'hidden' }}>
+      <XCircle size={11} style={{ flexShrink: 0 }} />
+      <span style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{label}</span>
+      {step?.comment && (
+        <span style={{ color: 'var(--fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+          — « {step.comment} »
+        </span>
+      )}
+    </div>
+  );
+}
+
+// Vue Table : boutons Relancer / Détails dans la colonne Workflow
+export function RejectionActions({ canRelance, onDetails, onRelance }) {
+  const { t } = useTranslation();
+  const small = {
+    height: 26, padding: '0 8px', borderRadius: 'var(--radius-2)', fontSize: 11, fontWeight: 600, cursor: 'pointer',
+    display: 'inline-flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap',
+  };
+  return (
+    <div onClick={(e) => e.stopPropagation()} style={{ display: 'flex', gap: 4 }}>
+      {canRelance && (
+        <button onClick={onRelance} style={{ ...small, border: 'none', background: '#f97316', color: '#fff' }}>
+          <RefreshCw size={11} /> {t('Relancer')}
+        </button>
+      )}
+      <button onClick={onDetails} style={{ ...small, border: '1px solid var(--border)', background: 'transparent', color: 'var(--fg)' }}>
+        <ListChecks size={12} /> {t('Détails')}
+      </button>
+    </div>
+  );
+}
+
+export function RejectionSummary({ doc, canRelance, onDetails, onRelance }) {
+  const { t, step, who, when } = useRejection(doc);
   const small = {
     flex: 1, height: 28, borderRadius: 'var(--radius-2)', fontSize: 11, fontWeight: 600, cursor: 'pointer',
     display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5,
