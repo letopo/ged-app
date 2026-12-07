@@ -4,6 +4,7 @@
 // tableau des mouvements (colonnes du classeur : Heure, Nom, Cautions, Autres,
 // Sorties, Solde), totaux, clôture (comptage, billetage, écart) et cadres de
 // signature du circuit : Caissière pharmacie → Caissière.
+// 07/12/2026 : versement (à la Caissière ou à la DG) et reste laissé en caisse par la DG.
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { montantEnLettres } from './montantEnLettres.js';
 import { COUPURES } from './caissePermanence.js';
@@ -35,9 +36,10 @@ export const seanceTitre = (s) => `Caisse de permanence ${s.periode === 'nuit' ?
 /**
  * @param {object} seance  séance au format seanceJson (mouvements + totaux)
  * @param {string[]} labels cadres de signature
+ * @param {{ a: 'caissier'|'dg', verse: number, reste: number }|null} versement  séance envoyée en signature
  * @returns {Promise<{ buffer, signatureZones, signaturePage }>}
  */
-export async function buildCaissePermanencePdf(seance, labels = permanenceSignatureLabels(seance.caissiereNom)) {
+export async function buildCaissePermanencePdf(seance, labels = permanenceSignatureLabels(seance.caissiereNom), versement = null) {
   const pdf = await PDFDocument.create();
   pdf.setTitle(seanceTitre(seance));
   const font = await pdf.embedFont(StandardFonts.Helvetica);
@@ -92,6 +94,7 @@ export async function buildCaissePermanencePdf(seance, labels = permanenceSignat
     text(v, M + i * colW, y - 20, { size: 9.5, b: true, color: i === 3 && seance.ecartReception ? RED : INK, maxW: colW - 6 });
   });
   y -= 28;
+  if (seance.resteDg) { text(`Dont ${fmtNum(seance.resteDg)} FCFA laissés en caisse par la DG (caisse arrêtée avec la DG).`, M, y - 8, { size: 8, b: true, maxW: W - 2 * M }); y -= 14; }
   if (seance.noteOuverture) { text(`Explication : ${seance.noteOuverture}`, M, y - 8, { size: 8, color: MUTED, maxW: W - 2 * M }); y -= 14; }
   y -= 8;
 
@@ -107,7 +110,7 @@ export async function buildCaissePermanencePdf(seance, labels = permanenceSignat
     if (strike) page.drawLine({ start: { x: xs[1] + 5, y: y - 7 }, end: { x: xs[6] + cols[6].w - 70, y: y - 7 }, thickness: 0.5, color: MUTED });
     y -= RH;
   };
-  row(['', 'Solde d’ouverture', '', '', '', '', fmtNum(seance.soldeOuverture)], { b: true });
+  row(['', seance.resteDg ? `Solde d’ouverture (dont DG : ${fmtNum(seance.resteDg)})` : 'Solde d’ouverture', '', '', '', '', fmtNum(seance.soldeOuverture)], { b: true });
   seance.mouvements.forEach((m, i) => {
     const nom = [m.patientNom || m.libelle, m.patientNom && m.libelle].filter(Boolean).join(' · ');
     const v = fmtNum(m.montant);
@@ -131,10 +134,11 @@ export async function buildCaissePermanencePdf(seance, labels = permanenceSignat
 
   // Récapitulatif + clôture (bloc insécable, puis les cadres de signature)
   const billets = seance.billetage ? COUPURES.filter((c) => Number(seance.billetage[c] ?? seance.billetage[String(c)]) > 0) : [];
-  const recapH = 120 + (billets.length ? 16 + Math.ceil(billets.length / 4) * 12 : 0) + (seance.noteCloture ? 14 : 0) + 150;
+  const recapH = 135 + (billets.length ? 16 + Math.ceil(billets.length / 4) * 12 : 0) + (seance.noteCloture ? 14 : 0) + 150;
   if (y - recapH < M + FOOT) header(true);
   const recap = [
     ['Solde d’ouverture', fmtNum(t.soldeOuverture)],
+    ...(seance.resteDg ? [['   dont reste laissé par la DG', fmtNum(seance.resteDg)]] : []),
     ['+ Entrées en espèces', fmtNum(t.entreesEspeces)],
     ['- Sorties', fmtNum(t.sorties)],
     ['= Espèces attendues', fmtNum(t.especesTheoriques), true],
@@ -155,14 +159,19 @@ export async function buildCaissePermanencePdf(seance, labels = permanenceSignat
     ['Écart de caisse', signed(seance.ecartCloture), ecartColor],
     ['Orange Money (hors tiroir)', `${fmtNum(t.orangeMoney)} FCFA`],
     ['Total des entrées (espèces + OM)', `${fmtNum(t.totalEntrees)} FCFA`],
-    ['Solde remis à la séance suivante', `${fmtNum(seance.especesComptees)} FCFA`],
+    ...(versement
+      ? [
+        [`Versé à ${versement.a === 'dg' ? 'la DG' : 'la Caissière'}`, `${fmtNum(versement.verse)} FCFA`, BRAND],
+        ...(versement.reste ? [['Laissé en caisse (séance suivante)', `${fmtNum(versement.reste)} FCFA`]] : []),
+      ]
+      : [['Solde remis à la séance suivante', `${fmtNum(seance.especesComptees)} FCFA`]]),
   ];
   right.forEach(([k, v, c], i) => {
     const yy = y - 14 - i * 15;
     text(k, M + half + 16, yy, { size: 9, color: MUTED });
     text(v, W - M, yy, { size: 9, b: true, align: 'right', color: c || INK });
   });
-  y -= 14 + recap.length * 15 + 4;
+  y -= 14 + Math.max(recap.length, right.length) * 15 + 4;
   if (seance.noteCloture) { text(`Explication de l’écart : ${seance.noteCloture}`, M, y, { size: 8.5, color: RED, maxW: W - 2 * M }); y -= 14; }
   if (billets.length) {
     text('Billetage', M, y - 4, { size: 8.5, b: true }); y -= 16;

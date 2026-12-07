@@ -14,6 +14,8 @@ export const CaisseSeance = sequelize.define('CaisseSeance', {
   caissiereNom:    { type: DataTypes.STRING(150), allowNull: true },
   precedenteId:    { type: DataTypes.UUID, allowNull: true },
   soldeOuverture:  { type: DataTypes.DECIMAL(14, 0), allowNull: false, defaultValue: 0 },
+  // Part du solde d'ouverture laissée en caisse par la DG (migration 20261207100000)
+  resteDg:         { type: DataTypes.DECIMAL(14, 0), allowNull: false, defaultValue: 0 },
   montantRecu:     { type: DataTypes.DECIMAL(14, 0), allowNull: true },
   ecartReception:  { type: DataTypes.DECIMAL(14, 0), allowNull: true },
   noteOuverture:   { type: DataTypes.STRING(500), allowNull: true },

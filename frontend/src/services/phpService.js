@@ -188,7 +188,7 @@ export const caissePharmacieAPI = {
   permanenceCloturer: (id, data) => api.post(`/caisse-pharmacie/permanence/seances/${id}/cloturer`, data),
   permanenceAnnuler: (id, motif) => api.post(`/caisse-pharmacie/permanence/mouvements/${id}/annuler`, { motif }),
   permanencePdf: (id) => api.get(`/caisse-pharmacie/permanence/seances/${id}/pdf`, { responseType: 'blob' }),
-  permanenceSoumettre: (id, selections) => api.post(`/caisse-pharmacie/permanence/seances/${id}/soumettre`, { selections }),
+  permanenceSoumettre: (id, selections, extra = {}) => api.post(`/caisse-pharmacie/permanence/seances/${id}/soumettre`, { selections, ...extra }),
   permanenceSupprimer: (id, motif) => api.delete(`/caisse-pharmacie/permanence/seances/${id}`, { data: { motif } }),
 };
 
