@@ -12,6 +12,8 @@
 // peuvent se cumuler ; la caisse peut aussi être arrêtée avec la DG (circuit → DG).
 // 07/12/2026 : la DG peut laisser une partie des espèces en caisse (remboursements) :
 // ce reste devient le solde d'ouverture de la séance suivante (resteDg).
+// 07/12/2026 (suite) : même chose à l'envoi vers la Caissière. Le week-end, la séance est
+// souvent signée alors que l'argent reste à la pharmacie : par défaut, tout reste en caisse.
 import fs from 'fs/promises';
 import path from 'path';
 import { Op } from 'sequelize';
@@ -147,7 +149,9 @@ async function passation(tenantId, derniere) {
   if (doc) {
     const reste = Number(doc.metadata?.resteEnCaisse) || 0;
     return {
-      solde: reste, versee: true, resteDg: reste,
+      solde: reste, versee: true,
+      // « dont … laissés par la DG » : seulement pour un reste de la DG (ou déjà venu d'elle)
+      resteDg: doc.metadata?.versementA === 'dg' ? reste : Math.min(Number(derniere.resteDg) || 0, reste),
       versementA: doc.metadata?.versementA || 'caissier', especesVersees: especes - reste,
     };
   }
@@ -162,6 +166,8 @@ async function signatureInfo(req, s) {
   const canSubmit = !document && !cumulee && canEditSeance(req, s);
   return {
     document, cumulee, canSubmit,
+    // Montant proposé « laissé en caisse » : le week-end, l'argent reste à la pharmacie jusqu'au lundi
+    resteParDefaut: canSubmit && cumulAutorise(s) ? Number(s.especesComptees) || 0 : 0,
     circuit: canSubmit ? await resolveCircuit(s, req.user) : null,
     circuitDg: canSubmit ? await resolveCircuit(s, req.user, { destinataire: 'dg' }) : null,
   };
@@ -379,15 +385,13 @@ export const soumettreSeance = guard(async (req, res) => {
   const missing = circuit.steps.find((st) => st.needsSelection);
   if (missing) return res.status(400).json({ success: false, message: `Choisissez le titulaire pour « ${missing.label} ».`, circuit });
 
-  // Caisse arrêtée avec la DG : la DG peut laisser une partie des espèces en caisse
+  // Montant laissé en caisse (DG qui laisse de quoi rembourser, week-end où l'argent reste
+  // à la pharmacie) : il devient le solde d'ouverture de la séance suivante
   const especes = Number(s.especesComptees) || 0;
-  let resteEnCaisse = 0;
-  if (circuit.destinataire === 'dg') {
-    const v = req.body?.resteEnCaisse;
-    resteEnCaisse = v == null || String(v).trim() === '' ? 0 : parseMontant(v, { allowZero: true });
-    if (resteEnCaisse == null) throw httpError(400, 'Montant laissé en caisse invalide (nombre entier de FCFA).');
-    if (resteEnCaisse > especes) throw httpError(400, `Le montant laissé en caisse ne peut pas dépasser les espèces comptées (${especes.toLocaleString('fr-FR')} FCFA).`);
-  }
+  const v = req.body?.resteEnCaisse;
+  const resteEnCaisse = v == null || String(v).trim() === '' ? 0 : parseMontant(v, { allowZero: true });
+  if (resteEnCaisse == null) throw httpError(400, 'Montant laissé en caisse invalide (nombre entier de FCFA).');
+  if (resteEnCaisse > especes) throw httpError(400, `Le montant laissé en caisse ne peut pas dépasser les espèces comptées (${especes.toLocaleString('fr-FR')} FCFA).`);
   const versement = { a: circuit.destinataire, verse: especes - resteEnCaisse, reste: resteEnCaisse };
 
   const json = seanceJson(s, s.mouvements);

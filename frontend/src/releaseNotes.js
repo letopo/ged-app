@@ -1678,6 +1678,18 @@ const RELEASE_NOTES = [
     ],
   },
   {
+    id: '2026-12-07-caisse-permanence-reste-caisse',
+    date: '2026-12-07',
+    target: '/caisse-pharmacie',
+    title: 'Caisse de permanence : argent qui reste à la pharmacie',
+    access: (user) => user?.role === 'superadmin' || !!user?.canSeeCaissePharmacie,
+    items: [
+      'À l’envoi en signature, vers la Caissière comme vers la DG, indiquez le « Montant qui reste dans la caisse de la pharmacie ». Ce montant devient le solde d’ouverture de la séance suivante.',
+      'Le week-end, ce champ est déjà rempli avec toutes les espèces comptées, puisque l’argent reste à la pharmacie jusqu’au lundi. Le lundi, mettez 0 si tout est versé à la Caissière.',
+      'Ne saisissez plus le solde reçu comme une caution : il est repris automatiquement, et les sorties (pièces de caisse) peuvent l’utiliser.',
+    ],
+  },
+  {
     id: '2026-12-07-caisse-permanence-reste-dg',
     date: '2026-12-07',
     target: '/caisse-pharmacie',
