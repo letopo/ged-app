@@ -1677,6 +1677,18 @@ const RELEASE_NOTES = [
       'Chaque intervention occupe une ligne, avec le jour et la date. Les filtres sont déjà posés sur l’en-tête pour trier ou compter par service, intervenant ou salle.',
     ],
   },
+  {
+    id: '2026-12-07-caisse-permanence-reste-dg',
+    date: '2026-12-07',
+    target: '/caisse-pharmacie',
+    title: 'Caisse de permanence : argent laissé en caisse par la DG',
+    access: (user) => user?.role === 'superadmin' || !!user?.canSeeCaissePharmacie,
+    items: [
+      'Quand la caisse est arrêtée avec la DG, indiquez le « Montant laissé en caisse par la DG » (pour les remboursements) avant d’envoyer en signature. Le PDF indique le montant versé à la DG et le montant laissé en caisse.',
+      'La séance suivante démarre avec ce montant comme solde d’ouverture : il n’y a plus d’écart à expliquer à la prise de service, et il ne faut pas le saisir comme recette.',
+      'Jusqu’au versement à la Caissière, l’écran et le PDF précisent « dont … laissés par la DG », pour distinguer ce reste des recettes du week-end. Le lundi, tout l’argent du tiroir est versé, reste compris.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

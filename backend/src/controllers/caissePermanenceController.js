@@ -10,6 +10,8 @@
 // 13/11/2026 : séance envoyée en signature = espèces versées (la suivante démarre à 0) ;
 // en semaine, la précédente doit être envoyée avant d'ouvrir ; le week-end les espèces
 // peuvent se cumuler ; la caisse peut aussi être arrêtée avec la DG (circuit → DG).
+// 07/12/2026 : la DG peut laisser une partie des espèces en caisse (remboursements) :
+// ce reste devient le solde d'ouverture de la séance suivante (resteDg).
 import fs from 'fs/promises';
 import path from 'path';
 import { Op } from 'sequelize';
@@ -70,7 +72,7 @@ function mouvementJson(m, solde) {
 function seanceJson(s, mouvements = null) {
   const out = {
     id: s.id, date: s.date, periode: s.periode, statut: s.statut, caissiereId: s.caissiereId, caissiereNom: s.caissiereNom,
-    soldeOuverture: Number(s.soldeOuverture), montantRecu: s.montantRecu == null ? null : Number(s.montantRecu),
+    soldeOuverture: Number(s.soldeOuverture), resteDg: Number(s.resteDg) || 0, montantRecu: s.montantRecu == null ? null : Number(s.montantRecu),
     ecartReception: s.ecartReception == null ? null : Number(s.ecartReception), noteOuverture: s.noteOuverture,
     especesComptees: s.especesComptees == null ? null : Number(s.especesComptees), billetage: s.billetage,
     soldeTheorique: s.soldeTheorique == null ? null : Number(s.soldeTheorique),
@@ -101,7 +103,7 @@ const canEditSeance = (req, s) => req.user.role === 'superadmin' || s.caissiereI
 // Document de signature d'une séance (le plus récent non refusé)
 const seanceDocument = (tenantId, seanceId) => Document.findOne({
   where: { tenantId, category: CAISSE_CATEGORY, metadata: { sourceType: 'caisse_permanence', seanceId }, status: { [Op.ne]: 'rejected' } },
-  attributes: ['id', 'title', 'status', 'createdAt'], order: [['createdAt', 'DESC']],
+  attributes: ['id', 'title', 'status', 'metadata', 'createdAt'], order: [['createdAt', 'DESC']],
 });
 
 const DESTINATAIRES = {
@@ -135,11 +137,21 @@ async function resolveCircuit(seance, sender, selections = {}) {
  * et envoyée en signature (document non refusé) a vu ses espèces versées à la
  * Caissière : la suivante démarre à 0, même si les signatures ne sont pas finies.
  * Sinon, les espèces comptées passent de main en main.
+ * 07/12/2026 : caisse arrêtée avec la DG qui laisse un reste en caisse → la suivante
+ * démarre avec ce reste (resteDg), reporté pendant le cumul du week-end.
  */
 async function passation(tenantId, derniere) {
-  if (!derniere) return { solde: null, versee: false };
+  if (!derniere) return { solde: null, versee: false, resteDg: 0 };
   const doc = derniere.statut === 'cloturee' ? await seanceDocument(tenantId, derniere.id) : null;
-  return doc ? { solde: 0, versee: true } : { solde: Number(derniere.especesComptees) || 0, versee: false };
+  const especes = Number(derniere.especesComptees) || 0;
+  if (doc) {
+    const reste = Number(doc.metadata?.resteEnCaisse) || 0;
+    return {
+      solde: reste, versee: true, resteDg: reste,
+      versementA: doc.metadata?.versementA || 'caissier', especesVersees: especes - reste,
+    };
+  }
+  return { solde: especes, versee: false, resteDg: Math.min(Number(derniere.resteDg) || 0, especes) };
 }
 
 async function signatureInfo(req, s) {
@@ -174,8 +186,10 @@ export const getEtat = guard(async (req, res) => {
       ...choix,
       premiere: !derniere,
       soldeOuverture: pass.solde,
+      resteDg: pass.resteDg,
       versee: pass.versee,
-      especesVersees: pass.versee ? Number(derniere.especesComptees) || 0 : null,
+      versementA: pass.versementA || null,
+      especesVersees: pass.versee ? pass.especesVersees : null,
       sautees: derniere ? seancesSautees(derniere, choix) : 0,
       precedente: derniere ? { id: derniere.id, date: derniere.date, periode: derniere.periode, caissiereNom: derniere.caissiereNom } : null,
       aTransmettre: aTransmettre(derniere, pass),
@@ -200,6 +214,7 @@ export const ouvrirSeance = guard(async (req, res) => {
   }
   const derniere = await lastSeance(req.tenantId);
   let soldeOuverture;
+  let resteDg = 0;
   if (derniere) {
     if (seanceKey({ date, periode }) <= seanceKey(derniere)) throw httpError(400, 'Cette séance est antérieure ou égale à la dernière séance enregistrée.');
     const pass = await passation(req.tenantId, derniere);
@@ -207,6 +222,7 @@ export const ouvrirSeance = guard(async (req, res) => {
       throw httpError(409, `Transmettez d’abord la séance précédente (${derniere.caissiereNom || 'caissière'}, ${new Date(`${derniere.date}T12:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: '2-digit' })} ${derniere.periode}) : clôturez-la et envoyez-la en signature à la Caissière ou à la DG.`);
     }
     soldeOuverture = pass.solde;
+    resteDg = pass.resteDg;
   } else {
     soldeOuverture = parseMontant(req.body.soldeInitial, { allowZero: true });
     if (soldeOuverture == null) throw httpError(400, 'Première séance : saisissez le solde de départ (espèces en caisse).');
@@ -219,9 +235,9 @@ export const ouvrirSeance = guard(async (req, res) => {
 
   const s = await CaisseSeance.create({
     tenantId: req.tenantId, date, periode, statut: 'ouverte', caissiereId: req.user.id, caissiereNom: fullName(req.user),
-    precedenteId: derniere?.id || null, soldeOuverture, montantRecu, ecartReception: ecart, noteOuverture: note,
+    precedenteId: derniere?.id || null, soldeOuverture, resteDg, montantRecu, ecartReception: ecart, noteOuverture: note,
   });
-  audit(req, 'CAISSE_PERMANENCE_OUVERTURE', { seanceId: s.id, date, periode, soldeOuverture, montantRecu });
+  audit(req, 'CAISSE_PERMANENCE_OUVERTURE', { seanceId: s.id, date, periode, soldeOuverture, resteDg, montantRecu });
   res.status(201).json({ success: true, seance: seanceJson(s, []) });
 }, { write: true });
 
@@ -335,13 +351,20 @@ export const getSeance = guard(async (req, res) => {
 // GET /api/caisse-pharmacie/permanence/seances/:id/pdf — aperçu de la fiche (rien n'est créé)
 export const getSeancePdf = guard(async (req, res) => {
   const s = await loadSeance(req, req.params.id);
-  const { buffer } = await buildCaissePermanencePdf(seanceJson(s, s.mouvements));
+  const doc = s.statut === 'cloturee' ? await seanceDocument(req.tenantId, s.id) : null;
+  const m = doc?.metadata;
+  const versement = m ? { a: m.versementA || 'caissier', verse: m.montantVerse ?? (Number(s.especesComptees) || 0), reste: Number(m.resteEnCaisse) || 0 } : null;
+  const { buffer } = await buildCaissePermanencePdf(
+    seanceJson(s, s.mouvements),
+    permanenceSignatureLabels(s.caissiereNom, versement?.a === 'dg' ? DESTINATAIRES.dg.label : DESTINATAIRES.caissier.label),
+    versement,
+  );
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="caisse-permanence-${s.date}-${s.periode}.pdf"`);
   res.send(buffer);
 });
 
-// POST /api/caisse-pharmacie/permanence/seances/:id/soumettre { selections: { caissier } }
+// POST /api/caisse-pharmacie/permanence/seances/:id/soumettre { selections: { caissier | dg, destinataire }, resteEnCaisse? }
 export const soumettreSeance = guard(async (req, res) => {
   const s = await loadSeance(req, req.params.id);
   if (s.statut !== 'cloturee') throw httpError(400, 'Clôturez la séance avant de l’envoyer en signature.');
@@ -356,8 +379,19 @@ export const soumettreSeance = guard(async (req, res) => {
   const missing = circuit.steps.find((st) => st.needsSelection);
   if (missing) return res.status(400).json({ success: false, message: `Choisissez le titulaire pour « ${missing.label} ».`, circuit });
 
+  // Caisse arrêtée avec la DG : la DG peut laisser une partie des espèces en caisse
+  const especes = Number(s.especesComptees) || 0;
+  let resteEnCaisse = 0;
+  if (circuit.destinataire === 'dg') {
+    const v = req.body?.resteEnCaisse;
+    resteEnCaisse = v == null || String(v).trim() === '' ? 0 : parseMontant(v, { allowZero: true });
+    if (resteEnCaisse == null) throw httpError(400, 'Montant laissé en caisse invalide (nombre entier de FCFA).');
+    if (resteEnCaisse > especes) throw httpError(400, `Le montant laissé en caisse ne peut pas dépasser les espèces comptées (${especes.toLocaleString('fr-FR')} FCFA).`);
+  }
+  const versement = { a: circuit.destinataire, verse: especes - resteEnCaisse, reste: resteEnCaisse };
+
   const json = seanceJson(s, s.mouvements);
-  const pdf = await buildCaissePermanencePdf(json, permanenceSignatureLabels(circuit.steps[0].holders[0].name, circuit.steps[1].label));
+  const pdf = await buildCaissePermanencePdf(json, permanenceSignatureLabels(circuit.steps[0].holders[0].name, circuit.steps[1].label), versement);
   const fileName = `caisse-permanence-${s.date}-${s.periode}-${Date.now()}.pdf`;
   await fs.writeFile(path.resolve(process.cwd(), 'uploads', fileName), pdf.buffer);
   const title = seanceTitre(json);
@@ -370,6 +404,7 @@ export const soumettreSeance = guard(async (req, res) => {
       signatureZones: pdf.signatureZones, signaturePage: pdf.signaturePage,
       zonesParEtape: true, // Caissière pharmacie → cadre 1, Caissière (ou DG) → cadre 2
       versementA: circuit.destinataire,
+      montantVerse: versement.verse, resteEnCaisse,
       envoyePar: fullName(req.user),
     },
     tenantId: req.tenantId,
@@ -382,7 +417,7 @@ export const soumettreSeance = guard(async (req, res) => {
     throw httpError(400, err.message);
   }
   await AuditLog.log(req, 'UPLOAD', 'document', document.id, { title, caissePermanence: true, seanceId: s.id });
-  audit(req, 'CAISSE_PERMANENCE_SIGNATURE', { seanceId: s.id, documentId: document.id });
+  audit(req, 'CAISSE_PERMANENCE_SIGNATURE', { seanceId: s.id, documentId: document.id, versementA: circuit.destinataire, montantVerse: versement.verse, resteEnCaisse });
   res.status(201).json({
     success: true, documentId: document.id,
     message: `Séance envoyée en signature : ${circuit.steps.map((st) => st.holders.find((h) => h.id === st.chosenId)?.name).join(' → ')}.`,

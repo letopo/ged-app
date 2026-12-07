@@ -65,7 +65,7 @@ function Mouvements({ seance, canEdit, onAnnuler, t }) {
           <th style={{ ...th, textAlign: 'right' }}>{t('Sorties')}</th><th style={{ ...th, textAlign: 'right' }}>{t('Solde')}</th>{canEdit && <th style={th} />}
         </tr></thead>
         <tbody>
-          <tr><td style={td} /><td style={{ ...td, color: 'var(--fg-muted)' }}>{t('Solde d’ouverture')}</td><td style={num} /><td style={num} /><td style={num} /><td style={{ ...num, fontWeight: 600 }}>{fmt(seance.soldeOuverture)}</td>{canEdit && <td style={td} />}</tr>
+          <tr><td style={td} /><td style={{ ...td, color: 'var(--fg-muted)' }}>{t('Solde d’ouverture')}{seance.resteDg ? ` (${t('dont {{m}} laissés par la DG', { m: fmtF(seance.resteDg) })})` : ''}</td><td style={num} /><td style={num} /><td style={num} /><td style={{ ...num, fontWeight: 600 }}>{fmt(seance.soldeOuverture)}</td>{canEdit && <td style={td} />}</tr>
           {seance.mouvements.map((m) => (
             <tr key={m.id} style={{ opacity: m.annule ? 0.5 : 1 }}>
               <td style={{ ...td, color: 'var(--fg-subtle)', whiteSpace: 'nowrap' }}>{fmtTime(m.heure)}</td>
@@ -94,7 +94,7 @@ function Totaux({ seance, t }) {
   const x = seance.totaux;
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 8 }}>
-      <Tile title={t('Solde d’ouverture')} value={fmtF(x.soldeOuverture)} />
+      <Tile title={t('Solde d’ouverture')} value={fmtF(x.soldeOuverture)} sub={seance.resteDg ? t('dont {{m}} laissés par la DG', { m: fmtF(seance.resteDg) }) : undefined} />
       <Tile title={t('Cautions')} value={fmtF(x.cautions)} />
       <Tile title={t('Autres recettes')} value={fmtF(x.recettes)} />
       <Tile title={t('Sorties')} value={fmtF(x.sorties)} color={x.sorties ? 'var(--danger)' : undefined} />
@@ -298,13 +298,17 @@ function Ouverture({ etat, onOpened, onTransmettre, t }) {
         <label style={label}>{t('Solde de départ (espèces en caisse, première séance)')} *<input value={initial} onChange={(e) => setInitial(e.target.value)} inputMode="numeric" style={input} /></label>
       ) : p.versee ? (
         <div style={{ fontSize: 13.5 }}>
-          {t('La caisse de {{n}} ({{s}}) a été clôturée et envoyée en signature : ses espèces ({{m}}) sont versées à la Caissière.', { n: p.precedente.caissiereNom, s: `${fmtShort(p.precedente.date)} ${t(PERIODES[p.precedente.periode].label).toLowerCase()}`, m: fmtF(p.especesVersees) })}{' '}
-          {t('Solde de départ :')} <strong>{fmtF(0)}</strong>
+          {p.versementA === 'dg'
+            ? t('La caisse de {{n}} ({{s}}) a été arrêtée avec la DG : {{m}} versés à la DG.', { n: p.precedente.caissiereNom, s: `${fmtShort(p.precedente.date)} ${t(PERIODES[p.precedente.periode].label).toLowerCase()}`, m: fmtF(p.especesVersees) })
+            : t('La caisse de {{n}} ({{s}}) a été clôturée et envoyée en signature : ses espèces ({{m}}) sont versées à la Caissière.', { n: p.precedente.caissiereNom, s: `${fmtShort(p.precedente.date)} ${t(PERIODES[p.precedente.periode].label).toLowerCase()}`, m: fmtF(p.especesVersees) })}{' '}
+          {p.resteDg > 0 && <>{t('La DG a laissé {{r}} en caisse : c’est votre solde d’ouverture.', { r: fmtF(p.resteDg) })}{' '}</>}
+          {t('Solde de départ :')} <strong>{fmtF(p.soldeOuverture)}</strong>
         </div>
       ) : (
         <div style={{ fontSize: 13.5 }}>
           {p.cumul && <span style={{ color: 'var(--fg-muted)' }}>{t('Week-end : les espèces se cumulent jusqu’au lundi.')} </span>}
           {t('Solde transmis par {{n}} ({{s}}) :', { n: p.precedente.caissiereNom, s: `${fmtShort(p.precedente.date)} ${t(PERIODES[p.precedente.periode].label).toLowerCase()}` })} <strong>{fmtF(p.soldeOuverture)}</strong>
+          {p.resteDg > 0 && <span style={{ color: 'var(--fg-muted)' }}> ({t('dont {{m}} laissés par la DG', { m: fmtF(p.resteDg) })})</span>}
         </div>
       )}
       <label style={label}>{t('Montant reçu, compté à la prise de service')} *<input value={recu} onChange={(e) => setRecu(e.target.value)} inputMode="numeric" style={input} /></label>
@@ -353,6 +357,7 @@ function SeanceDetail({ id, onClose, onChanged, t }) {
   const [data, setData] = useState(null);
   const [selections, setSelections] = useState({});
   const [destinataire, setDestinataire] = useState('caissier');
+  const [reste, setReste] = useState('');
   const [sending, setSending] = useState(false);
   const [suppr, setSuppr] = useState(false);
   const load = () => caissePharmacieAPI.permanenceSeance(id).then((r) => setData(r.data)).catch((e) => { toast.error(errMsg(e, t)); onClose(); });
@@ -362,10 +367,13 @@ function SeanceDetail({ id, onClose, onChanged, t }) {
   const circuit = destinataire === 'dg' ? data.circuitDg : data.circuit;
   const steps = circuit?.steps || [];
   const missing = steps.some((s) => s.needsSelection && !selections[s.key]);
+  const especes = Number(detail.especesComptees) || 0;
+  const resteNum = destinataire === 'dg' && reste.trim() !== '' ? toNum(reste) : 0;
+  const resteKo = !Number.isFinite(resteNum) || resteNum < 0 || resteNum > especes;
   const send = async () => {
     setSending(true);
     try {
-      const r = await caissePharmacieAPI.permanenceSoumettre(detail.id, { ...selections, destinataire });
+      const r = await caissePharmacieAPI.permanenceSoumettre(detail.id, { ...selections, destinataire }, destinataire === 'dg' ? { resteEnCaisse: resteNum } : {});
       toast.success(r.data.message);
       await load(); onChanged?.();
     } catch (e) { toast.error(errMsg(e, t)); } finally { setSending(false); }
@@ -390,6 +398,16 @@ function SeanceDetail({ id, onClose, onChanged, t }) {
             <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}><input type="radio" checked={destinataire === 'caissier'} onChange={() => setDestinataire('caissier')} /> {t('la Caissière')}</label>
             <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}><input type="radio" checked={destinataire === 'dg'} onChange={() => setDestinataire('dg')} /> {t('la DG (caisse arrêtée avec la DG)')}</label>
           </div>
+          {destinataire === 'dg' && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', fontSize: 13 }}>
+              <label style={label}>{t('Montant laissé en caisse par la DG (remboursements)')}
+                <input value={reste} onChange={(e) => setReste(e.target.value)} inputMode="numeric" placeholder="0" style={{ ...input, width: 200 }} />
+              </label>
+              {resteKo
+                ? <span style={{ color: 'var(--danger)' }}>{t('Entre 0 et {{m}}.', { m: fmtF(especes) })}</span>
+                : <span>{t('Versé à la DG')} : <strong>{fmtF(especes - resteNum)}</strong>{resteNum > 0 && <> · {t('laissé en caisse')} : <strong>{fmtF(resteNum)}</strong> ({t('solde d’ouverture de la séance suivante')})</>}</span>}
+            </div>
+          )}
           {circuit?.error ? <div style={{ color: 'var(--danger)', fontSize: 13 }}>{circuit.error}</div> : (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', fontSize: 13 }}>
               {steps.map((s, i) => (
@@ -409,7 +427,7 @@ function SeanceDetail({ id, onClose, onChanged, t }) {
             </div>
           )}
           <div>
-            <button type="button" onClick={send} disabled={sending || missing || !!circuit?.error} style={btn(true, sending || missing || !!circuit?.error)}>
+            <button type="button" onClick={send} disabled={sending || missing || resteKo || !!circuit?.error} style={btn(true, sending || missing || resteKo || !!circuit?.error)}>
               {sending ? <Loader size={14} className="animate-spin" /> : <Send size={14} />} {t('Envoyer en signature')}
             </button>
           </div>
