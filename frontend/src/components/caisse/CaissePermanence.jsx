@@ -300,8 +300,11 @@ function Ouverture({ etat, onOpened, onTransmettre, t }) {
         <div style={{ fontSize: 13.5 }}>
           {p.versementA === 'dg'
             ? t('La caisse de {{n}} ({{s}}) a été arrêtée avec la DG : {{m}} versés à la DG.', { n: p.precedente.caissiereNom, s: `${fmtShort(p.precedente.date)} ${t(PERIODES[p.precedente.periode].label).toLowerCase()}`, m: fmtF(p.especesVersees) })
-            : t('La caisse de {{n}} ({{s}}) a été clôturée et envoyée en signature : ses espèces ({{m}}) sont versées à la Caissière.', { n: p.precedente.caissiereNom, s: `${fmtShort(p.precedente.date)} ${t(PERIODES[p.precedente.periode].label).toLowerCase()}`, m: fmtF(p.especesVersees) })}{' '}
+            : p.especesVersees > 0
+              ? t('La caisse de {{n}} ({{s}}) a été clôturée et envoyée en signature : ses espèces ({{m}}) sont versées à la Caissière.', { n: p.precedente.caissiereNom, s: `${fmtShort(p.precedente.date)} ${t(PERIODES[p.precedente.periode].label).toLowerCase()}`, m: fmtF(p.especesVersees) })
+              : t('La caisse de {{n}} ({{s}}) a été clôturée et envoyée en signature, sans versement.', { n: p.precedente.caissiereNom, s: `${fmtShort(p.precedente.date)} ${t(PERIODES[p.precedente.periode].label).toLowerCase()}` })}{' '}
           {p.resteDg > 0 && <>{t('La DG a laissé {{r}} en caisse : c’est votre solde d’ouverture.', { r: fmtF(p.resteDg) })}{' '}</>}
+          {p.versementA !== 'dg' && p.soldeOuverture > 0 && <>{t('{{r}} sont restés dans la caisse : c’est votre solde d’ouverture.', { r: fmtF(p.soldeOuverture) })}{' '}</>}
           {t('Solde de départ :')} <strong>{fmtF(p.soldeOuverture)}</strong>
         </div>
       ) : (
@@ -360,7 +363,10 @@ function SeanceDetail({ id, onClose, onChanged, t }) {
   const [reste, setReste] = useState('');
   const [sending, setSending] = useState(false);
   const [suppr, setSuppr] = useState(false);
-  const load = () => caissePharmacieAPI.permanenceSeance(id).then((r) => setData(r.data)).catch((e) => { toast.error(errMsg(e, t)); onClose(); });
+  const load = () => caissePharmacieAPI.permanenceSeance(id).then((r) => {
+    setData(r.data);
+    if (r.data.resteParDefaut) setReste(String(r.data.resteParDefaut));
+  }).catch((e) => { toast.error(errMsg(e, t)); onClose(); });
   useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!data) return null;
   const detail = data.seance;
@@ -368,12 +374,12 @@ function SeanceDetail({ id, onClose, onChanged, t }) {
   const steps = circuit?.steps || [];
   const missing = steps.some((s) => s.needsSelection && !selections[s.key]);
   const especes = Number(detail.especesComptees) || 0;
-  const resteNum = destinataire === 'dg' && reste.trim() !== '' ? toNum(reste) : 0;
+  const resteNum = reste.trim() !== '' ? toNum(reste) : 0;
   const resteKo = !Number.isFinite(resteNum) || resteNum < 0 || resteNum > especes;
   const send = async () => {
     setSending(true);
     try {
-      const r = await caissePharmacieAPI.permanenceSoumettre(detail.id, { ...selections, destinataire }, destinataire === 'dg' ? { resteEnCaisse: resteNum } : {});
+      const r = await caissePharmacieAPI.permanenceSoumettre(detail.id, { ...selections, destinataire }, { resteEnCaisse: resteNum });
       toast.success(r.data.message);
       await load(); onChanged?.();
     } catch (e) { toast.error(errMsg(e, t)); } finally { setSending(false); }
@@ -398,14 +404,14 @@ function SeanceDetail({ id, onClose, onChanged, t }) {
             <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}><input type="radio" checked={destinataire === 'caissier'} onChange={() => setDestinataire('caissier')} /> {t('la Caissière')}</label>
             <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}><input type="radio" checked={destinataire === 'dg'} onChange={() => setDestinataire('dg')} /> {t('la DG (caisse arrêtée avec la DG)')}</label>
           </div>
-          {destinataire === 'dg' && (
+          {(
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end', fontSize: 13 }}>
-              <label style={label}>{t('Montant laissé en caisse par la DG (remboursements)')}
+              <label style={label}>{destinataire === 'dg' ? t('Montant laissé en caisse par la DG (remboursements)') : t('Montant qui reste dans la caisse de la pharmacie')}
                 <input value={reste} onChange={(e) => setReste(e.target.value)} inputMode="numeric" placeholder="0" style={{ ...input, width: 200 }} />
               </label>
               {resteKo
                 ? <span style={{ color: 'var(--danger)' }}>{t('Entre 0 et {{m}}.', { m: fmtF(especes) })}</span>
-                : <span>{t('Versé à la DG')} : <strong>{fmtF(especes - resteNum)}</strong>{resteNum > 0 && <> · {t('laissé en caisse')} : <strong>{fmtF(resteNum)}</strong> ({t('solde d’ouverture de la séance suivante')})</>}</span>}
+                : <span>{destinataire === 'dg' ? t('Versé à la DG') : t('Versé à la Caissière')} : <strong>{fmtF(especes - resteNum)}</strong>{resteNum > 0 && <> · {t('laissé en caisse')} : <strong>{fmtF(resteNum)}</strong> ({t('solde d’ouverture de la séance suivante')})</>}</span>}
             </div>
           )}
           {circuit?.error ? <div style={{ color: 'var(--danger)', fontSize: 13 }}>{circuit.error}</div> : (
