@@ -1735,6 +1735,18 @@ const RELEASE_NOTES = [
       'Les étapes suivantes ne changent pas (SécuLog et Directeur du Soutien pour le MG, Pharmacie pour le Biomédical).',
     ],
   },
+  {
+    id: '2026-12-09-controle-sage-bl-par-ligne',
+    date: '2026-12-09',
+    target: '/controle-sage',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).includes('controle_sage')),
+    title: 'Contrôle Sage : un BL par ligne et export complet',
+    items: [
+      'Dans la liste des factures, cochez « Un BL par ligne » : chaque BL d’une facture s’affiche sur sa propre ligne (n° et date du BL, montant du BL), au lieu d’une seule ligne qui cumule tous les BL d’un employé. Votre choix est gardé sur ce poste.',
+      'Nouveau bouton « Excel — toute la liste » au-dessus de chaque liste de pièces : toutes les lignes dans un seul fichier, et plus seulement la page affichée (une année de BL de la PHP, environ 68 500 lignes, sort en une vingtaine de secondes). Le fichier a des filtres sur chaque colonne et une ligne de total.',
+      'Le montant d’un BL est la somme de ses lignes dans Sage. Quelques factures ont un total d’en-tête différent de leurs lignes (par exemple un total à 0) : le détail par BL les fait apparaître.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

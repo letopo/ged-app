@@ -42,8 +42,11 @@ async function getSystemUploaderId(tenantId) {
 }
 
 // Ouvre une connexion Sage avec les réglages donnés (mot de passe en clair)
-export async function openSagePool(config, password) {
-  const pool = new sql.ConnectionPool(sageConnectionConfig(config, password));
+export async function openSagePool(config, password, { requestTimeout } = {}) {
+  const cfg = sageConnectionConfig(config, password);
+  // Délai allongé pour une lecture longue (export complet du Contrôle Sage)
+  if (requestTimeout) Object.assign(cfg, { requestTimeout, options: { ...cfg.options, requestTimeout } });
+  const pool = new sql.ConnectionPool(cfg);
   try {
     return await pool.connect();
   } catch (err) {

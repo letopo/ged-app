@@ -196,6 +196,8 @@ export const caissePharmacieAPI = {
 export const controleSageAPI = {
   vue: (params) => api.get('/sage-controle/vue', { params, timeout: 120000 }),
   pieces: (params) => api.get('/sage-controle/pieces', { params, timeout: 60000 }),
+  // Export Excel complet : toute la liste d'un coup (une année de BL PHP ≈ 15 s côté Sage)
+  piecesTout: (params) => api.get('/sage-controle/pieces', { params: { ...params, tout: 1 }, timeout: 240000 }),
   piece: (sens, piece) => api.get(`/sage-controle/pieces/${sens}/${encodeURIComponent(piece)}`),
   ecritures: (code, params) => api.get(`/sage-controle/ecritures/${encodeURIComponent(code)}`, { params, timeout: 60000 }),
   aClasser: () => api.get('/sage-controle/a-classer', { timeout: 60000 }),

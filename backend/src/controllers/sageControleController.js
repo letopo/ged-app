@@ -9,7 +9,7 @@ import { SAGE_DEFAULTS } from '../utils/integrations.js';
 import { openSagePool } from '../utils/sageFactureSync.js';
 import { getUserPosteCodes } from '../utils/posteResolver.js';
 import {
-  COMPTES_CCG, NATURES, PAGE_SIZE, PREMIERE_ANNEE, normAnnee, normCode, normComptes, isCode, isPiece,
+  COMPTES_CCG, NATURES, PAGE_SIZE, EXPORT_MAX, PREMIERE_ANNEE, normAnnee, normCode, normComptes, isCode, isPiece,
   adapterComptes, codesDeRubrique, isRubrique,
   fetchTiers, fetchVue, fetchAClasser, fetchPieces, fetchPiece, fetchEcritures,
 } from '../utils/sageControle.js';
@@ -39,10 +39,10 @@ const guard = (fn) => async (req, res) => {
   }
 };
 
-async function withSage(tenantId, fn) {
+async function withSage(tenantId, fn, { requestTimeout } = {}) {
   const row = await TenantIntegration.findOne({ where: { tenantId, kind: 'sage' } });
   if (!row) throw httpError(400, 'Connexion Sage non réglée (Paramètres › Intégrations).');
-  const pool = await openSagePool({ ...SAGE_DEFAULTS, ...row.config }, decryptSecret(row.secretEncrypted));
+  const pool = await openSagePool({ ...SAGE_DEFAULTS, ...row.config }, decryptSecret(row.secretEncrypted), { requestTimeout });
   try { return await fn(pool); } finally { await pool.close().catch(() => {}); }
 }
 
@@ -75,8 +75,10 @@ export const getVue = guard(async (req, res) => {
   res.json({ success: true, ...hit.data, premiereAnnee: PREMIERE_ANNEE, generatedAt: new Date(hit.at).toISOString() });
 });
 
-// GET /api/sage-controle/pieces?sens=&nature=&tiers=|rubrique=&from=&to=&q=&page=
+// GET /api/sage-controle/pieces?sens=&nature=&tiers=|rubrique=&from=&to=&q=&page=&parBL=1&tout=1
+// tout=1 : toute la liste d'un coup, pour l'export Excel complet (jusqu'à EXPORT_MAX lignes)
 export const getPieces = guard(async (req, res) => {
+  const tout = req.query.tout === '1';
   const { sens, nature, from, to, q } = req.query;
   if (!Object.hasOwn(NATURES, String(sens)) || !Object.hasOwn(NATURES[sens].types, String(nature))) throw httpError(400, 'Type de pièce invalide.');
   if (!isoDate(from) || !isoDate(to) || from > to) throw httpError(400, 'Période invalide.');
@@ -91,8 +93,9 @@ export const getPieces = guard(async (req, res) => {
     } else if (sens === 'vente') {
       codes = codesDeRubrique(await comptesSuivis(req.tenantId), String(req.query.rubrique));
     }
-    return fetchPieces(pool, { sens, nature, codes, from, to, q, page });
-  });
+    return fetchPieces(pool, { sens, nature, codes, from, to, q, page, parBL: req.query.parBL === '1', tout });
+  }, tout ? { requestTimeout: 180000 } : {});
+  if (data.trop) throw httpError(413, `Plus de ${EXPORT_MAX.toLocaleString('fr-FR')} lignes : réduisez la période pour l’export.`);
   res.json({ success: true, ...data, page, pageSize: PAGE_SIZE });
 });
 
