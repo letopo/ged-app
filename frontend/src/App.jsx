@@ -22,6 +22,7 @@ import SageBlPhp from './pages/SageBlPhp';
 import CaissePharmacie from './pages/CaissePharmacie';
 import BonsCommande from './pages/BonsCommande';
 import ControleSage from './pages/ControleSage';
+import SuiviPiecesCaisse from './pages/SuiviPiecesCaisse';
 import PostesManagement from './pages/PostesManagement';
 import CreateFromTemplate from './pages/CreateFromTemplate';
 import CreateWorkRequest from './pages/CreateWorkRequest';
@@ -397,6 +398,7 @@ function App() {
           <Route path="/sage-bl-php"       element={<ModuleRoute module="sage"><PageWrapper><SageBlPhp /></PageWrapper></ModuleRoute>} />
           <Route path="/caisse-pharmacie"  element={<ModuleRoute module="caisse_pharmacie"><PageWrapper><CaissePharmacie /></PageWrapper></ModuleRoute>} />
           <Route path="/controle-sage"     element={<ModuleRoute module="sage"><PageWrapper><ControleSage /></PageWrapper></ModuleRoute>} />
+          <Route path="/suivi-pieces-caisse" element={<ModuleRoute module="sage"><PageWrapper><SuiviPiecesCaisse /></PageWrapper></ModuleRoute>} />
           <Route path="/bons-commande"     element={<ModuleRoute module="sage"><PageWrapper><BonsCommande /></PageWrapper></ModuleRoute>} />
           <Route path="/postes"          element={<AdminRoute><PageWrapper><PostesManagement /></PageWrapper></AdminRoute>} />
           <Route path="/services"        element={<AdminRoute><PageWrapper><ServicesManagement /></PageWrapper></AdminRoute>} />

@@ -202,6 +202,14 @@ export const controleSageAPI = {
   saveComptes: (comptes) => api.put('/sage-controle/comptes', { comptes }),
 };
 
+// Suivi des pièces de caisse GED ↔ journal de caisse Sage (09/12/2026)
+export const suiviPiecesCaisseAPI = {
+  get: (params) => api.get('/sage-pieces-caisse', { params, timeout: 60000 }),
+  lier: (documentId, ecNo) => api.post(`/sage-pieces-caisse/${documentId}/lien`, { ecNo }),
+  lierEnLot: (liens) => api.post('/sage-pieces-caisse/liens', { liens }, { timeout: 60000 }),
+  delier: (documentId) => api.delete(`/sage-pieces-caisse/${documentId}/lien`),
+};
+
 // Bons de commande fournisseurs préparés dans Sage → signature (12/11/2026)
 export const bonsCommandeAPI = {
   list: (params) => api.get('/sage-bons-commande', { params }),

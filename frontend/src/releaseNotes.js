@@ -1701,6 +1701,19 @@ const RELEASE_NOTES = [
       'Jusqu’au versement à la Caissière, l’écran et le PDF précisent « dont … laissés par la DG », pour distinguer ce reste des recettes du week-end. Le lundi, tout l’argent du tiroir est versé, reste compris.',
     ],
   },
+  {
+    id: '2026-12-09-suivi-pieces-caisse',
+    date: '2026-12-09',
+    target: 'app',
+    title: 'Pièces de caisse : suivi dans Sage et numéros sans doublon',
+    access: (user) => hasModule(user, 'sage') && (['superadmin', 'admin'].includes(user?.role) || (user?.postes || []).includes('comptable')),
+    items: [
+      'Nouvelle page Finances › Suivi des pièces de caisse : pour chaque mois, les pièces de caisse de la GED retrouvées dans le journal « Caisse dépense » de Sage, celles qui n’y sont pas encore, et les sorties de caisse Sage qui n’ont pas de pièce GED.',
+      'À la saisie dans Sage, tapez le numéro GED de la pièce (par exemple PC-2026-1657) dans le champ « N° de référence » : la pièce est rattachée toute seule et un écart de montant est signalé.',
+      'Pour les pièces déjà saisies sans ce numéro, la GED propose les écritures de même montant à ± 7 jours. Confirmez-les d’un clic, ou toutes à la fois quand le nom correspond aussi. Rien n’est modifié dans Sage.',
+      'Le numéro d’une nouvelle pièce de caisse ou d’un ordre de mission n’est plus jamais attribué deux fois. Si vous abandonnez un formulaire, son numéro est simplement sauté.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

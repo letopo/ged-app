@@ -40,6 +40,7 @@ import { Document, User, Workflow, Service } from '../models/index.js';
 import { Op } from 'sequelize'; // ✅ AJOUT IMPORTANT
 import { readableWhere } from '../utils/documentVisibility.js';
 import { createBonPriseEnCharge } from '../controllers/bonPriseEnChargeController.js';
+import { NUMERO_PREFIXES, nextNumero } from '../utils/documentNumero.js';
 
 const router = express.Router();
 
@@ -166,25 +167,10 @@ router.get('/next-numero', protect, async (req, res) => {
     const { category } = req.query;
     if (!category) return res.status(400).json({ success: false, message: 'Paramètre category requis.' });
 
-    const prefixes = {
-      'Ordre de mission': 'OM',
-      'Pièce de caisse': 'PC',
-    };
-    const prefix = prefixes[category];
-    if (!prefix) return res.status(400).json({ success: false, message: 'Catégorie non supportée.' });
-
-    const year = new Date().getFullYear();
-    const startOfYear = new Date(`${year}-01-01T00:00:00.000Z`);
-    const endOfYear   = new Date(`${year}-12-31T23:59:59.999Z`);
-
-    const count = await Document.count({
-      where: {
-        category,
-        createdAt: { [Op.between]: [startOfYear, endOfYear] }
-      }
-    });
-
-    const numero = `${prefix}-${year}-${String(count + 1).padStart(3, '0')}`;
+    if (!NUMERO_PREFIXES[category]) return res.status(400).json({ success: false, message: 'Catégorie non supportée.' });
+    // Numéro réservé (compteur en base) : plus jamais deux fois le même (09/12/2026)
+    const numero = await nextNumero(req.tenantId, category);
+    if (!numero) return res.status(400).json({ success: false, message: 'Organisation inconnue.' });
     res.json({ success: true, numero });
   } catch (error) {
     console.error('Erreur génération numéro:', error);
