@@ -89,6 +89,64 @@ export function natureSortie(s) {
   return 'autre';
 }
 
+const SANS_DATE = '1900-01-01';
+const jourIso = (d) => (d ? new Date(d).toISOString().slice(0, 10) : null);
+
+/**
+ * Détail d'une pièce du journal de caisse, à partir d'une de ses écritures
+ * (EC_No) : toutes les lignes de la pièce (même journal, même mois, même n°),
+ * avec l'intitulé des comptes et des tiers. null si l'écriture n'est pas dans
+ * ce journal.
+ */
+export async function fetchPieceSage(pool, ecNo, { journal = JOURNAL_CAISSE_DEPENSE } = {}) {
+  const r = await pool.request()
+    .input('ec', sql.Int, ecNo).input('j', sql.VarChar(6), journal)
+    .query(`${LECTURE}
+      SELECT e.EC_No, RTRIM(e.JO_Num) AS journal, RTRIM(ISNULL(jo.JO_Intitule, '')) AS journalIntitule,
+             CONVERT(varchar(10), DATEADD(day, e.EC_Jour - 1, e.JM_Date), 23) AS jour, e.EC_Date, e.EC_Echeance,
+             RTRIM(e.EC_Piece) AS piece, RTRIM(ISNULL(e.EC_RefPiece, '')) AS refPiece, RTRIM(ISNULL(e.EC_Reference, '')) AS reference,
+             RTRIM(e.CG_Num) AS compte, RTRIM(ISNULL(g.CG_Intitule, '')) AS compteIntitule,
+             RTRIM(ISNULL(e.CT_Num, '')) AS tiers, RTRIM(ISNULL(t.CT_Intitule, '')) AS tiersIntitule,
+             RTRIM(ISNULL(e.EC_Intitule, '')) AS libelle, e.EC_Sens, e.EC_Montant, RTRIM(ISNULL(e.EC_Lettrage, '')) AS lettrage,
+             RTRIM(ISNULL(e.cbCreateur, '')) AS createur, e.cbCreation, e.cbModification
+      FROM F_ECRITUREC x
+      JOIN F_ECRITUREC e ON e.JO_Num = x.JO_Num AND e.JM_Date = x.JM_Date AND e.EC_Piece = x.EC_Piece
+      LEFT JOIN F_JOURNAUX jo ON jo.JO_Num = e.JO_Num
+      LEFT JOIN F_COMPTEG g ON g.CG_Num = e.CG_Num
+      LEFT JOIN F_COMPTET t ON t.CT_Num = e.CT_Num
+      WHERE x.EC_No = @ec AND x.JO_Num = @j
+      ORDER BY e.EC_Sens, e.EC_No`);
+  return pieceSage(r.recordset);
+}
+
+/** Met en forme les lignes Sage d'une pièce (débit / crédit, dates de saisie). */
+export function pieceSage(rows) {
+  if (!rows?.length) return null;
+  const premier = rows[0];
+  const lignes = rows.map((l) => {
+    const montant = Number(l.EC_Montant) || 0;
+    const echeance = jourIso(l.EC_Echeance);
+    return {
+      ecNo: Number(l.EC_No), compte: l.compte, compteIntitule: l.compteIntitule,
+      tiers: l.tiers || null, tiersIntitule: l.tiersIntitule || null, libelle: l.libelle,
+      debit: Number(l.EC_Sens) === 0 ? montant : 0, credit: Number(l.EC_Sens) === 1 ? montant : 0,
+      echeance: echeance && echeance > SANS_DATE ? echeance : null, lettrage: l.lettrage || null,
+    };
+  });
+  const dates = (k) => rows.map((l) => l[k]).filter(Boolean).map((d) => new Date(d).getTime());
+  const creation = dates('cbCreation');
+  const modification = dates('cbModification');
+  const total = (k) => Math.round(lignes.reduce((a, l) => a + l[k], 0) * 100) / 100;
+  return {
+    journal: premier.journal, journalIntitule: premier.journalIntitule, piece: premier.piece, date: premier.jour,
+    dateSaisie: jourIso(premier.EC_Date), refPiece: premier.refPiece, reference: premier.reference,
+    createur: premier.createur || null,
+    creeLe: creation.length ? new Date(Math.min(...creation)).toISOString() : null,
+    modifieLe: modification.length ? new Date(Math.max(...modification)).toISOString() : null,
+    lignes, totalDebit: total('debit'), totalCredit: total('credit'),
+  };
+}
+
 // ── GED ──────────────────────────────────────────────────────────────────────
 
 const nombre = (v) => {

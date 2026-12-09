@@ -208,6 +208,9 @@ export const suiviPiecesCaisseAPI = {
   lier: (documentId, ecNo) => api.post(`/sage-pieces-caisse/${documentId}/lien`, { ecNo }),
   lierEnLot: (liens) => api.post('/sage-pieces-caisse/liens', { liens }, { timeout: 60000 }),
   delier: (documentId) => api.delete(`/sage-pieces-caisse/${documentId}/lien`),
+  fiche: (documentId) => api.get(`/sage-pieces-caisse/${documentId}`),
+  pdf: (documentId) => api.get(`/sage-pieces-caisse/${documentId}/pdf`, { responseType: 'blob' }),
+  ficheSage: (ecNo) => api.get(`/sage-pieces-caisse/sage/${ecNo}`, { timeout: 60000 }),
 };
 
 // Bons de commande fournisseurs préparés dans Sage → signature (12/11/2026)
