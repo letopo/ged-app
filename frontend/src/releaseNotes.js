@@ -1724,6 +1724,16 @@ const RELEASE_NOTES = [
       'Pour une pièce à confirmer, chaque écriture Sage proposée s’ouvre en détail avant de la rattacher. Une sortie Sage sans pièce GED s’ouvre aussi d’un clic.',
       'La page est réservée au nouveau poste « Suivi des pièces de caisse », attribué dans Administration › Postes & Fonctions.',
     ],
+  },  {
+    id: '2026-12-09-dt-envoi-au-service',
+    date: '2026-12-09',
+    target: '/my-tasks',
+    title: 'Demandes de travaux : envoyées à tout le service',
+    items: [
+      'Une demande de travaux pour le Biomédical, les Moyens Généraux ou l’Informatique n’arrive plus seulement à la personne qui porte l’adresse du service : tous les membres du service la reçoivent.',
+      'Dans « Mes tâches », le premier membre qui clique « Je la prends » la traite et la signe ; elle disparaît alors chez ses collègues.',
+      'Les étapes suivantes ne changent pas (SécuLog et Directeur du Soutien pour le MG, Pharmacie pour le Biomédical).',
+    ],
   },
 ];
 

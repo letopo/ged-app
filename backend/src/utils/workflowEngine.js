@@ -8,6 +8,7 @@ import { sendNotificationEmail } from './mailer.js';
 import { emitNewTaskNotification, isUserConnected } from './socketManager.js';
 import { sendNewTaskPushNotification } from '../services/pushNotificationService.js';
 import { computeDeadline } from './workflowAutoExpire.js';
+import { notifyStep } from './workflowPool.js';
 
 // Notifie un validateur qu'une nouvelle tâche lui est assignée (WebSocket si
 // connecté, sinon push + email selon ses préférences).
@@ -94,7 +95,9 @@ export async function resolveValidatorIdsFromTemplate(workflowTemplateId, tenant
 // liste ordonnée de validatorId, notifie le premier validateur, et marque le
 // document en attente de validation. Utilisable aussi bien depuis un
 // contrôleur HTTP que depuis un job (ex: import automatique Sage).
-export async function createWorkflowForDocument(document, validatorIds, tenantId) {
+// pools : { [index de l'étape]: serviceId } — étapes adressées à tout un service
+// (le validatorId donné est alors le membre par défaut, cf. utils/workflowPool.js).
+export async function createWorkflowForDocument(document, validatorIds, tenantId, { pools = {} } = {}) {
   if (!Array.isArray(validatorIds) || validatorIds.length === 0) {
     throw new Error('Aucun validateur résolu pour ce document.');
   }
@@ -108,6 +111,7 @@ export async function createWorkflowForDocument(document, validatorIds, tenantId
         validatorId,
         tenantId,
         step: index + 1,
+        poolServiceId: pools[index] || null,
         status: index === 0 ? 'pending' : 'queued',
         assignedAt: index === 0 ? now : null,
         deadlineAt: index === 0 ? firstDeadline : null,
@@ -117,8 +121,8 @@ export async function createWorkflowForDocument(document, validatorIds, tenantId
 
   await document.update({ status: 'pending_validation' });
 
-  const firstValidator = await User.findByPk(validatorIds[0]);
-  await notifyValidator(firstValidator, document, true);
+  // Étape « service » : tous ses membres sont prévenus
+  await notifyStep(workflows[0], document, true);
 
   return workflows;
 }

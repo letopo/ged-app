@@ -20,6 +20,7 @@ class Workflow extends Model<InferAttributes<Workflow>, InferCreationAttributes<
   declare tenantId: CreationOptional<string>;
   declare originalValidatorId: string | null;
   declare isSubstituted: CreationOptional<boolean>;
+  declare poolServiceId: string | null;
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
   // Champs calculés (VIRTUAL, lecture seule)
@@ -31,6 +32,7 @@ class Workflow extends Model<InferAttributes<Workflow>, InferCreationAttributes<
     this.belongsTo(models.Document, { foreignKey: 'documentId', as: 'document' });
     this.belongsTo(models.User, { foreignKey: 'validatorId', as: 'validator' });
     this.belongsTo(models.User, { foreignKey: 'originalValidatorId', as: 'originalValidator' });
+    this.belongsTo(models.Service, { foreignKey: 'poolServiceId', as: 'poolService' });
   }
 }
 
@@ -131,6 +133,14 @@ initModel(Workflow, {
     type: DataTypes.BOOLEAN,
     defaultValue: false,
     field: 'is_substituted',
+  },
+  // Étape adressée à tout un service (demandes de travaux, 09/12/2026) : tous ses
+  // membres actifs la voient et sont prévenus ; le premier qui la prend devient
+  // validatorId. null = étape d'une personne précise.
+  poolServiceId: {
+    type: DataTypes.UUID,
+    allowNull: true,
+    field: 'pool_service_id',
   },
 }, {
   sequelize,

@@ -444,6 +444,7 @@ export const workflowAPI = {
   getValidators: () => api.get('/workflows/validators'),
   bulkValidate: (data) => api.post('/workflows/bulk-validate', data),
   reassignTask: (taskId, newValidatorId) => api.put(`/workflows/${taskId}/reassign`, { newValidatorId }),
+  prendreTache: (taskId) => api.post(`/workflows/${taskId}/prendre`),
   getComments: (documentId) => api.get(`/workflows/document/${documentId}/comments`),
   addComment: (documentId, text) => api.post(`/workflows/document/${documentId}/comments`, { text }),
   relancerValidation: (documentId, motif) => api.post(`/workflows/document/${documentId}/relancer`, { motif }),
