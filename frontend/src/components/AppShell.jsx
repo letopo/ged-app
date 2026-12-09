@@ -11,7 +11,7 @@ import {
   ShoppingCart, Wrench, Stethoscope, Pill, Shield, Archive, Scissors,
   Search, Sun, Moon, GitBranch, Menu, MoreHorizontal,
   Activity, X, ChevronRight, ClipboardList, Briefcase, Calculator,
-  MessageSquare, FileSpreadsheet, Link2, Sparkles, Ambulance, HardDrive, Server, Smartphone,
+  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone,
 } from 'lucide-react';
 import { workflowAPI, tenantBrandingAPI, usersAPI, authAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -148,6 +148,8 @@ const makeCanAccess = (user) => (item) => {
   if (item.sageFacturesOnly) return isAdmin || !!user.canSeeSageBl;
   if (item.caissePharmacieOnly) return user.role === 'superadmin' || !!user.canSeeCaissePharmacie;
   if (item.bonsCommandeOnly) return isAdmin || (user.postes || []).includes('bons_commande');
+  // Même règle que le serveur : secrétaires (poste dédié), comptables, administrateurs
+  if (item.remboursementOnly) return isAdmin || (user.postes || []).some(p => ['remboursement_patient', 'comptable'].includes(p));
   // Même règle que le serveur : le poste seulement (ni admins ni DG sans lui)
   if (item.suiviPcOnly) return user.role === 'superadmin' || (user.postes || []).includes('suivi_pieces_caisse');
   if (item.controleSageOnly) return user.role === 'superadmin' || (user.postes || []).includes('controle_sage');
@@ -191,6 +193,7 @@ const buildOrgGroups = (t, user) => {
       { path: '/caisse-pharmacie',   icon: Pill,            label: t('Caisse pharmacie'),    caissePharmacieOnly: true, module: 'caisse_pharmacie' },
       { path: '/controle-sage',      icon: FileSpreadsheet, label: t('Contrôle Sage'),       controleSageOnly: true, module: 'sage' },
       { path: '/bons-commande',      icon: ShoppingCart,    label: t('Bons de commande'),    bonsCommandeOnly: true, module: 'sage' },
+      { path: '/remboursements',     icon: Undo2,           label: t('Remboursements patients'), remboursementOnly: true, module: 'sage' },
       { path: '/suivi-pieces-caisse', icon: Link2,          label: t('Suivi des pièces de caisse'), suiviPcOnly: true, module: 'sage' },
     ]},
     { id: 'bloc', color: '#0F766E', icon: Scissors, label: t('Bloc opératoire'), items: [
@@ -470,6 +473,7 @@ const ROUTE_CRUMBS = {
   '/sage-bl-php':         ['Finances', 'BL PHP en attente'],
   '/controle-sage':       ['Finances', 'Contrôle Sage'],
   '/suivi-pieces-caisse': ['Finances', 'Suivi des pièces de caisse'],
+  '/remboursements': ['Finances', 'Remboursements patients'],
   '/caisse-pharmacie':    ['Finances', 'Caisse pharmacie'],
 };
 

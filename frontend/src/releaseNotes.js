@@ -1747,6 +1747,29 @@ const RELEASE_NOTES = [
       'Le montant d’un BL est la somme de ses lignes dans Sage. Quelques factures ont un total d’en-tête différent de leurs lignes (par exemple un total à 0) : le détail par BL les fait apparaître.',
     ],
   },
+  {
+    id: '2026-12-09-remboursements-patients',
+    date: '2026-12-09',
+    target: '/remboursements',
+    title: 'Remboursements patients : plus besoin d’imprimer la facture',
+    items: [
+      'Cherchez le patient (nom, n° de compte Sage ou n° de facture) : la GED affiche ses factures « en négatif », lues dans Sage, avec le montant à rembourser.',
+      'Choisissez la facture, indiquez à qui remettre l’argent, puis « Envoyer la demande » : elle arrive directement chez la comptable, avec le détail de la facture. Le montant vient de Sage et ne se modifie pas.',
+      'Une facture ne peut être demandée qu’une fois. L’onglet « Demandes » montre où en est chacune : chez la comptable, pièce de caisse en signature, payée.',
+    ],
+  },
+  {
+    id: '2026-12-09-remboursements-comptable',
+    date: '2026-12-09',
+    target: '/my-tasks',
+    access: (user) => hasModule(user, 'sage') && (['admin', 'superadmin'].includes(user?.role) || (user?.postes || []).includes('comptable')),
+    title: 'Demandes de remboursement des patients',
+    items: [
+      'Les secrétaires envoient maintenant les remboursements dus aux patients par la GED : ils arrivent dans « Mes tâches ».',
+      'Ouvrez la demande et cliquez « Créer la pièce de caisse » : nom, montant, compte 4121000 et libellé sont déjà remplis. La demande (détail de la facture) est jointe en tête de la pièce, qui part dans le circuit habituel, et la demande est close.',
+      'Le menu Finances › Remboursements patients liste toutes les demandes et leur état.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
