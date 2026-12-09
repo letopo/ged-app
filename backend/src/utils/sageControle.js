@@ -12,6 +12,8 @@ import sql from 'mssql';
 
 export const PREMIERE_ANNEE = 2022;
 export const PAGE_SIZE = 100;
+/** Export Excel complet : au-delà, on demande de réduire la période (≈ 68 500 BL PHP par an). */
+export const EXPORT_MAX = 150000;
 const LECTURE = 'SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;\n';
 const JOURNAL_AN = 'AN';
 
@@ -270,12 +272,16 @@ export function toPiece(x) {
  * par facture — demande de la CCG, une facture du personnel regroupe souvent
  * plusieurs dizaines de BL. Les lignes sans BL forment une ligne « sans BL ».
  */
-export async function fetchPieces(pool, { sens, nature, codes, from, to, q, page = 1, parBL = false }) {
+export async function fetchPieces(pool, { sens, nature, codes, from, to, q, page = 1, parBL = false, tout = false }) {
   const { domaine, types } = NATURES[sens];
   if (codes && !codes.length) return { pieces: [], total: 0, montant: 0 };
   const detail = parBL && accepteParBL(sens, nature);
   const req = pool.request().input('dom', sql.Int, domaine).input('du', sql.Date, from).input('au', sql.Date, to)
-    .input('skip', sql.Int, (page - 1) * PAGE_SIZE).input('take', sql.Int, PAGE_SIZE);
+    .input('skip', sql.Int, (page - 1) * PAGE_SIZE).input('take', sql.Int, PAGE_SIZE).input('max', sql.Int, EXPORT_MAX + 1);
+  // tout (export complet) : toutes les lignes, sans pagination ni fonctions de fenêtre (plus rapide)
+  const fenetre = tout ? '' : ', COUNT(*) OVER () AS total, SUM(montant) OVER () AS somme';
+  const limite = tout ? '' : ' OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY';
+  const top = tout ? 'TOP (@max) ' : '';
   const where = [`E.DO_Domaine = @dom AND E.DO_Type IN (${types[nature].join(', ')}) AND E.DO_Date >= @du AND E.DO_Date <= @au`];
   if (codes) where.push(`E.CT_NumPayeur IN (${inCodes(req, codes)})`);
   else where.push('P.CT_Type = 1');
@@ -298,20 +304,22 @@ export async function fetchPieces(pool, { sens, nature, codes, from, to, q, page
       -- Lignes de commentaire (sans BL, à 0) : pas de ligne « sans BL » vide
       HAVING NOT (ISNULL(L.DL_PieceBL, '') = '' AND SUM(L.DL_MontantTTC) = 0)
     )
-    SELECT *, COUNT(*) OVER () AS total, SUM(montant) OVER () AS somme FROM B
-    ORDER BY DO_Date DESC, DO_Piece DESC, dateBL, pieceBL OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY`)
+    SELECT ${top}*${fenetre} FROM B
+    ORDER BY DO_Date DESC, DO_Piece DESC, dateBL, pieceBL${limite}`)
     : await req.query(`${LECTURE}
-    SELECT E.DO_Type, E.DO_Piece, E.DO_Date, E.DO_Ref, E.DO_TotalTTC, E.DO_Tiers, T.CT_Intitule AS nomTiers,
-           E.CT_NumPayeur, P.CT_Intitule AS nomPayeur, COUNT(*) OVER () AS total, SUM(E.DO_TotalTTC) OVER () AS somme
+    SELECT ${top}E.DO_Type, E.DO_Piece, E.DO_Date, E.DO_Ref, E.DO_TotalTTC, E.DO_Tiers, T.CT_Intitule AS nomTiers,
+           E.CT_NumPayeur, P.CT_Intitule AS nomPayeur${tout ? '' : ', COUNT(*) OVER () AS total, SUM(E.DO_TotalTTC) OVER () AS somme'}
     FROM F_DOCENTETE E
     LEFT JOIN F_COMPTET T ON T.CT_Num = E.DO_Tiers
     LEFT JOIN F_COMPTET P ON P.CT_Num = E.CT_NumPayeur
     WHERE ${where.join(' AND ')}
-    ORDER BY E.DO_Date DESC, E.DO_Piece DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY`);
-  return {
-    total: num(r.recordset[0]?.total), montant: num(r.recordset[0]?.somme), parBL: detail,
-    pieces: r.recordset.map(toPiece),
-  };
+    ORDER BY E.DO_Date DESC, E.DO_Piece DESC${limite}`);
+  const pieces = r.recordset.map(toPiece);
+  if (tout) {
+    if (pieces.length > EXPORT_MAX) return { trop: true, total: pieces.length, montant: 0, pieces: [], parBL: detail };
+    return { total: pieces.length, montant: pieces.reduce((s, p) => s + p.montant, 0), parBL: detail, pieces };
+  }
+  return { total: num(r.recordset[0]?.total), montant: num(r.recordset[0]?.somme), parBL: detail, pieces };
 }
 
 /** Une pièce avec ses lignes (et les BL d'origine), ou null. Le payeur sert au contrôle d'accès. */

@@ -10,6 +10,7 @@ import { AlertCircle, ChevronDown, ChevronRight, Download, Info, Loader, Plus, R
 import { BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { controleSageAPI } from '../services/phpService';
 import { exportTablesToExcel } from '../utils/tableToExcel';
+import { exportListeExcel } from '../utils/listeExcel';
 
 // Arborescence demandée par la CCG. Les clés sont celles du serveur
 // (utils/sageControle.js) ; une rubrique sans enfants montre ses comptes si elle
@@ -209,6 +210,45 @@ function Pieces({ sens, natureFixe, tiers, rubrique, annee, t }) {
   const [parBL, setParBL] = useState(() => { try { return localStorage.getItem('controleSage.parBL') === '1'; } catch { return false; } });
   const detailBL = sens === 'vente' && nature === 'facture' && parBL;
   const choisirParBL = (v) => { setParBL(v); setPage(1); try { localStorage.setItem('controleSage.parBL', v ? '1' : '0'); } catch { /* navigation privée */ } };
+  const [exportEnCours, setExportEnCours] = useState(false);
+
+  // Export Excel de TOUTE la liste (toutes les pages), écrit à partir des données
+  const exporterTout = async () => {
+    setExportEnCours(true);
+    const attente = toast.loading(t('Lecture de toute la liste dans Sage…'));
+    try {
+      const { data: d } = await controleSageAPI.piecesTout({ sens, nature, ...(tiers ? { tiers } : rubrique ? { rubrique } : {}), ...dates, q, ...(detailBL && { parBL: 1 }) });
+      const vente = sens === 'vente';
+      const columns = [
+        { header: d.parBL ? t('Facture') : t('Pièce'), get: (p) => p.piece, width: 16 },
+        { header: t('Date'), get: (p) => p.date, type: 'date' },
+        ...(d.parBL ? [{ header: t('BL'), get: (p) => p.pieceBL || t('sans BL'), width: 16 }, { header: t('Date du BL'), get: (p) => p.dateBL, type: 'date' }] : []),
+        { header: vente ? t('Patient / client') : t('Fournisseur'), get: (p) => p.tiers, width: 32 },
+        ...(vente && !tiers ? [{ header: t('Payeur'), get: (p) => p.payeur.nom || p.payeur.code, width: 28 }, { header: t('Compte payeur'), get: (p) => p.payeur.code, width: 12 }] : []),
+        { header: vente ? t('Service') : t('Référence'), get: (p) => p.reference || '', width: 20 },
+        ...(nature === 'facture' ? [{ header: t('En Compta'), get: (p) => (p.comptabilisee ? t('Oui') : t('Pas encore')), width: 11 }] : []),
+        { header: d.parBL ? t('Montant du BL ({{u}})', { u: unite() }) : t('Montant TTC ({{u}})', { u: unite() }), get: (p) => enDevise(p.montant), type: 'money' },
+      ];
+      const libelle = d.parBL ? t('Factures — un BL par ligne') : t(NATURES[sens][nature]);
+      const cible = tiers || rubrique || '';
+      await exportListeExcel({
+        fileName: `controle-sage-${nature}${d.parBL ? '-par-bl' : ''}${cible ? `-${cible.replace(/[^\w-]+/g, '-')}` : ''}-${dates.from}-${dates.to}`,
+        sheetName: libelle,
+        title: `${t('Contrôle Sage')} — ${libelle}`,
+        notes: [
+          t('Du {{du}} au {{au}}{{q}} · {{n}} lignes · montants en {{u}}', { du: fmtDate(dates.from), au: fmtDate(dates.to), q: q ? ` · « ${q} »` : '', n: fmt(d.total), u: unite() }),
+          ...(devise === 'EUR' ? [t('Euros calculés à la parité fixe 1 € = 655,957 FCFA')] : []),
+        ],
+        columns,
+        rows: d.pieces,
+        moneyFormat: devise === 'EUR' ? '#,##0.00' : '#,##0',
+        totalLabel: t('Total'),
+      });
+      toast.success(t('{{n}} lignes exportées.', { n: fmt(d.total) }), { id: attente });
+    } catch (e) {
+      toast.error(e.code === 'ECONNABORTED' ? t('Sage a mis trop de temps à répondre : réduisez la période.') : errMsg(e, t), { id: attente });
+    } finally { setExportEnCours(false); }
+  };
 
   useEffect(() => { setDates(periode(nature)); setPage(1); }, [annee]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const id = setTimeout(() => { setQ(saisie.trim()); setPage(1); }, 400); return () => clearTimeout(id); }, [saisie]);
@@ -241,11 +281,18 @@ function Pieces({ sens, natureFixe, tiers, rubrique, annee, t }) {
       {loading && <Spinner />}
       {data && (
         <>
-          <div data-export-note style={{ fontSize: 13, color: 'var(--fg-muted)', marginBottom: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+          <div data-export-note style={{ fontSize: 13, color: 'var(--fg-muted)', flex: '1 1 260px' }}>
             {data.parBL
               ? t('{{n}} BL, {{m}} {{u}} au total.', { n: fmt(data.total), m: mt(data.montant), u: unite() })
               : t('{{n}} pièces, {{m}} {{u}} au total.', { n: fmt(data.total), m: mt(data.montant), u: unite() })}
-            {data.total > data.pageSize && ` ${t('L’export Excel contient la page affichée.')}`}
+            {data.total > data.pageSize && ` ${t('Le bouton « Excel » du haut exporte la page affichée ; « Toute la liste » exporte tout.')}`}
+          </div>
+          {data.total > 0 && (
+            <button type="button" style={{ ...btn, height: 30 }} onClick={exporterTout} disabled={exportEnCours}>
+              {exportEnCours ? <Loader size={14} className="animate-spin" /> : <Download size={14} />} {t('Excel — toute la liste ({{n}} lignes)', { n: fmt(data.total) })}
+            </button>
+          )}
           </div>
           <div className="ged-card" style={{ overflowX: 'auto' }} data-export-title={data.parBL ? t('Factures — un BL par ligne') : t(NATURES[sens][nature])}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>

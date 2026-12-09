@@ -1,7 +1,7 @@
 // Contrôle Sage : calculs et contrôles de saisie (sans connexion à Sage)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COMPTES_CCG, CATEGORIES, normAnnee, normComptes, toCompta, groupFactures, adapterComptes, codesDeRubrique, isRubrique, SUGGESTIONS, accepteParBL, toPiece } from '../../src/utils/sageControle.js';
+import { COMPTES_CCG, CATEGORIES, normAnnee, normComptes, toCompta, groupFactures, adapterComptes, codesDeRubrique, isRubrique, SUGGESTIONS, accepteParBL, toPiece, fetchPieces, EXPORT_MAX, PAGE_SIZE } from '../../src/utils/sageControle.js';
 
 test('liste de la CCG : codes payeurs uniques, collectifs remplacés par leur payeur', () => {
   const codes = COMPTES_CCG.map((c) => c.code);
@@ -81,4 +81,38 @@ test('un BL par ligne : seulement pour les factures de vente, montant du BL et l
   const fa = toPiece({ ...base, DO_TotalTTC: 1700 });
   assert.equal(fa.montant, 1700);
   assert.equal('pieceBL' in fa, false);
+});
+
+// Faux pool Sage : garde la requête SQL et renvoie les lignes données
+const fauxPool = (lignes) => {
+  const vu = {};
+  const req = { input: () => req, query: async (q) => { vu.sql = q; return { recordset: lignes }; } };
+  return { vu, pool: { request: () => req } };
+};
+const ligne = (i) => ({ DO_Type: 7, DO_Piece: `FA${i}`, DO_Date: new Date('2026-11-30'), DO_Tiers: 'P1', CT_NumPayeur: 'PH17500', pieceBL: `BL${i}`, dateBL: new Date('2026-11-12'), montant: 100 });
+const params = { sens: 'vente', nature: 'facture', codes: ['PH17500'], from: '2026-01-01', to: '2026-12-31', parBL: true };
+
+test('export complet : toutes les lignes sans pagination, total calculé', async () => {
+  const { vu, pool } = fauxPool(Array.from({ length: PAGE_SIZE * 3 }, (_, i) => ligne(i)));
+  const r = await fetchPieces(pool, { ...params, tout: true });
+  assert.equal(r.pieces.length, PAGE_SIZE * 3);
+  assert.equal(r.total, PAGE_SIZE * 3);
+  assert.equal(r.montant, PAGE_SIZE * 3 * 100);
+  assert.equal(r.parBL, true);
+  assert.doesNotMatch(vu.sql, /OFFSET|OVER \(\)/);
+  assert.match(vu.sql, /TOP \(@max\)/);
+});
+
+test('export complet : au-delà du plafond, rien n’est renvoyé', async () => {
+  const { pool } = fauxPool(Array.from({ length: EXPORT_MAX + 1 }, () => ligne(1)));
+  const r = await fetchPieces(pool, { ...params, tout: true });
+  assert.equal(r.trop, true);
+  assert.equal(r.pieces.length, 0);
+});
+
+test('liste à l’écran : toujours paginée', async () => {
+  const { vu, pool } = fauxPool([{ ...ligne(1), total: 250, somme: 25000 }]);
+  const r = await fetchPieces(pool, params);
+  assert.match(vu.sql, /OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY/);
+  assert.equal(r.total, 250);
 });
