@@ -4,17 +4,23 @@
 // comptable voie ce qui est comptabilisé, ce qui manque et les écarts.
 // Sage en LECTURE SEULE. Seul le lien confirmé à la main est enregistré, dans la
 // GED (Document.metadata.sageCaisse).
-// Accès : comptables (poste « comptable »), administrateurs.
+// Accès (09/12/2026) : titulaires du poste « Suivi des pièces de caisse » et
+// superadmin seulement. Ce poste donne aussi la lecture des pièces de caisse
+// (fiche et PDF) depuis cette page, même hors de leur circuit de signature.
+import fs from 'fs';
 import { Op } from 'sequelize';
-import { TenantIntegration, Document, AuditLog } from '../models/index.js';
+import { TenantIntegration, Document, AuditLog, User, Workflow } from '../models/index.js';
+import { resolveStoredFileOrNull } from '../utils/storedFiles.js';
 import { decryptSecret } from '../utils/secretBox.js';
 import { SAGE_DEFAULTS } from '../utils/integrations.js';
 import { openSagePool } from '../utils/sageFactureSync.js';
 import { getUserPosteCodes } from '../utils/posteResolver.js';
 import {
   JOURNAL_CAISSE_DEPENSE, COMPTE_CAISSE, FENETRE_JOURS, fetchSortiesCaisse, rapprocher, resume,
-  montantPc, datePc, isoDate, addDays,
+  montantPc, datePc, isoDate, addDays, fetchPieceSage,
 } from '../utils/pieceCaisseSage.js';
+
+export const SUIVI_PC_POSTE = 'suivi_pieces_caisse';
 
 const CATEGORY = 'Pièce de caisse';
 const MAX_JOURS = 92;
@@ -23,14 +29,14 @@ const fullName = (u) => `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.e
 
 export async function canAccessSuiviPc(user) {
   if (!user) return false;
-  if (['superadmin', 'admin'].includes(user.role)) return true;
-  return (await getUserPosteCodes(user.id)).includes('comptable');
+  if (user.role === 'superadmin') return true;
+  return (await getUserPosteCodes(user.id)).includes(SUIVI_PC_POSTE);
 }
 
 const guard = (fn) => async (req, res) => {
   try {
     if (!(await canAccessSuiviPc(req.user))) {
-      return res.status(403).json({ success: false, message: 'Réservé à la comptabilité et aux administrateurs.' });
+      return res.status(403).json({ success: false, message: 'Réservé au poste « Suivi des pièces de caisse ».' });
     }
     await fn(req, res);
   } catch (err) {
@@ -41,6 +47,11 @@ const guard = (fn) => async (req, res) => {
 };
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const documentIdDe = (req) => {
+  if (!UUID.test(String(req.params.documentId || ''))) throw httpError(400, 'Pièce de caisse invalide.');
+  return req.params.documentId;
+};
 
 function period(q) {
   const t = today();
@@ -116,7 +127,7 @@ export const getSuivi = guard(async (req, res) => {
 });
 
 async function loadPc(req) {
-  const doc = await Document.findOne({ where: { id: req.params.documentId, tenantId: req.tenantId, category: CATEGORY } });
+  const doc = await Document.findOne({ where: { id: documentIdDe(req), tenantId: req.tenantId, category: CATEGORY } });
   if (!doc) throw httpError(404, 'Pièce de caisse introuvable.');
   return doc;
 }
@@ -185,7 +196,7 @@ async function enregistrerLiens(req, demandes) {
 
 const demande = (documentId, ecNo) => {
   const n = Number(ecNo);
-  if (typeof documentId !== 'string' || !/^[0-9a-f-]{36}$/i.test(documentId) || !Number.isInteger(n) || n <= 0) {
+  if (typeof documentId !== 'string' || !UUID.test(documentId) || !Number.isInteger(n) || n <= 0) {
     throw httpError(400, 'Pièce ou écriture Sage invalide.');
   }
   return { documentId, ecNo: n };
@@ -219,4 +230,61 @@ export const supprimerLien = guard(async (req, res) => {
   await doc.update({ metadata: reste });
   await audit(req, 'PIECE_CAISSE_SAGE_LIEN_RETIRE', { documentId: doc.id, numero: reste.numero || null, ecNo: sageCaisse.ecNo, piece: sageCaisse.piece });
   res.json({ success: true, message: 'Lien retiré.' });
+});
+
+// GET /api/sage-pieces-caisse/:documentId — fiche GED de la pièce de caisse
+export const getFicheGed = guard(async (req, res) => {
+  const doc = await Document.findOne({
+    where: { id: documentIdDe(req), tenantId: req.tenantId, category: CATEGORY },
+    include: [
+      { model: User, as: 'uploadedBy', attributes: ['id', 'firstName', 'lastName', 'email'] },
+      { model: Workflow, as: 'workflows', attributes: ['step', 'status', 'comment', 'validatedAt', 'createdAt'],
+        include: [{ model: User, as: 'validator', attributes: ['id', 'firstName', 'lastName', 'email'] }] },
+    ],
+  });
+  if (!doc) throw httpError(404, 'Pièce de caisse introuvable.');
+  const md = doc.metadata || {};
+  const nombre = (v) => Number(String(v ?? '').replace(/[\s\u00a0\u202f]/g, '')) || 0;
+  const lignes = (Array.isArray(md.lines) ? md.lines : [])
+    .filter((l) => l && (l.libelle || l.refCompta || nombre(l.sorties) || nombre(l.entrees)))
+    .map((l) => ({ refCompta: l.refCompta || '', libelle: l.libelle || '', refGage: l.refGage || '', entrees: nombre(l.entrees), sorties: nombre(l.sorties) }));
+  // Dernier cycle du circuit : les étapes les plus récentes pour chaque n° d'étape
+  const etapes = new Map();
+  for (const w of [...(doc.workflows || [])].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))) etapes.set(w.step, w);
+  res.json({
+    success: true,
+    data: {
+      id: doc.id, titre: doc.title, numero: md.numero || null, date: datePc(md, doc.createdAt),
+      beneficiaire: md.nom || '', objet: md.concerne || '', totalEnLettres: md.totalEnLettres || '',
+      montant: montantPc(md), lignes, statut: doc.status, archive: !!doc.archived,
+      paye: md.paye === true, payeLe: md.payeAt || null,
+      creePar: doc.uploadedBy ? fullName(doc.uploadedBy) : null, creeLe: doc.createdAt,
+      documentLie: md.linkedDocumentId ? { id: md.linkedDocumentId, titre: md.linkedDocumentTitle || null, categorie: md.linkedDocumentCategory || null } : null,
+      circuit: [...etapes.values()].sort((a, b) => a.step - b.step).map((w) => ({
+        etape: w.step, statut: w.status, par: w.validator ? fullName(w.validator) : null, le: w.validatedAt, commentaire: w.comment || null,
+      })),
+      lien: md.sageCaisse || null,
+      pdf: doc.fileType === 'application/pdf',
+    },
+  });
+});
+
+// GET /api/sage-pieces-caisse/:documentId/pdf — PDF de la pièce (titulaires du poste, même hors circuit)
+export const getPdfGed = guard(async (req, res) => {
+  const doc = await Document.findOne({ where: { id: documentIdDe(req), tenantId: req.tenantId, category: CATEGORY } });
+  if (!doc) throw httpError(404, 'Pièce de caisse introuvable.');
+  const file = resolveStoredFileOrNull(doc.filePath);
+  if (!file || !fs.existsSync(file)) throw httpError(404, 'Fichier de la pièce introuvable sur le serveur.');
+  res.setHeader('Content-Type', doc.fileType || 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${encodeURIComponent(doc.originalName || doc.fileName || 'piece-de-caisse.pdf')}"`);
+  fs.createReadStream(file).on('error', () => res.end()).pipe(res);
+});
+
+// GET /api/sage-pieces-caisse/sage/:ecNo — détail de la pièce Sage (toutes ses lignes)
+export const getFicheSage = guard(async (req, res) => {
+  const ecNo = Number(req.params.ecNo);
+  if (!Number.isInteger(ecNo) || ecNo <= 0) throw httpError(400, 'Écriture Sage invalide.');
+  const piece = await withSage(req.tenantId, (pool, opts) => fetchPieceSage(pool, ecNo, opts));
+  if (!piece) throw httpError(404, 'Écriture introuvable dans le journal de caisse de Sage.');
+  res.json({ success: true, data: piece });
 });

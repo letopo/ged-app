@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseNumero, formatNumero, anneeDouala } from '../../src/utils/documentNumero.js';
 import {
-  cleNumero, cleReference, montantPc, datePc, natureSortie, rapprocher, resume, motsNom,
+  cleNumero, cleReference, montantPc, datePc, natureSortie, rapprocher, resume, motsNom, pieceSage,
 } from '../../src/utils/pieceCaisseSage.js';
 
 const sortie = (ecNo, date, montant, extra = {}) => ({
@@ -124,4 +124,19 @@ test('propositions sûres : même nom, seul candidat à ce nom, premier choix d�
   );
   assert.deepEqual(r.pcs.map((p) => p.sure), [true, false, false, false]);
   assert.equal(resume(r).sures, 1);
+});
+
+test('pièce Sage : débit / crédit, dates de saisie, échéance vide ignorée', () => {
+  const base = { journal: 'CAIDEP', journalIntitule: 'CAISSE DEPENSE', jour: '2026-11-30', EC_Date: new Date('2026-12-07T00:00:00Z'), piece: '1929', refPiece: 'RODRIGUE', reference: '', tiers: '', tiersIntitule: '', libelle: 'MISSION DU 18/11/ RODRIGUE', lettrage: '', createur: 'ERP1', EC_Echeance: new Date('1753-01-01T00:00:00Z') };
+  const p = pieceSage([
+    { ...base, EC_No: 1, compte: '6383400', compteIntitule: 'MISSIONS', EC_Sens: 0, EC_Montant: 3000, cbCreation: new Date('2026-12-07T17:52:54Z'), cbModification: new Date('2026-12-07T17:52:54Z') },
+    { ...base, EC_No: 2, compte: '6468200', compteIntitule: 'PEAGE', EC_Sens: 0, EC_Montant: 1000, cbCreation: new Date('2026-12-07T17:53:10Z'), cbModification: new Date('2026-12-07T17:53:17Z') },
+    { ...base, EC_No: 3, compte: '5711000', compteIntitule: 'CAISSE', EC_Sens: 1, EC_Montant: 4000, cbCreation: new Date('2026-12-07T17:53:22Z'), cbModification: new Date('2026-12-07T17:53:22Z') },
+  ]);
+  assert.equal(p.piece, '1929'); assert.equal(p.date, '2026-11-30'); assert.equal(p.dateSaisie, '2026-12-07');
+  assert.equal(p.totalDebit, 4000); assert.equal(p.totalCredit, 4000);
+  assert.deepEqual(p.lignes.map((l) => [l.compte, l.debit, l.credit]), [['6383400', 3000, 0], ['6468200', 1000, 0], ['5711000', 0, 4000]]);
+  assert.equal(p.lignes[0].echeance, null); assert.equal(p.lignes[0].tiers, null);
+  assert.equal(p.creeLe, '2026-12-07T17:52:54.000Z'); assert.equal(p.modifieLe, '2026-12-07T17:53:22.000Z');
+  assert.equal(pieceSage([]), null);
 });

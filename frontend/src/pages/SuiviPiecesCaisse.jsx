@@ -7,10 +7,10 @@
 // comptable confirme d'un clic (ou en lot pour les propositions sûres).
 import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Loader, Link2, CheckCircle2, AlertTriangle, HelpCircle, RefreshCw, Unlink, Check, Info } from 'lucide-react';
 import { suiviPiecesCaisseAPI } from '../services/phpService';
+import FichePieceCaisse from '../components/caisse/FichePieceCaisse';
 
 const fmt = (n) => Number(n || 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 });
 const fmtDate = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('fr-FR') : '—');
@@ -39,10 +39,13 @@ const NATURES = {
   autre: 'Autres sorties',
 };
 
+// Ligne cliquable : ouvre la fiche (pièce GED + pièce Sage)
+const cliquable = (onClick) => ({ onClick, onKeyDown: (e) => { if (e.key === 'Enter') onClick(); }, tabIndex: 0, role: 'button' });
+
 function NumeroPc({ pc, t }) {
   return (
     <>
-      <Link to={`/documents/${pc.id}`} style={{ fontWeight: 600, color: 'var(--brand)' }}>{pc.numero || t('Sans numéro')}</Link>
+      <span style={{ fontWeight: 600, color: 'var(--brand)' }}>{pc.numero || t('Sans numéro')}</span>
       {pc.numeroEnDouble && <span style={tag('var(--danger)')} title={t('Ce numéro est porté par plusieurs pièces de la GED : confirmez à la main.')}>{t('n° en double')}</span>}
       <div style={small}>{fmtDate(pc.date)}</div>
     </>
@@ -86,6 +89,7 @@ export default function SuiviPiecesCaisse() {
   const [onglet, setOnglet] = useState('a_confirmer');
   const [nature, setNature] = useState('');
   const [busy, setBusy] = useState(null);
+  const [fiche, setFiche] = useState(null);
 
   const load = (p = periode) => {
     setLoading(true);
@@ -110,6 +114,7 @@ export default function SuiviPiecesCaisse() {
     try {
       const r = await suiviPiecesCaisseAPI.lier(pc.id, ecNo);
       toast.success(r.data.message);
+      setFiche(null);
       load();
     } catch (e) { toast.error(errMsg(e, t)); } finally { setBusy(null); }
   };
@@ -129,6 +134,7 @@ export default function SuiviPiecesCaisse() {
     try {
       const r = await suiviPiecesCaisseAPI.delier(pc.id);
       toast.success(r.data.message);
+      setFiche(null);
       load();
     } catch (e) { toast.error(errMsg(e, t)); } finally { setBusy(null); }
   };
@@ -140,7 +146,7 @@ export default function SuiviPiecesCaisse() {
     <div className="animate-pageFade" style={{ maxWidth: 1150, margin: '0 auto', padding: '8px 4px 40px', display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div>
         <h1 style={{ fontSize: 22, fontWeight: 700, color: 'var(--fg)', margin: '0 0 4px', display: 'flex', alignItems: 'center', gap: 8 }}><Link2 size={20} /> {t('Suivi des pièces de caisse')}</h1>
-        <div style={{ fontSize: 13, color: 'var(--fg-muted)' }}>{t('Les pièces de caisse de la GED retrouvées dans le journal de caisse de Sage. Rien n’est modifié dans Sage.')}</div>
+        <div style={{ fontSize: 13, color: 'var(--fg-muted)' }}>{t('Les pièces de caisse de la GED retrouvées dans le journal de caisse de Sage. Cliquez sur une ligne pour ouvrir la pièce GED et le détail de la pièce Sage. Rien n’est modifié dans Sage.')}</div>
       </div>
 
       <div className="ged-card" style={{ padding: '10px 14px', display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13, color: 'var(--fg-muted)' }}>
@@ -203,8 +209,8 @@ export default function SuiviPiecesCaisse() {
                     <tbody>
                       {listes.a_confirmer.map((pc) => (
                         <tr key={pc.id} style={{ background: pc.sure ? 'var(--success-soft, transparent)' : undefined }}>
-                          <td style={td}><NumeroPc pc={pc} t={t} /></td>
-                          <td style={td}><Beneficiaire pc={pc} /></td>
+                          <td style={{ ...td, cursor: 'pointer' }} {...cliquable(() => setFiche({ pc }))}><NumeroPc pc={pc} t={t} /></td>
+                          <td style={{ ...td, cursor: 'pointer' }} onClick={() => setFiche({ pc })}><Beneficiaire pc={pc} /></td>
                           <td style={num}>{fmt(pc.montant)}</td>
                           <td style={td}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -242,7 +248,7 @@ export default function SuiviPiecesCaisse() {
                   </tr></thead>
                   <tbody>
                     {listes.lie.map((pc) => (
-                      <tr key={pc.id}>
+                      <tr key={pc.id} style={{ cursor: 'pointer' }} {...cliquable(() => setFiche({ pc }))}>
                         <td style={td}><NumeroPc pc={pc} t={t} /></td>
                         <td style={td}><Beneficiaire pc={pc} /></td>
                         <td style={num}>{fmt(pc.montant)}</td>
@@ -255,7 +261,7 @@ export default function SuiviPiecesCaisse() {
                           {pc.mode === 'reference' ? t('N° de référence Sage') : (
                             <>
                               <div>{t('Confirmée à la main')}</div>
-                              <button type="button" onClick={() => retirer(pc)} disabled={!!busy} style={{ ...btn(false, !!busy), height: 26, marginTop: 4, fontSize: 12 }}>
+                              <button type="button" onClick={(e) => { e.stopPropagation(); retirer(pc); }} disabled={!!busy} style={{ ...btn(false, !!busy), height: 26, marginTop: 4, fontSize: 12 }}>
                                 {busy === pc.id ? <Loader size={12} className="animate-spin" /> : <Unlink size={12} />} {t('Retirer')}
                               </button>
                             </>
@@ -277,7 +283,7 @@ export default function SuiviPiecesCaisse() {
                   </tr></thead>
                   <tbody>
                     {listes.absent.map((pc) => (
-                      <tr key={pc.id}>
+                      <tr key={pc.id} style={{ cursor: 'pointer' }} {...cliquable(() => setFiche({ pc }))}>
                         <td style={td}><NumeroPc pc={pc} t={t} /></td>
                         <td style={td}><Beneficiaire pc={pc} /></td>
                         <td style={num}>{fmt(pc.montant)}</td>
@@ -304,7 +310,7 @@ export default function SuiviPiecesCaisse() {
                     </tr></thead>
                     <tbody>
                       {listes.sage.map((s) => (
-                        <tr key={s.ecNo}>
+                        <tr key={s.ecNo} style={{ cursor: 'pointer' }} {...cliquable(() => setFiche({ sortie: s }))}>
                           <td style={td}>
                             <Ecriture s={s} t={t} />
                             {s.cleGed && <div style={{ ...small, color: 'var(--warning, #D97706)' }}>{t('N° GED tapé ({{r}}) : pièce introuvable sur la période', { r: s.reference })}</div>}
@@ -322,6 +328,11 @@ export default function SuiviPiecesCaisse() {
             )}
           </div>
         </>
+      )}
+
+      {fiche && (
+        <FichePieceCaisse key={fiche.pc?.id || fiche.sortie?.ecNo} pc={fiche.pc} sortie={fiche.sortie} busy={busy}
+          onClose={() => setFiche(null)} onConfirmer={confirmer} onRetirer={retirer} />
       )}
     </div>
   );

@@ -135,9 +135,9 @@ export const MODULES = [
   },
   {
     id: 'suivi_pieces_caisse', category: 'Applications', label: 'Suivi des pièces de caisse',
-    path: '/suivi-pieces-caisse', description: 'Pièces de caisse de la GED retrouvées dans le journal de caisse de Sage (lecture seule), liens à confirmer',
-    roles: ['superadmin','admin'],
-    postes: ['comptable'],
+    path: '/suivi-pieces-caisse', description: 'Pièces de caisse de la GED retrouvées dans le journal de caisse de Sage (lecture seule) : fiches GED et Sage, PDF, liens à confirmer',
+    roles: ['superadmin'],
+    postes: ['suivi_pieces_caisse'],
   },
   {
     id: 'controle_sage', category: 'Applications', label: 'Contrôle Sage',
