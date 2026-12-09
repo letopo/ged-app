@@ -11,7 +11,7 @@ import {
   ShoppingCart, Wrench, Stethoscope, Pill, Shield, Archive, Scissors,
   Search, Sun, Moon, GitBranch, Menu, MoreHorizontal,
   Activity, X, ChevronRight, ClipboardList, Briefcase, Calculator,
-  MessageSquare, FileSpreadsheet, Sparkles, Ambulance, HardDrive, Server, Smartphone,
+  MessageSquare, FileSpreadsheet, Link2, Sparkles, Ambulance, HardDrive, Server, Smartphone,
 } from 'lucide-react';
 import { workflowAPI, tenantBrandingAPI, usersAPI, authAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -149,6 +149,7 @@ const makeCanAccess = (user) => (item) => {
   if (item.caissePharmacieOnly) return user.role === 'superadmin' || !!user.canSeeCaissePharmacie;
   if (item.bonsCommandeOnly) return isAdmin || (user.postes || []).includes('bons_commande');
   // Même règle que le serveur : le poste seulement (ni admins ni DG sans lui)
+  if (item.suiviPcOnly) return ['superadmin', 'admin'].includes(user.role) || (user.postes || []).includes('comptable');
   if (item.controleSageOnly) return user.role === 'superadmin' || (user.postes || []).includes('controle_sage');
   if (item.fleetOnly)       return !!user.fleet?.hasModule;
   if (item.blocOnly)        return isAdmin || ['director','dds','medical_chief'].includes(user.role) || (user.postes || []).some(p => ['bloc_saisie','bloc_responsable'].includes(p));
@@ -190,6 +191,7 @@ const buildOrgGroups = (t, user) => {
       { path: '/caisse-pharmacie',   icon: Pill,            label: t('Caisse pharmacie'),    caissePharmacieOnly: true, module: 'caisse_pharmacie' },
       { path: '/controle-sage',      icon: FileSpreadsheet, label: t('Contrôle Sage'),       controleSageOnly: true, module: 'sage' },
       { path: '/bons-commande',      icon: ShoppingCart,    label: t('Bons de commande'),    bonsCommandeOnly: true, module: 'sage' },
+      { path: '/suivi-pieces-caisse', icon: Link2,          label: t('Suivi des pièces de caisse'), suiviPcOnly: true, module: 'sage' },
     ]},
     { id: 'bloc', color: '#0F766E', icon: Scissors, label: t('Bloc opératoire'), items: [
       { path: '/bloc-operatoire',    icon: Scissors,    label: t('Programme opératoire'), blocOnly: true, module: 'bloc' },
@@ -467,6 +469,7 @@ const ROUTE_CRUMBS = {
   '/sage-factures-php':   ['Factures PHP (Sage)'],
   '/sage-bl-php':         ['Finances', 'BL PHP en attente'],
   '/controle-sage':       ['Finances', 'Contrôle Sage'],
+  '/suivi-pieces-caisse': ['Finances', 'Suivi des pièces de caisse'],
   '/caisse-pharmacie':    ['Finances', 'Caisse pharmacie'],
 };
 

@@ -134,6 +134,12 @@ export const MODULES = [
     postes: ['bons_commande'],
   },
   {
+    id: 'suivi_pieces_caisse', category: 'Applications', label: 'Suivi des pièces de caisse',
+    path: '/suivi-pieces-caisse', description: 'Pièces de caisse de la GED retrouvées dans le journal de caisse de Sage (lecture seule), liens à confirmer',
+    roles: ['superadmin','admin'],
+    postes: ['comptable'],
+  },
+  {
     id: 'controle_sage', category: 'Applications', label: 'Contrôle Sage',
     path: '/controle-sage', description: 'Clients, assurances, visites systématiques et fournisseurs : Gescom et Compta Sage en consultation',
     roles: ['superadmin'],
