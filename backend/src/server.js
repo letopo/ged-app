@@ -60,6 +60,7 @@ import sageFacturesRoutes from './routes/sageFactures.js'; // ✅ Import auto fa
 import sageBlRoutes from './routes/sageBl.js'; // ✅ BL PHP en attente de facturation (lecture Sage)
 import sageControleRoutes from './routes/sageControle.js'; // Contrôle Sage : consultation Gescom + Compta
 import sageBonsCommandeRoutes from './routes/sageBonsCommande.js'; // Bons de commande fournisseurs (lecture Sage → signature)
+import remboursementsRoutes from './routes/remboursements.js'; // Demandes de remboursement des patients (factures négatives Sage)
 import caissePharmacieRoutes from './routes/caissePharmacie.js'; // État de la caisse de vente pharmacie (lecture Sage)
 import pieceCaisseSageRoutes from './routes/pieceCaisseSage.js'; // Suivi des pièces de caisse GED ↔ journal de caisse Sage
 import comptaRoutes from './routes/compta.js';           // ✅ Module Comptabilité
@@ -278,6 +279,7 @@ app.use('/api/sage-bl', requireModule('sage'), sageBlRoutes); // ✅ BL PHP en a
 app.use('/api/caisse-pharmacie', requireModule('caisse_pharmacie'), caissePharmacieRoutes);
 app.use('/api/sage-controle', requireModule('sage'), sageControleRoutes); // Contrôle Sage (CCG, Contrôle interne)
 app.use('/api/sage-bons-commande', requireModule('sage'), sageBonsCommandeRoutes);
+app.use('/api/remboursements', requireModule('sage'), remboursementsRoutes);
 app.use('/api/sage-pieces-caisse', requireModule('sage'), pieceCaisseSageRoutes); // Suivi des pièces de caisse (lecture Sage)
 app.use('/api/compta',       requireModule('compta'), comptaRoutes);       // ✅ Pièces de caisse comptabilité
 app.use('/api/bloc',         requireModule('bloc'), blocRoutes);         // ✅ Programme opératoire de la semaine

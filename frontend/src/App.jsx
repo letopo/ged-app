@@ -21,6 +21,7 @@ import SageFacturesPHP from './pages/SageFacturesPHP';
 import SageBlPhp from './pages/SageBlPhp';
 import CaissePharmacie from './pages/CaissePharmacie';
 import BonsCommande from './pages/BonsCommande';
+import Remboursements from './pages/Remboursements';
 import ControleSage from './pages/ControleSage';
 import SuiviPiecesCaisse from './pages/SuiviPiecesCaisse';
 import PostesManagement from './pages/PostesManagement';
@@ -400,6 +401,7 @@ function App() {
           <Route path="/controle-sage"     element={<ModuleRoute module="sage"><PageWrapper><ControleSage /></PageWrapper></ModuleRoute>} />
           <Route path="/suivi-pieces-caisse" element={<ModuleRoute module="sage"><PageWrapper><SuiviPiecesCaisse /></PageWrapper></ModuleRoute>} />
           <Route path="/bons-commande"     element={<ModuleRoute module="sage"><PageWrapper><BonsCommande /></PageWrapper></ModuleRoute>} />
+          <Route path="/remboursements"    element={<ModuleRoute module="sage"><PageWrapper><Remboursements /></PageWrapper></ModuleRoute>} />
           <Route path="/postes"          element={<AdminRoute><PageWrapper><PostesManagement /></PageWrapper></AdminRoute>} />
           <Route path="/services"        element={<AdminRoute><PageWrapper><ServicesManagement /></PageWrapper></AdminRoute>} />
           <Route path="/audit-log"       element={<AdminRoute><PageWrapper><AuditLogPage /></PageWrapper></AdminRoute>} />

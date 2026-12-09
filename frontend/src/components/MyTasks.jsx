@@ -552,6 +552,28 @@ const MyTasks = () => {
     setShowPieceDeCaisseFromOM(true);
   };
 
+  // Demande de remboursement d'un patient (facture négative Sage) : la comptable
+  // crée la pièce de caisse déjà remplie ; la demande est jointe en tête de la pièce.
+  const isRemboursement = (task) => task?.status === 'pending' && task.document?.category === 'Demande de remboursement';
+  const handleCreatePieceDeCaisseRemboursement = () => {
+    const m = taskToProcess?.document?.metadata || {};
+    setPcTarget({ key: 'remboursement', role: 'remboursement', label: m.beneficiaire || m.patient || '' });
+    setPieceDeCaisseData({
+      nom: m.beneficiaire || m.patient || '',
+      date: new Date().toLocaleDateString('fr-FR'),
+      concerne: t('Remboursement patient {{p}} — facture {{f}}', { p: m.patient || m.compteTiers || '', f: m.piece || '' }),
+      lines: [{
+        refCompta: '4121000',
+        libelle: t('Remboursement trop-perçu facture {{f}} ({{p}}, compte {{c}})', { f: m.piece || '', p: m.patient || '', c: m.compteTiers || '' }),
+        refGage: '', entrees: '', sorties: String(m.montant || ''),
+      }],
+      totalEnLettres: '',
+      beneficiaire_id: null,
+      beneficiaire_source: null,
+    });
+    setShowPieceDeCaisseFromOM(true);
+  };
+
   const handleSubmitPieceDeCaisseFromOM = async () => {
     setSubmittingDB(true);
     setError('');
@@ -585,6 +607,12 @@ const MyTasks = () => {
         nom: pieceDeCaisseData.nom,
         concerne: pieceDeCaisseData.concerne,
         beneficiaireRole: pcTarget?.role,
+        ...(pcTarget?.role === 'remboursement' && {
+          remboursement: {
+            demandeId: taskToProcess.document.id, facture: taskToProcess.document.metadata?.piece,
+            compteTiers: taskToProcess.document.metadata?.compteTiers, patient: taskToProcess.document.metadata?.patient,
+          },
+        }),
         beneficiaire_id: pieceDeCaisseData.beneficiaire_id,
         beneficiaire_source: pieceDeCaisseData.beneficiaire_source,
         lines: pieceDeCaisseData.lines,
@@ -600,6 +628,23 @@ const MyTasks = () => {
       }
 
       setPcCreatedFor(prev => new Map(prev).set(pcTarget.key, pcTarget.label));
+
+      // Remboursement : la pièce de caisse créée clôt la demande (tâche de la comptable)
+      if (pcTarget?.role === 'remboursement') {
+        try {
+          await workflowAPI.validateTask(taskToProcess.id, {
+            status: 'approved',
+            comment: t('Pièce de caisse créée pour {{nom}} ({{m}} FCFA).', { nom: pieceDeCaisseData.nom, m: Number(taskToProcess.document.metadata?.montant || 0).toLocaleString('fr-FR') }),
+            validationType: 'simple_approve',
+          });
+          toast(t('✅ Pièce de caisse créée : elle part en signature. La demande de remboursement est close.'));
+        } catch (e) {
+          toast(t('Pièce de caisse créée, mais la demande n’a pas pu être close : validez-la dans Mes tâches ({{message}}).', { message: e.response?.data?.message || '' }));
+        }
+        setShowPieceDeCaisseFromOM(false);
+        closeProcessingModal();
+        return;
+      }
 
       toast(uploadResponse.data.data.metadata?.fusionné
           ? t('✅ Pièce de caisse créée et fusionnée avec {{category}}!', { category: taskToProcess.document.category })
@@ -1376,6 +1421,31 @@ const MyTasks = () => {
                           <p style={{ fontWeight: 600, fontSize: 13, margin: '0 0 2px', color: pcCreatedFor.size === 0 ? 'var(--fg-muted)' : 'var(--success)' }}>{t("Finaliser l'Ordre de mission")}</p>
                           <p style={{ fontSize: 12, color: 'var(--fg-muted)', margin: 0 }}>
                             {pcCreatedFor.size === 0 ? t("Créez au moins une pièce de caisse ci-dessus d'abord") : t('Valide définitivement cette étape')}
+                          </p>
+                        </div>
+                      </button>
+                      <div style={{ borderTop: '1px solid var(--border)', margin: '8px 0' }} />
+                    </>
+                  );
+                })()}
+
+                {isRemboursement(taskToProcess) && (() => {
+                  const m = taskToProcess.document.metadata || {};
+                  return (
+                    <>
+                      <button
+                        onClick={handleCreatePieceDeCaisseRemboursement}
+                        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: 16, marginBottom: 8, background: 'rgba(234,179,8,0.08)', border: '2px solid rgba(234,179,8,0.5)', borderRadius: 'var(--radius-3)', cursor: 'pointer', textAlign: 'left' }}
+                        onMouseEnter={e => { e.currentTarget.style.background = 'rgba(234,179,8,0.15)'; }}
+                        onMouseLeave={e => { e.currentTarget.style.background = 'rgba(234,179,8,0.08)'; }}
+                      >
+                        <FileText size={22} style={{ color: '#ca8a04' }} />
+                        <div>
+                          <p style={{ fontWeight: 600, color: '#78350f', fontSize: 13, margin: '0 0 2px' }}>
+                            {t('Créer la pièce de caisse — {{m}} FCFA', { m: Number(m.montant || 0).toLocaleString('fr-FR') })}
+                          </p>
+                          <p style={{ fontSize: 12, color: '#b45309', margin: 0 }}>
+                            {t('À remettre à {{b}} · facture {{f}}. La demande sera jointe à la pièce et close.', { b: m.beneficiaire || '—', f: m.piece || '—' })}
                           </p>
                         </div>
                       </button>

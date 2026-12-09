@@ -134,6 +134,12 @@ export const MODULES = [
     postes: ['bons_commande'],
   },
   {
+    id: 'remboursement_patient', category: 'Applications', label: 'Remboursements patients',
+    path: '/remboursements', description: 'Factures négatives des patients lues dans Sage, envoyées à la comptable pour la pièce de caisse',
+    roles: ['superadmin','admin'],
+    postes: ['remboursement_patient', 'comptable'],
+  },
+  {
     id: 'suivi_pieces_caisse', category: 'Applications', label: 'Suivi des pièces de caisse',
     path: '/suivi-pieces-caisse', description: 'Pièces de caisse de la GED retrouvées dans le journal de caisse de Sage (lecture seule) : fiches GED et Sage, PDF, liens à confirmer',
     roles: ['superadmin'],

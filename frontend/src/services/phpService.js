@@ -216,6 +216,15 @@ export const suiviPiecesCaisseAPI = {
 };
 
 // Bons de commande fournisseurs préparés dans Sage → signature (12/11/2026)
+// Demandes de remboursement des patients (factures négatives Sage → comptable)
+export const remboursementsAPI = {
+  factures: (q) => api.get('/remboursements/factures', { params: q ? { q } : {}, timeout: 60000 }),
+  facture: (piece) => api.get(`/remboursements/factures/${encodeURIComponent(piece)}`),
+  pdf: (piece, params) => api.get(`/remboursements/factures/${encodeURIComponent(piece)}/pdf`, { params, responseType: 'blob' }),
+  envoyer: (piece, data) => api.post(`/remboursements/factures/${encodeURIComponent(piece)}`, data),
+  demandes: () => api.get('/remboursements/demandes'),
+};
+
 export const bonsCommandeAPI = {
   list: (params) => api.get('/sage-bons-commande', { params }),
   get: (piece) => api.get(`/sage-bons-commande/${encodeURIComponent(piece)}`),
