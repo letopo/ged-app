@@ -1735,6 +1735,18 @@ const RELEASE_NOTES = [
       'Les étapes suivantes ne changent pas (SécuLog et Directeur du Soutien pour le MG, Pharmacie pour le Biomédical).',
     ],
   },
+  {
+    id: '2026-12-09-controle-sage-bl-par-ligne',
+    date: '2026-12-09',
+    target: '/controle-sage',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).includes('controle_sage')),
+    title: 'Contrôle Sage : un BL par ligne',
+    items: [
+      'Dans la liste des factures, cochez « Un BL par ligne » : chaque BL d’une facture s’affiche sur sa propre ligne (n° et date du BL, montant du BL), au lieu d’une seule ligne qui cumule tous les BL d’un employé.',
+      'L’export Excel suit le même détail. Le total en haut de la liste ne change pas : c’est la somme des BL.',
+      'Votre choix est gardé sur ce poste pour la prochaine visite.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

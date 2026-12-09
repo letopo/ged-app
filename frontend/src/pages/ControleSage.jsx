@@ -174,7 +174,7 @@ function CalculSolde({ compta, fournisseur, t }) {
 }
 
 // ── Pièces Gescom (factures, BL, commandes, réceptions) ──────────────────────
-function Lignes({ sens, piece, t }) {
+function Lignes({ sens, piece, bl, t }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => { controleSageAPI.piece(sens, piece).then((r) => setData(r.data.piece)).catch((e) => setError(errMsg(e, t))); }, [sens, piece]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -182,7 +182,8 @@ function Lignes({ sens, piece, t }) {
   if (!data) return <Spinner />;
   return (
     <div style={{ overflowX: 'auto' }}>
-      {data.lignes.map((l, i) => (
+      {/* Un BL précis (mode « un BL par ligne ») : seulement ses lignes ; '' = lignes sans BL */}
+      {data.lignes.filter((l) => bl === undefined || (l.pieceBL || '') === bl).map((l, i) => (
         <div key={i} style={{ display: 'flex', gap: 12, padding: '5px 0', fontSize: 12.5, borderBottom: '1px solid var(--border)' }}>
           <span style={{ flex: 1, minWidth: 180 }}>{l.designation}{l.reference && <span style={{ color: 'var(--fg-muted)' }}> · {l.reference}</span>}{sens === 'vente' && l.pieceBL && <span style={{ color: 'var(--fg-muted)' }}> · {t('BL')} {l.pieceBL}{l.dateBL ? ` (${fmtDate(l.dateBL)})` : ''}</span>}</span>
           <span style={{ whiteSpace: 'nowrap' }}>{l.quantite.toLocaleString('fr-FR')} × {mt(l.prixUnitaire)}</span>
@@ -204,17 +205,21 @@ function Pieces({ sens, natureFixe, tiers, rubrique, annee, t }) {
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState(null);
   const [state, setState] = useState({ loading: true });
+  // Factures de vente : une ligne par BL (demande de la CCG), gardé sur ce poste
+  const [parBL, setParBL] = useState(() => { try { return localStorage.getItem('controleSage.parBL') === '1'; } catch { return false; } });
+  const detailBL = sens === 'vente' && nature === 'facture' && parBL;
+  const choisirParBL = (v) => { setParBL(v); setPage(1); try { localStorage.setItem('controleSage.parBL', v ? '1' : '0'); } catch { /* navigation privée */ } };
 
   useEffect(() => { setDates(periode(nature)); setPage(1); }, [annee]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { const id = setTimeout(() => { setQ(saisie.trim()); setPage(1); }, 400); return () => clearTimeout(id); }, [saisie]);
   useEffect(() => {
     let actif = true;
     setState({ loading: true }); setOpen(null);
-    controleSageAPI.pieces({ sens, nature, ...(tiers ? { tiers } : rubrique ? { rubrique } : {}), ...dates, q, page })
+    controleSageAPI.pieces({ sens, nature, ...(tiers ? { tiers } : rubrique ? { rubrique } : {}), ...dates, q, page, ...(detailBL && { parBL: 1 }) })
       .then((r) => actif && setState({ data: r.data }))
       .catch((e) => actif && setState({ error: errMsg(e, t) }));
     return () => { actif = false; };
-  }, [sens, nature, tiers, rubrique, dates, q, page]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sens, nature, tiers, rubrique, dates, q, page, detailBL]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { data, error, loading } = state;
   return (
@@ -225,44 +230,54 @@ function Pieces({ sens, natureFixe, tiers, rubrique, annee, t }) {
         </select>}
         <input type="date" aria-label={t('Du')} value={dates.from} max={dates.to} onChange={(e) => { if (e.target.value) { setDates((d) => ({ ...d, from: e.target.value })); setPage(1); } }} style={field} />
         <input type="date" aria-label={t('Au')} value={dates.to} min={dates.from} onChange={(e) => { if (e.target.value) { setDates((d) => ({ ...d, to: e.target.value })); setPage(1); } }} style={field} />
-        <input value={saisie} onChange={(e) => setSaisie(e.target.value)} aria-label={t('Rechercher')} placeholder={sens === 'vente' ? t('N° de pièce, service ou patient…') : t('N° de pièce, référence ou fournisseur…')} style={{ ...field, flex: '1 1 220px' }} />
+        <input value={saisie} onChange={(e) => setSaisie(e.target.value)} aria-label={t('Rechercher')} placeholder={sens === 'vente' ? (detailBL ? t('N° de facture, de BL, service ou patient…') : t('N° de pièce, service ou patient…')) : t('N° de pièce, référence ou fournisseur…')} style={{ ...field, flex: '1 1 220px' }} />
+        {sens === 'vente' && nature === 'facture' && (
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }} title={t('Une facture regroupe souvent plusieurs BL : chaque BL est affiché sur sa propre ligne, avec son montant. L’export Excel suit le même détail.')}>
+            <input type="checkbox" checked={parBL} onChange={(e) => choisirParBL(e.target.checked)} /> {t('Un BL par ligne')}
+          </label>
+        )}
       </div>
       {error && <ErrorBox>{error}</ErrorBox>}
       {loading && <Spinner />}
       {data && (
         <>
           <div data-export-note style={{ fontSize: 13, color: 'var(--fg-muted)', marginBottom: 8 }}>
-            {t('{{n}} pièces, {{m}} {{u}} au total.', { n: fmt(data.total), m: mt(data.montant), u: unite() })}
+            {data.parBL
+              ? t('{{n}} BL, {{m}} {{u}} au total.', { n: fmt(data.total), m: mt(data.montant), u: unite() })
+              : t('{{n}} pièces, {{m}} {{u}} au total.', { n: fmt(data.total), m: mt(data.montant), u: unite() })}
             {data.total > data.pageSize && ` ${t('L’export Excel contient la page affichée.')}`}
           </div>
-          <div className="ged-card" style={{ overflowX: 'auto' }} data-export-title={t(NATURES[sens][nature])}>
+          <div className="ged-card" style={{ overflowX: 'auto' }} data-export-title={data.parBL ? t('Factures — un BL par ligne') : t(NATURES[sens][nature])}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead><tr>
-                <th style={th}>{t('Pièce')}</th><th style={th}>{t('Date')}</th>
+                <th style={th}>{data.parBL ? t('Facture') : t('Pièce')}</th><th style={th}>{t('Date')}</th>
+                {data.parBL && <><th style={th}>{t('BL')}</th><th style={th}>{t('Date du BL')}</th></>}
                 <th style={th}>{sens === 'vente' ? t('Patient / client') : t('Fournisseur')}</th>
                 {sens === 'vente' && !tiers && <th style={th}>{t('Payeur')}</th>}
                 <th style={th}>{sens === 'vente' ? t('Service') : t('Référence')}</th>
                 {nature === 'facture' && <th style={th}>{t('En Compta')}</th>}
-                <th style={thR}>{t('Montant TTC')}</th>
+                <th style={thR}>{data.parBL ? t('Montant du BL') : t('Montant TTC')}</th>
               </tr></thead>
               <tbody>
                 {data.pieces.map((p) => {
-                  const key = `${p.type}-${p.piece}`;
+                  const key = `${p.type}-${p.piece}${data.parBL ? `-${p.pieceBL || ''}` : ''}`;
                   return (
                     <React.Fragment key={key}>
                       <tr>
                         <td style={td}><button type="button" style={link} aria-expanded={open === key} onClick={() => setOpen(open === key ? null : key)}>{p.piece}</button></td>
-                        <td style={{ ...td, whiteSpace: 'nowrap' }}>{fmtDate(p.date)}</td><td style={td}>{p.tiers}</td>
+                        <td style={{ ...td, whiteSpace: 'nowrap' }}>{fmtDate(p.date)}</td>
+                        {data.parBL && <><td style={td}>{p.pieceBL || <span style={{ color: 'var(--fg-muted)' }}>{t('sans BL')}</span>}</td><td style={{ ...td, whiteSpace: 'nowrap' }}>{fmtDate(p.dateBL)}</td></>}
+                        <td style={td}>{p.tiers}</td>
                         {sens === 'vente' && !tiers && <td style={td}>{p.payeur.nom || p.payeur.code}</td>}
                         <td style={td}>{p.reference || '—'}</td>
                         {nature === 'facture' && <td style={td}>{p.comptabilisee ? t('Oui') : t('Pas encore')}</td>}
                         <td style={tdR}>{mt(p.montant)}</td>
                       </tr>
-                      {open === key && <tr><td colSpan={7} style={{ ...td, background: 'var(--surface-2)' }}><Lignes sens={sens} piece={p.piece} t={t} /></td></tr>}
+                      {open === key && <tr><td colSpan={9} style={{ ...td, background: 'var(--surface-2)' }}><Lignes sens={sens} piece={p.piece} bl={data.parBL ? (p.pieceBL || '') : undefined} t={t} /></td></tr>}
                     </React.Fragment>
                   );
                 })}
-                {!data.pieces.length && <tr><td colSpan={7} style={{ ...td, textAlign: 'center', color: 'var(--fg-muted)' }}>{t('Aucune pièce sur cette période.')}</td></tr>}
+                {!data.pieces.length && <tr><td colSpan={9} style={{ ...td, textAlign: 'center', color: 'var(--fg-muted)' }}>{t('Aucune pièce sur cette période.')}</td></tr>}
               </tbody>
             </table>
             <Pager page={page} pageSize={data.pageSize} total={data.total} onChange={setPage} t={t} />

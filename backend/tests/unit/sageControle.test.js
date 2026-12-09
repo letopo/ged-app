@@ -1,7 +1,7 @@
 // Contrôle Sage : calculs et contrôles de saisie (sans connexion à Sage)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COMPTES_CCG, CATEGORIES, normAnnee, normComptes, toCompta, groupFactures, adapterComptes, codesDeRubrique, isRubrique, SUGGESTIONS } from '../../src/utils/sageControle.js';
+import { COMPTES_CCG, CATEGORIES, normAnnee, normComptes, toCompta, groupFactures, adapterComptes, codesDeRubrique, isRubrique, SUGGESTIONS, accepteParBL, toPiece } from '../../src/utils/sageControle.js';
 
 test('liste de la CCG : codes payeurs uniques, collectifs remplacés par leur payeur', () => {
   const codes = COMPTES_CCG.map((c) => c.code);
@@ -66,4 +66,19 @@ test('liste enregistrée avec les anciennes catégories : chaque compte retrouve
   ]).map((c) => c.categorie), ['entreprise', 'hsjm.visite', 'hsjm.frais.famille', 'php.mutuelle', 'php.visite', 'php.mutuelle']);
   assert.ok(Object.values(SUGGESTIONS).every((k) => CATEGORIES.includes(k)));
   assert.ok(Object.keys(SUGGESTIONS).every((code) => !COMPTES_CCG.some((c) => c.code === code)));
+});
+
+test('un BL par ligne : seulement pour les factures de vente, montant du BL et ligne « sans BL »', () => {
+  assert.equal(accepteParBL('vente', 'facture'), true);
+  for (const [sens, nature] of [['vente', 'bl'], ['achat', 'facture'], ['achat', 'commande']]) assert.equal(accepteParBL(sens, nature), false);
+  const base = { DO_Type: 7, DO_Piece: 'FA0001 ', DO_Date: new Date('2026-11-30'), DO_Ref: 'PEDIATRIE', DO_Tiers: 'P001', nomTiers: 'Employé', CT_NumPayeur: 'ph17500', nomPayeur: 'Personnel' };
+  const bl = toPiece({ ...base, pieceBL: 'BL0042 ', dateBL: new Date('2026-11-12'), montant: 1500 });
+  assert.deepEqual([bl.piece, bl.pieceBL, bl.dateBL, bl.montant, bl.comptabilisee, bl.payeur.code], ['FA0001', 'BL0042', '2026-11-12', 1500, true, 'PH17500']);
+  const sansBL = toPiece({ ...base, pieceBL: '', dateBL: new Date('1753-01-01'), montant: 200 });
+  assert.equal(sansBL.pieceBL, null);
+  assert.equal(sansBL.dateBL, null);
+  // Liste par facture : montant de l'en-tête, pas de champs BL
+  const fa = toPiece({ ...base, DO_TotalTTC: 1700 });
+  assert.equal(fa.montant, 1700);
+  assert.equal('pieceBL' in fa, false);
 });

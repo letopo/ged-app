@@ -75,7 +75,7 @@ export const getVue = guard(async (req, res) => {
   res.json({ success: true, ...hit.data, premiereAnnee: PREMIERE_ANNEE, generatedAt: new Date(hit.at).toISOString() });
 });
 
-// GET /api/sage-controle/pieces?sens=&nature=&tiers=|rubrique=&from=&to=&q=&page=
+// GET /api/sage-controle/pieces?sens=&nature=&tiers=|rubrique=&from=&to=&q=&page=&parBL=1
 export const getPieces = guard(async (req, res) => {
   const { sens, nature, from, to, q } = req.query;
   if (!Object.hasOwn(NATURES, String(sens)) || !Object.hasOwn(NATURES[sens].types, String(nature))) throw httpError(400, 'Type de pièce invalide.');
@@ -91,7 +91,7 @@ export const getPieces = guard(async (req, res) => {
     } else if (sens === 'vente') {
       codes = codesDeRubrique(await comptesSuivis(req.tenantId), String(req.query.rubrique));
     }
-    return fetchPieces(pool, { sens, nature, codes, from, to, q, page });
+    return fetchPieces(pool, { sens, nature, codes, from, to, q, page, parBL: req.query.parBL === '1' });
   });
   res.json({ success: true, ...data, page, pageSize: PAGE_SIZE });
 });

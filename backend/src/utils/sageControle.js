@@ -251,10 +251,29 @@ export async function fetchAClasser(pool, codes) {
   }));
 }
 
-/** Pièces Gescom d'un ensemble de payeurs (ou de tous les fournisseurs si codes = null). */
-export async function fetchPieces(pool, { sens, nature, codes, from, to, q, page = 1 }) {
+/** Le détail « un BL par ligne » n'existe que pour les factures de vente (une facture regroupe ses BL). */
+export const accepteParBL = (sens, nature) => sens === 'vente' && nature === 'facture';
+
+/** Une ligne de la liste : une pièce, ou (parBL) un BL d'une facture avec le montant de ses lignes. */
+export function toPiece(x) {
+  return {
+    type: Number(x.DO_Type), piece: str(x.DO_Piece), date: iso(x.DO_Date), reference: str(x.DO_Ref) || null, montant: num(x.montant ?? x.DO_TotalTTC),
+    comptabilisee: [7, 17].includes(Number(x.DO_Type)), tiers: str(x.nomTiers) || str(x.DO_Tiers),
+    payeur: { code: normCode(x.CT_NumPayeur), nom: str(x.nomPayeur) },
+    ...(x.pieceBL !== undefined && { pieceBL: str(x.pieceBL) || null, dateBL: iso(x.dateBL) }),
+  };
+}
+
+/**
+ * Pièces Gescom d'un ensemble de payeurs (ou de tous les fournisseurs si codes = null).
+ * parBL (factures de vente) : une ligne par BL de chaque facture au lieu d'une ligne
+ * par facture — demande de la CCG, une facture du personnel regroupe souvent
+ * plusieurs dizaines de BL. Les lignes sans BL forment une ligne « sans BL ».
+ */
+export async function fetchPieces(pool, { sens, nature, codes, from, to, q, page = 1, parBL = false }) {
   const { domaine, types } = NATURES[sens];
   if (codes && !codes.length) return { pieces: [], total: 0, montant: 0 };
+  const detail = parBL && accepteParBL(sens, nature);
   const req = pool.request().input('dom', sql.Int, domaine).input('du', sql.Date, from).input('au', sql.Date, to)
     .input('skip', sql.Int, (page - 1) * PAGE_SIZE).input('take', sql.Int, PAGE_SIZE);
   const where = [`E.DO_Domaine = @dom AND E.DO_Type IN (${types[nature].join(', ')}) AND E.DO_Date >= @du AND E.DO_Date <= @au`];
@@ -263,9 +282,25 @@ export async function fetchPieces(pool, { sens, nature, codes, from, to, q, page
   if (str(q)) {
     // [ % _ sont des jokers de LIKE : pris tels quels
     req.input('q', sql.VarChar(80), `%${str(q).slice(0, 60).replace(/[[%_]/g, '[$&]')}%`);
-    where.push('(E.DO_Piece LIKE @q OR E.DO_Ref LIKE @q OR T.CT_Intitule LIKE @q)');
+    where.push(`(E.DO_Piece LIKE @q OR E.DO_Ref LIKE @q OR T.CT_Intitule LIKE @q${detail ? ' OR L.DL_PieceBL LIKE @q' : ''})`);
   }
-  const r = await req.query(`${LECTURE}
+  const r = detail
+    ? await req.query(`${LECTURE}
+    WITH B AS (
+      SELECT E.DO_Type, E.DO_Piece, E.DO_Date, E.DO_Ref, E.DO_Tiers, T.CT_Intitule AS nomTiers, E.CT_NumPayeur, P.CT_Intitule AS nomPayeur,
+             ISNULL(L.DL_PieceBL, '') AS pieceBL, MIN(L.DL_DateBL) AS dateBL, SUM(L.DL_MontantTTC) AS montant
+      FROM F_DOCENTETE E
+      JOIN F_DOCLIGNE L ON L.DO_Domaine = E.DO_Domaine AND L.DO_Type = E.DO_Type AND L.DO_Piece = E.DO_Piece
+      LEFT JOIN F_COMPTET T ON T.CT_Num = E.DO_Tiers
+      LEFT JOIN F_COMPTET P ON P.CT_Num = E.CT_NumPayeur
+      WHERE ${where.join(' AND ')}
+      GROUP BY E.DO_Type, E.DO_Piece, E.DO_Date, E.DO_Ref, E.DO_Tiers, T.CT_Intitule, E.CT_NumPayeur, P.CT_Intitule, ISNULL(L.DL_PieceBL, '')
+      -- Lignes de commentaire (sans BL, à 0) : pas de ligne « sans BL » vide
+      HAVING NOT (ISNULL(L.DL_PieceBL, '') = '' AND SUM(L.DL_MontantTTC) = 0)
+    )
+    SELECT *, COUNT(*) OVER () AS total, SUM(montant) OVER () AS somme FROM B
+    ORDER BY DO_Date DESC, DO_Piece DESC, dateBL, pieceBL OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY`)
+    : await req.query(`${LECTURE}
     SELECT E.DO_Type, E.DO_Piece, E.DO_Date, E.DO_Ref, E.DO_TotalTTC, E.DO_Tiers, T.CT_Intitule AS nomTiers,
            E.CT_NumPayeur, P.CT_Intitule AS nomPayeur, COUNT(*) OVER () AS total, SUM(E.DO_TotalTTC) OVER () AS somme
     FROM F_DOCENTETE E
@@ -274,12 +309,8 @@ export async function fetchPieces(pool, { sens, nature, codes, from, to, q, page
     WHERE ${where.join(' AND ')}
     ORDER BY E.DO_Date DESC, E.DO_Piece DESC OFFSET @skip ROWS FETCH NEXT @take ROWS ONLY`);
   return {
-    total: num(r.recordset[0]?.total), montant: num(r.recordset[0]?.somme),
-    pieces: r.recordset.map((x) => ({
-      type: Number(x.DO_Type), piece: str(x.DO_Piece), date: iso(x.DO_Date), reference: str(x.DO_Ref) || null, montant: num(x.DO_TotalTTC),
-      comptabilisee: [7, 17].includes(Number(x.DO_Type)), tiers: str(x.nomTiers) || str(x.DO_Tiers),
-      payeur: { code: normCode(x.CT_NumPayeur), nom: str(x.nomPayeur) },
-    })),
+    total: num(r.recordset[0]?.total), montant: num(r.recordset[0]?.somme), parBL: detail,
+    pieces: r.recordset.map(toPiece),
   };
 }
 
