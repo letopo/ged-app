@@ -177,7 +177,24 @@ const MyTasks = () => {
   };
 
   const isTaskSelectable = (task) => {
+    if (task.aPrendre) return false; // demande du service pas encore prise
     return task.status === 'pending' || (task.status === 'queued' && canBypassValidation(task));
+  };
+
+  // Demande adressée à mon service (Biomédical, MG, Informatique…) : je la prends
+  const [prise, setPrise] = useState(null);
+  const handlePrendre = async (task) => {
+    setPrise(task.id);
+    try {
+      const { data } = await workflowAPI.prendreTache(task.id);
+      toast.success(data?.message || t('Demande prise en charge.'));
+      await loadTasks();
+    } catch (err) {
+      toast.error(err.response?.data?.message || t('Impossible de prendre cette demande.'));
+      await loadTasks();
+    } finally {
+      setPrise(null);
+    }
   };
 
   const handleToggleSelectionMode = () => {
@@ -977,6 +994,12 @@ const MyTasks = () => {
                           {isBypassable && (
                             <span className="ged-badge ged-badge-warning" style={{ fontSize: 10 }}>{t('Bypass dispo')}</span>
                           )}
+                          {task.aPrendre && (
+                            <span className="ged-badge ged-badge-info" style={{ fontSize: 10 }}>
+                              {t('Pour le service {{service}}', { service: task.poolService?.name || '' })}
+                              {task.validator ? ` · ${t('proposée à {{nom}}', { nom: `${task.validator.firstName} ${task.validator.lastName}` })}` : ''}
+                            </span>
+                          )}
                           {needsPieceDeCaisse(task) && (
                             <span className="ged-badge ged-badge-warning" style={{ fontSize: 10 }}>{t('Pièce de caisse')}</span>
                           )}
@@ -1006,7 +1029,18 @@ const MyTasks = () => {
                         <div className="mt-actions" style={{ display: 'flex', gap: 4 }}>
                           <button onClick={() => setTaskForPreview(task)} style={iconBtn} title={t('Aperçu rapide')}><ZoomIn size={13} /></button>
                           <button onClick={() => setViewingDocument(task.document)} style={iconBtn} title={t('Voir le document')}><Eye size={13} /></button>
-                          {(task.status === 'pending' || isBypassable) && (
+                          {task.aPrendre ? (
+                            <button className="mt-process-btn" disabled={prise === task.id} onClick={() => handlePrendre(task)} style={{
+                              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5,
+                              padding: '5px 12px', borderRadius: 'var(--radius-2)',
+                              background: 'var(--success)', color: '#fff', border: 'none',
+                              cursor: prise === task.id ? 'wait' : 'pointer',
+                              fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap',
+                            }} title={t('La demande passe dans vos tâches et disparaît chez les autres membres du service')}>
+                              <CheckCircle size={12} />
+                              {t('Je la prends')}
+                            </button>
+                          ) : (task.status === 'pending' || isBypassable) && (
                             <button className="mt-process-btn" onClick={() => openProcessingModal(task)} style={{
                               display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5,
                               padding: '5px 12px', borderRadius: 'var(--radius-2)',

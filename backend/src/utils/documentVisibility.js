@@ -21,18 +21,34 @@ export const isAdminOrDirector = (user) =>
 // règles réglées par tenant dans Paramètres › Confidentialité (utils/categoryAccess.js).
 export { buildCategoryRestrictionWhere } from './categoryAccess.js';
 
+// Services actifs de l'utilisateur
+async function activeServiceIds(userId) {
+  const rows = await ServiceMember.findAll({ where: { userId, isActive: true }, attributes: ['serviceId'] });
+  return rows.map(r => r.serviceId);
+}
+
+// Étapes de circuit qui concernent l'utilisateur : les siennes, et celles adressées
+// à un de ses services (demandes de travaux envoyées au service, 09/12/2026)
+function circuitWhere(userId, serviceIds) {
+  return serviceIds.length
+    ? { [Op.or]: [{ validatorId: userId }, { poolServiceId: { [Op.in]: serviceIds } }] }
+    : { validatorId: userId };
+}
+
 // Documents où l'utilisateur figure dans le circuit de validation ou qu'on lui a transmis
 async function getInvolvedDocumentIds(userId) {
+  const serviceIds = await activeServiceIds(userId);
   const [validatorRows, receivedRows] = await Promise.all([
-    Workflow.findAll({ where: { validatorId: userId }, attributes: ['documentId'] }),
+    Workflow.findAll({ where: circuitWhere(userId, serviceIds), attributes: ['documentId'] }),
     DocumentTransmission.findAll({ where: { toUserId: userId }, attributes: ['documentId'] }),
   ]);
   return [...new Set([...validatorRows, ...receivedRows].map(r => r.documentId))];
 }
 
 export async function isInvolvedInDocument(documentId, userId) {
+  const serviceIds = await activeServiceIds(userId);
   const [asValidator, asRecipient] = await Promise.all([
-    Workflow.findOne({ where: { documentId, validatorId: userId }, attributes: ['id'] }),
+    Workflow.findOne({ where: { documentId, ...circuitWhere(userId, serviceIds) }, attributes: ['id'] }),
     DocumentTransmission.findOne({ where: { documentId, toUserId: userId }, attributes: ['id'] }),
   ]);
   return Boolean(asValidator || asRecipient);
@@ -138,7 +154,7 @@ async function buildBaseAccessWhere(user) {
   const myServiceIds = memberships.map(m => m.serviceId);
 
   const validatorRows = await Workflow.findAll({
-    where: { validatorId: user.id },
+    where: circuitWhere(user.id, myServiceIds),
     attributes: ['documentId'],
   });
   const myValidatorDocIds = validatorRows.map(w => w.documentId);
@@ -188,7 +204,7 @@ export async function hasDocumentReadAccess(document, user) {
     }
     if (!hasAccess) {
       const validatorRow = await Workflow.findOne({
-        where: { documentId: document.id, validatorId: user.id },
+        where: { documentId: document.id, ...circuitWhere(user.id, await activeServiceIds(user.id)) },
       });
       hasAccess = !!validatorRow;
     }

@@ -29,6 +29,8 @@ import { centeredStampRect } from '../utils/stampSize.js';
 import { getTenantSettings } from '../utils/tenantSettings.js';
 import { BPC_CATEGORY, BPC_STEP_ZONES, BPC_RH_STEP, sanitizeRhFields, drawRhFields } from '../utils/bonPriseEnCharge.js';
 import { sendBpcToAccueil } from './documentTransmissionController.js';
+import { isPoolMember, notifyStep, takeablePoolTasks } from '../utils/workflowPool.js';
+import { Service } from '../models/index.js';
 
 // Helper : embarquer une image dans un PDF (tente JPG puis PNG)
 async function embedImage(pdfDoc, imageBytes) {
@@ -192,6 +194,7 @@ export const createWorkflow = async (req, res) => {
 
     // Construction du circuit de validation
     let finalValidatorIds;
+    let validateursChoisis = false; // circuit choisi par l'utilisateur (seul cas où une étape de service est permise)
     let comptableAdded = false;
 
     if (document.category === 'Ordre de mission') {
@@ -239,9 +242,32 @@ export const createWorkflow = async (req, res) => {
         return res.status(400).json({ success: false, message: 'validatorIds (array) requis.' });
       }
       finalValidatorIds = [...validatorIds];
+      validateursChoisis = true;
     }
-    
-    await createWorkflowForDocument(document, finalValidatorIds, req.tenantId);
+
+    // Étapes adressées à tout un service (demandes de travaux, 09/12/2026) :
+    // servicePools = [{ index, serviceId }], le validateur à cet index doit être
+    // un membre actif du service (membre par défaut, remplaçable par « Je la prends »).
+    const pools = {};
+    if (Array.isArray(req.body.servicePools) && req.body.servicePools.length) {
+      if (!validateursChoisis) {
+        return res.status(400).json({ success: false, message: 'Étapes de service possibles seulement avec des validateurs choisis.' });
+      }
+      for (const p of req.body.servicePools) {
+        const index = Number(p?.index);
+        if (!Number.isInteger(index) || index < 0 || index >= finalValidatorIds.length) {
+          return res.status(400).json({ success: false, message: 'Étape de service invalide.' });
+        }
+        const service = await Service.findOne({ where: { id: String(p.serviceId || ''), tenantId: req.tenantId }, attributes: ['id', 'name'] }).catch(() => null);
+        if (!service) return res.status(400).json({ success: false, message: 'Service destinataire introuvable.' });
+        if (!(await isPoolMember(finalValidatorIds[index], service.id))) {
+          return res.status(400).json({ success: false, message: `Le validateur de l'étape ${index + 1} n'est pas membre du service ${service.name}.` });
+        }
+        pools[index] = service.id;
+      }
+    }
+
+    await createWorkflowForDocument(document, finalValidatorIds, req.tenantId, { pools });
 
     // Titres des signataires au-dessus des cadres (poste/fonction choisis à la
     // soumission). Ne bloque jamais la soumission.
@@ -354,6 +380,7 @@ export const getMyTasks = async (req, res) => {
             { model: User, as: 'uploadedBy', attributes: ['id', 'firstName', 'lastName'] },
           ],
         },
+        { model: Service, as: 'poolService', attributes: ['id', 'name'] },
       ],
       order: [['createdAt', 'DESC']],
       limit: parseInt(limit),
@@ -391,6 +418,16 @@ export const getMyTasks = async (req, res) => {
       }
     }
 
+    // Demandes adressées à un de mes services, prises par personne d'autre que moi
+    // (09/12/2026) : en tête de la 1re page, avec le bouton « Je la prends ».
+    let aPrendre = [];
+    if (parseInt(page) === 1 && (!status || status === 'all' || status === 'pending')) {
+      aPrendre = (await takeablePoolTasks(userId, [{
+        model: Document, as: 'document',
+        include: [{ model: User, as: 'uploadedBy', attributes: ['id', 'firstName', 'lastName'] }],
+      }])).map((t) => ({ ...t.toJSON(), aPrendre: true }));
+    }
+
     // Tâches en retard (deadline dépassée) en premier, puis par date décroissante
     const now = new Date();
     const tasks = [...rows]
@@ -408,6 +445,7 @@ export const getMyTasks = async (req, res) => {
         if (aOverdue !== bOverdue) return aOverdue - bOverdue;
         return new Date(b.createdAt) - new Date(a.createdAt);
       });
+    tasks.unshift(...aPrendre);
 
     res.json({
       success: true,
@@ -972,8 +1010,8 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
             await nextTask.update({ status: 'pending', assignedAt: new Date(), deadlineAt: await computeDeadline() }, { transaction: t });
             await document.update({ status: 'in_progress' }, { transaction: t });
 
-            const nextValidator = await User.findByPk(nextTask.validatorId, { transaction: t });
-            if (nextValidator) notifyValidator(nextValidator, document);
+            // Étape « service » : tous les membres du service sont prévenus
+            notifyStep(nextTask, document).catch((e) => console.warn('⚠️ Notification étape suivante :', e.message));
             
             console.log(`✅ Tâche ${task.id} validée. Suivante : ${nextTask.id} (User ${nextTask.validatorId})`);
           } else {
@@ -1444,6 +1482,48 @@ function calculateSignatureX(position, config, pageWidth) {
   }
   return x;
 }
+
+// ─── « Je la prends » : étape adressée à un service (09/12/2026) ──────────────
+// Un membre actif du service devient le validateur de l'étape. La mise à jour est
+// conditionnelle (validatorId inchangé) : si deux membres cliquent en même temps,
+// le second reçoit « déjà prise ».
+export const prendreTache = async (req, res) => {
+  try {
+    const task = await Workflow.findByPk(req.params.taskId, {
+      include: [
+        { model: Document, as: 'document' },
+        { model: Service, as: 'poolService', attributes: ['id', 'name'] },
+        { model: User, as: 'validator', attributes: ['id', 'firstName', 'lastName'] },
+      ],
+    });
+    if (!task || task.tenantId !== req.tenantId) return res.status(404).json({ success: false, message: 'Tâche introuvable.' });
+    if (!task.poolServiceId) return res.status(400).json({ success: false, message: 'Cette tâche n’est pas adressée à un service.' });
+    if (!(await isPoolMember(req.user.id, task.poolServiceId))) {
+      return res.status(403).json({ success: false, message: `Réservé aux membres du service ${task.poolService?.name || ''}.` });
+    }
+    if (task.validatorId === req.user.id) return res.json({ success: true, message: 'Cette demande est déjà à vous.' });
+    if (!['pending', 'queued'].includes(task.status)) {
+      return res.status(409).json({ success: false, message: 'Cette demande a déjà été traitée.' });
+    }
+    const ancien = task.validatorId;
+    const [n] = await Workflow.update(
+      { validatorId: req.user.id, isSubstituted: false, originalValidatorId: null },
+      { where: { id: task.id, validatorId: ancien, status: ['pending', 'queued'] } },
+    );
+    if (!n) return res.status(409).json({ success: false, message: 'Un autre membre du service vient de la prendre.' });
+
+    const service = task.poolService?.name || 'le service';
+    postDocumentEvent(task.documentId, `🙋 ${personName(req.user)} a pris en charge la demande pour ${service}.`);
+    const { AuditLog } = await import('../models/index.js');
+    AuditLog.log(req, 'PRISE_EN_CHARGE', 'workflow', task.id, {
+      documentId: task.documentId, documentTitle: task.document?.title, service, ancienValidateurId: ancien,
+    });
+    res.json({ success: true, message: `Demande prise en charge pour ${service}. Elle est maintenant dans vos tâches.` });
+  } catch (error) {
+    console.error('❌ Prise en charge :', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur.' });
+  }
+};
 
 // ─── Réaffectation d'une tâche de validation (admin seulement) ───────────────
 export const reassignTask = async (req, res) => {

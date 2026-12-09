@@ -155,56 +155,56 @@ const CreateWorkRequest = () => {
             }
 
             // 2. Ajouter les validateurs selon le type
+            // Étape « service » (09/12/2026) : la demande va à TOUT le service visé
+            // (tous ses membres actifs la voient et sont prévenus) ; le premier qui
+            // clique « Je la prends » la traite. Le validateur proposé par défaut est
+            // le Chef de Service du service visé (sinon son plus ancien membre).
+            const addServiceStep = (names, ordre, emailsDeSecours = []) => {
+                const svc = services.find(s => names.includes(s.name));
+                const membres = (svc?.members || []).filter(m => m.isActive !== false && m.user);
+                if (!svc || membres.length === 0) {
+                    // Service non configuré : ancien fonctionnement (compte de l'adresse du service)
+                    availableValidators
+                        .filter(v => emailsDeSecours.includes(v.email))
+                        .forEach(v => validators.push({ ...v, ordre }));
+                    return;
+                }
+                const dejaLa = new Set(validators.map(v => v.id));
+                const libres = membres.filter(m => !dejaLa.has(m.user.id));
+                const parDefaut = (libres.find(m => m.fonction === 'Chef de Service') || libres[0] || membres[0]).user;
+                validators.push({
+                    id: parDefaut.id,
+                    firstName: t('Service {{service}}', { service: svc.name }),
+                    lastName: '',
+                    email: parDefaut.email,
+                    position: t('Tous les membres : {{noms}}', {
+                        noms: membres.map(m => `${m.user.firstName} ${m.user.lastName}`).join(', '),
+                    }),
+                    poolServiceId: svc.id,
+                    ordre,
+                });
+            };
+
             if (formData.type === 'MG') {
-                // MG → Chef de Service → MG → SecuLog → Directeur du Soutien
-                const mgValidators = availableValidators.filter(v =>
-                    v.email === 'hsjm.moyengeneraux@gmail.com' ||
-                    v.email === 'hsjm.chefseculog@gmail.com' ||
-                    v.email === 'hsjm.securitelogistique@gmail.com' ||
-                    v.email === 'hsjm.directeurdusoutien@gmail.com' ||
-                    v.email === 'hsjm.directeursoutien@gmail.com'
-                );
-
-                // ✅ MODIFIÉ : Assigner l'ordre selon la fonction
-                mgValidators.forEach(v => {
-                    validators.push({
-                        ...v,
-                        ordre: getValidatorOrder(v.email)
-                    });
-                });
+                // MG → Chef de Service → service MG → SécuLog → Directeur du Soutien
+                addServiceStep(['MG', 'Moyens Généraux'], 2, ['hsjm.moyengeneraux@gmail.com']);
+                availableValidators
+                    .filter(v => [
+                        'hsjm.chefseculog@gmail.com',
+                        'hsjm.securitelogistique@gmail.com',
+                        'hsjm.directeurdusoutien@gmail.com',
+                        'hsjm.directeursoutien@gmail.com',
+                    ].includes(v.email))
+                    .forEach(v => validators.push({ ...v, ordre: getValidatorOrder(v.email) }));
             } else if (formData.type === 'Biomedical') {
-                // Biomédical → Chef de Service → Cellule Biomédical → Directrice Adjointe
-                const bioValidators = availableValidators.filter(v =>
-                    v.email === 'hsjm.cellulebiomedicale@gmail.com' ||
-                    v.email === 'hsjm.pharma@gmail.com'
-                );
-
-                bioValidators.forEach(v => {
-                    validators.push({
-                        ...v,
-                        ordre: getValidatorOrder(v.email)
-                    });
-                });
+                // Biomédical → Chef de Service → service Biomédical → Pharmacie
+                addServiceStep(['Biomédical', 'Biomedical'], 2, ['hsjm.cellulebiomedicale@gmail.com']);
+                availableValidators
+                    .filter(v => v.email === 'hsjm.pharma@gmail.com')
+                    .forEach(v => validators.push({ ...v, ordre: getValidatorOrder(v.email) }));
             } else if (formData.type === 'Informatique') {
-                // Informatique → Chef de Service demandeur (déjà ajouté ci-dessus) →
-                // tout le personnel actif du service Informatique (pas une personne fixe :
-                // n'importe quel membre de ce service peut prendre en charge la DT).
-                const itService = services.find(s => s.name === 'Informatique');
-                const itMembers = (itService?.members || []).filter(m => m.isActive !== false && m.user);
-                const alreadyAdded = new Set(validators.map(v => v.id));
-
-                itMembers.forEach(m => {
-                    if (alreadyAdded.has(m.user.id)) return; // évite un doublon si le demandeur est de l'IT
-                    alreadyAdded.add(m.user.id);
-                    validators.push({
-                        id: m.user.id,
-                        firstName: m.user.firstName,
-                        lastName: m.user.lastName,
-                        email: m.user.email,
-                        position: t('Service Informatique - {{fonction}}', { fonction: m.fonction }),
-                        ordre: 2,
-                    });
-                });
+                // Informatique → Chef de Service demandeur → service Informatique
+                addServiceStep(['Informatique'], 2);
             }
 
             // ✅ CRITIQUE : Trier par ordre (le Directeur du Soutien sera automatiquement à la fin)
@@ -327,10 +327,14 @@ const CreateWorkRequest = () => {
             const documentId = uploadResponse.data.data.id;
 
             // ✅ MODIFIÉ : Étape 4 - Trier les validateurs sélectionnés dans le bon ordre
-            const orderedValidators = dynamicValidators
+            const etapes = dynamicValidators
                 .filter(v => selectedValidators.includes(v.id))
-                .sort((a, b) => a.ordre - b.ordre) // ✅ Tri par ordre (pas par displayOrder)
-                .map(v => v.id);
+                .sort((a, b) => a.ordre - b.ordre); // ✅ Tri par ordre (pas par displayOrder)
+            const orderedValidators = etapes.map(v => v.id);
+            // Étapes adressées à tout un service (Biomédical, MG, Informatique)
+            const servicePools = etapes
+                .map((v, index) => (v.poolServiceId ? { index, serviceId: v.poolServiceId } : null))
+                .filter(Boolean);
 
             console.log('🚀 Soumission avec ordre final:');
             dynamicValidators
@@ -342,7 +346,8 @@ const CreateWorkRequest = () => {
 
             await workflowAPI.submitWorkflow({
                 documentId,
-                validatorIds: orderedValidators
+                validatorIds: orderedValidators,
+                servicePools,
             });
 
             toast.success(t('Demande de travaux créée et soumise avec succès !'));
@@ -504,9 +509,12 @@ const CreateWorkRequest = () => {
                                 <div className="text-sm" style={{ color: 'var(--brand)' }}>
                                     {formData.type === 'MG' ? (
                                         <p><strong>{t('Demande Moyens Généraux :')}</strong> {t('Chef de Service → MG → SécuLog →')} <strong style={{ color: 'var(--danger)' }}>{t('Directeur du Soutien (EN DERNIER)')}</strong></p>
+                                    ) : formData.type === 'Informatique' ? (
+                                        <p><strong>{t('Demande Informatique :')}</strong> {t('Chef de Service → service Informatique')}</p>
                                     ) : (
-                                        <p><strong>{t('Demande Biomédical :')}</strong> {t('Chef de Service → Cellule Biomédical → Directrice Adjointe')}</p>
+                                        <p><strong>{t('Demande Biomédical :')}</strong> {t('Chef de Service → service Biomédical → Pharmacie')}</p>
                                     )}
+                                    <p className="mt-1">{t("L'étape du service est envoyée à tous ses membres : le premier qui la prend la traite.")}</p>
                                 </div>
                             </div>
 
@@ -554,6 +562,11 @@ const CreateWorkRequest = () => {
                                                         <p className="font-semibold" style={{ color: 'var(--fg)' }}>
                                                             {validator.firstName} {validator.lastName}
                                                         </p>
+                                                        {validator.poolServiceId && (
+                                                            <span className="text-xs px-2 py-1 rounded" style={{ background: 'var(--success-soft)', color: 'var(--success)' }}>
+                                                                {t('Tout le service')}
+                                                            </span>
+                                                        )}
                                                         {validator.isChefService && (
                                                             <span className="text-xs px-2 py-1 rounded" style={{ background: 'var(--success-soft)', color: 'var(--success)' }}>
                                                                 {t('Chef de Service')}

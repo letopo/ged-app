@@ -9,6 +9,7 @@ import {
   getValidators,
   bulkValidateTask,
   reassignTask,
+  prendreTache,
   getWorkflowComments,
   addWorkflowComment,
   relancerValidation,
@@ -28,6 +29,7 @@ router.get('/signer-titles', protect, getSignerTitles);
 router.get('/flow-stats', protect, getFlowStats);
 router.get('/my-tasks', protect, getMyTasks);
 router.put('/:taskId/validate', protect, validateTask);
+router.post('/:taskId/prendre', protect, prendreTache);
 router.get('/document/:documentId', protect, getDocumentWorkflow);
 router.get('/document/:documentId/ordre-mission-preview', protect, getOrdreMissionPreview);
 router.get('/document/:documentId/piece-de-caisse-preview', protect, getPieceDeCaisseChainPreview);
