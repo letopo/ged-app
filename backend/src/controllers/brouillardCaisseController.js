@@ -6,7 +6,7 @@
 //  - dépenses (et autres recettes, « retour en caisse ») : saisies par la caissière
 //    ou reprises en un clic des pièces de caisse de la GED (n° PC gardé) ;
 //  - fin de mois : PDF (récapitulatif + folios) envoyé en signature Comptable → Directeur ;
-//  - import d'un classeur Excel déjà tenu (.xlsx) pour reprendre l'historique.
+//  - import d'un classeur Excel déjà tenu (.xls ou .xlsx) pour reprendre l'historique.
 // Lecture : poste « Brouillard de caisse », comptable, DG, administrateurs.
 // Tenue : poste « Brouillard de caisse » et superadmin.
 import fs from 'fs/promises';
@@ -20,6 +20,7 @@ import { decryptSecret } from '../utils/secretBox.js';
 import { SAGE_DEFAULTS } from '../utils/integrations.js';
 import { openSagePool } from '../utils/sageFactureSync.js';
 import { montantPc, datePc } from '../utils/pieceCaisseSage.js';
+import { estXls, lireXls } from '../utils/xlsLecture.js';
 import {
   calculer, recettesSage, rapprocherRecettesSage, lireClasseur, feuillesExcelJs, parseMontant, moisPrecedent,
   nbJours, isoJour, libelleMois, JOURNAL_RECETTES, COMPTE_CAISSE,
@@ -429,14 +430,20 @@ export const rouvrir = guard(async (req, res) => {
 
 // ── Import du classeur Excel ────────────────────────────────────────────────
 
-// POST /api/brouillard-caisse/import?appliquer=1&remplacer=1 (fichier : champ « file », .xlsx)
-export const importer = guard(async (req, res) => {
-  if (!req.file) throw httpError(400, 'Choisissez le classeur Excel du brouillard (.xlsx).');
-  const wb = new ExcelJS.Workbook();
-  try { await wb.xlsx.load(req.file.buffer); } catch {
-    throw httpError(400, 'Fichier illisible. Les anciens fichiers .xls doivent d’abord être enregistrés au format .xlsx (Excel : Fichier › Enregistrer sous › Classeur Excel).');
+/** Onglets du classeur reçu : .xls (Excel 97-2003, lecteur maison) ou .xlsx (exceljs). */
+async function feuillesDuFichier(buffer) {
+  if (estXls(buffer)) {
+    try { return lireXls(buffer); } catch (err) { throw httpError(400, err.status ? err.message : 'Classeur .xls illisible.'); }
   }
-  const lu = lireClasseur(feuillesExcelJs(wb));
+  const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(buffer); } catch { throw httpError(400, 'Fichier illisible : choisissez le classeur Excel du brouillard (.xls ou .xlsx).'); }
+  return feuillesExcelJs(wb);
+}
+
+// POST /api/brouillard-caisse/import?appliquer=1&remplacer=1 (fichier : champ « file », .xls ou .xlsx)
+export const importer = guard(async (req, res) => {
+  if (!req.file) throw httpError(400, 'Choisissez le classeur Excel du brouillard (.xls ou .xlsx).');
+  const lu = lireClasseur(await feuillesDuFichier(req.file.buffer));
   const existant = await BrouillardMois.findOne({ where: { tenantId: req.tenantId, annee: lu.annee, mois: lu.mois } });
   const nbExistantes = existant ? await BrouillardLigne.count({ where: { tenantId: req.tenantId, moisId: existant.id } }) : 0;
   const recettes = lu.lignes.filter((l) => l.type === 'recette').reduce((a, l) => a + l.montant, 0);

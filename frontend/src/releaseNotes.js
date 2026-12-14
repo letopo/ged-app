@@ -1813,7 +1813,7 @@ const RELEASE_NOTES = [
       'Nouvelle page Finances › Brouillard de caisse : un brouillard par mois, un folio par jour (report, recette du jour, opérations, solde), comme le classeur Excel.',
       'La recette du jour est lue dans Sage (journal CAI1 « Caisse principale ») ; la caissière ajoute les dépenses ou reprend en un clic les pièces de caisse de la GED.',
       'Récapitulatif du mois et état par semaine ; à la fin du mois, le brouillard (PDF) part en signature Comptable → Directeur.',
-      'Les mois déjà tenus dans Excel peuvent être importés (fichier .xlsx).',
+      'Les mois déjà tenus dans Excel peuvent être importés (fichier .xls ou .xlsx).',
     ],
   },
 ];

@@ -126,8 +126,8 @@ function ImportModal({ onClose, onDone, t }) {
     <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} onClick={onClose}>
       <div style={{ ...card, width: 'min(560px, 100%)', padding: 18 }} onClick={(e) => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>{t('Importer un brouillard Excel')}</h3>
-        <p style={{ ...small, margin: '0 0 12px' }}>{t('Classeur « BROUILLARD DE CAISSE » (un onglet par jour). Les anciens fichiers .xls doivent d’abord être enregistrés au format .xlsx dans Excel (Fichier › Enregistrer sous › Classeur Excel).')}</p>
-        <input type="file" accept=".xlsx,.xlsm" onChange={(e) => lire(e.target.files?.[0] || null)} />
+        <p style={{ ...small, margin: '0 0 12px' }}>{t('Classeur « BROUILLARD DE CAISSE » (un onglet par jour), au format .xls ou .xlsx.')}</p>
+        <input type="file" accept=".xls,.xlsx,.xlsm" onChange={(e) => lire(e.target.files?.[0] || null)} />
         {busy && !apercu && <div style={{ ...small, marginTop: 10 }}><Loader size={12} className="animate-spin" /> {t('Lecture du classeur…')}</div>}
         {apercu && (
           <div style={{ marginTop: 12, fontSize: 13, display: 'grid', gap: 4 }}>
