@@ -20,6 +20,7 @@ import { tenantNamespace } from '../config/database.js';
 import { Document, SageFactureImport, User, WorkflowTemplate, TenantIntegration } from '../models/index.js';
 import { createWorkflowFromTemplate } from './workflowEngine.js';
 import { buildFacturePhpPdf } from './facturePhpPdfBuilder.js';
+import { annexeDmeSiDisponible } from './blDocumentsDme.js';
 import { loadSageFacture } from './sageFactureData.js';
 import { decryptSecret } from './secretBox.js';
 import { isModuleActive } from './tenantModules.js';
@@ -130,7 +131,9 @@ export async function importSageFacture(pool, config, { tenantId, docPiece, temp
   const facture = await loadSageFacture(pool, docPiece);
   if (!facture) return null;
   const beneficiaireType = facture.patient.type;
-  const { buffer, signatureZones, signaturePage } = await buildFacturePhpPdf(facture, { signatureLabels: signatureLabelsFor(template, config) });
+  // Ordonnances et bulletins signés du DME qui vont avec les BL (annexe, si le DME est branché)
+  const annexeDme = await annexeDmeSiDisponible(tenantId, facture);
+  const { buffer, signatureZones, signaturePage } = await buildFacturePhpPdf(facture, { signatureLabels: signatureLabelsFor(template, config), annexeDme });
 
   const fileName = `facture-php-sage-${docPiece}-${Date.now()}.pdf`;
   await fs.writeFile(path.resolve(process.cwd(), 'uploads', fileName), buffer);

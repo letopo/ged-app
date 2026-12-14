@@ -138,6 +138,9 @@ export const sageBlAPI = {
   bpcFactures: (tiers, start, end) => api.get('/sage-bl/bpc-factures', { params: { tiers, start, end } }),
   controle: (days) => api.get('/sage-bl/controle', { params: { days } }),
   dme: (from, to) => api.get('/sage-bl/dme', { params: { from, to } }),
+  // Ordonnances et bulletins signés du DME associés aux BL d'un patient
+  documentsDme: (compte, nom, bls) => api.get('/sage-bl/documents-dme', { params: { compte, nom, bls: bls.map(b => [b.piece, b.date, b.service || ''].join('|')).join(';') } }),
+  documentsDmePdf: (cles) => api.get('/sage-bl/documents-dme/pdf', { params: { docs: cles.join(',') }, responseType: 'blob' }),
   access: () => api.get('/sage-bl/access'),
   updateAccess: (postes) => api.put('/sage-bl/access', { postes }),
   factures: (from, to) => api.get('/sage-bl/factures', { params: { from, to } }),

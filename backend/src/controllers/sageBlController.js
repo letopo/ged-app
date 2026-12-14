@@ -11,6 +11,9 @@ import { openSagePool } from '../utils/sageFactureSync.js';
 import { fetchPendingBl, fetchBlLines, groupIntoBpc, summarize, fetchInvoiceSpanControl, fetchFacturesPhp, fetchFacturedBlForBpc } from '../utils/sageBl.js';
 import { loadSageFacture } from '../utils/sageFactureData.js';
 import { buildFacturePhpPdf } from '../utils/facturePhpPdfBuilder.js';
+import { annexeDmeSiDisponible, documentsPourBls, pdfDuDocument } from '../utils/blDocumentsDme.js';
+import { dmeIndisponible, ouvrirDmeTenant } from '../utils/dmeIndex.js';
+import { PDFDocument } from 'pdf-lib';
 import { buildRelevePhpPdf, DEFAULT_RELEVE_LABELS } from '../utils/relevePhpPdfBuilder.js';
 import { signatureLabelsFor } from '../utils/sageFactureSync.js';
 import { createWorkflowFromTemplate } from '../utils/workflowEngine.js';
@@ -149,6 +152,62 @@ export const getDmeMatch = guard(async (req, res) => {
   res.json({ success: true, from, to, resume: summarizeMatch(rows), rows });
 });
 
+// ── Documents signés du DME associés aux BL ──────────────────────────────
+async function withDme(tenantId, fn) {
+  const raison = await dmeIndisponible(tenantId);
+  if (raison) { const e = new Error(raison); e.status = 400; throw e; }
+  const conn = await ouvrirDmeTenant(tenantId);
+  try { return await fn(conn); } finally { await conn.end().catch(() => {}); }
+}
+
+// GET /api/sage-bl/documents-dme?compte=&nom=&bls=PIECE|AAAA-MM-JJ|SERVICE;…
+// → { statut, patient, parBl: { piece: [clé] }, documents }
+export const getDocumentsDme = guard(async (req, res) => {
+  const compte = String(req.query.compte || '').trim();
+  const bls = String(req.query.bls || '').split(';').filter(Boolean).slice(0, 200).map((x) => {
+    const [piece, date, service] = x.split('|');
+    return { piece: (piece || '').trim(), date: (date || '').trim(), service: (service || '').trim() || null };
+  }).filter((b) => b.piece && isoDate(b.date));
+  if (!compte || !bls.length) return res.status(400).json({ success: false, message: 'Compte tiers et BL requis.' });
+  try {
+    const r = await withDme(req.tenantId, (conn) => documentsPourBls(conn, { compte, nomSage: String(req.query.nom || ''), bls }));
+    res.json({ success: true, ...r });
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ success: false, message: err.message });
+    throw err;
+  }
+});
+
+// GET /api/sage-bl/documents-dme/pdf?docs=ordonnance:123,bulletin:45 → un PDF (documents à la suite)
+export const getDocumentsDmePdf = guard(async (req, res) => {
+  const refs = [...new Set(String(req.query.docs || '').split(',').filter(Boolean))].slice(0, 40)
+    .map((x) => { const [type, id] = x.split(':'); return { type, dmeId: Number(id) }; })
+    .filter((r) => ['ordonnance', 'bulletin'].includes(r.type) && Number.isInteger(r.dmeId) && r.dmeId > 0);
+  if (!refs.length) return res.status(400).json({ success: false, message: 'Aucun document demandé.' });
+  let buffers;
+  try {
+    buffers = await withDme(req.tenantId, async (conn) => {
+      const out = [];
+      for (const r of refs) { const b = await pdfDuDocument(conn, req.tenantId, r.type, r.dmeId); if (b) out.push(b); }
+      return out;
+    });
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ success: false, message: err.message });
+    throw err;
+  }
+  if (!buffers.length) return res.status(404).json({ success: false, message: 'Document introuvable ou non signé dans le DME.' });
+  let out = buffers[0];
+  if (buffers.length > 1) {
+    const pdf = await PDFDocument.create();
+    for (const b of buffers) { const src = await PDFDocument.load(b); (await pdf.copyPages(src, src.getPageIndices())).forEach((pg) => pdf.addPage(pg)); }
+    out = Buffer.from(await pdf.save());
+  }
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="documents-dme.pdf"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(out);
+});
+
 // GET /api/sage-bl/access — postes autorisés (+ catalogue des postes pour le superadmin)
 export const getAccess = async (req, res) => {
   const allowed = await getBlAccessPostes(req.tenantId);
@@ -209,7 +268,8 @@ export const getFacturePdf = guard(async (req, res) => {
     const facture = await loadSageFacture(pool, piece);
     if (!facture) return null;
     const template = await WorkflowTemplate.findOne({ where: { name: config.workflowTemplateName, tenantId: req.tenantId } });
-    return (await buildFacturePhpPdf(facture, { signatureLabels: signatureLabelsFor(template, config) })).buffer;
+    const annexeDme = await annexeDmeSiDisponible(req.tenantId, facture);
+    return (await buildFacturePhpPdf(facture, { signatureLabels: signatureLabelsFor(template, config), annexeDme })).buffer;
   });
   if (!buffer) return res.status(404).json({ success: false, message: `Facture ${piece} introuvable dans Sage.` });
   res.setHeader('Content-Type', 'application/pdf');

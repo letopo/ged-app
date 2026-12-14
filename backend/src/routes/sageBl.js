@@ -3,7 +3,7 @@ import express from 'express';
 import { requireModule } from '../middleware/requireModule.js';
 import { protect } from '../middleware/auth.js';
 import { listPreparations, createPreparation, checkPreparations, sendToSignature, cancelPreparation } from '../controllers/sagePreparationController.js';
-import { getSummary, getLines, getBpcFactures, getControl, getAccess, updateAccess, getFactures, getFacturePdf, getRelevePdf, createReleve, getDmeMatch } from '../controllers/sageBlController.js';
+import { getSummary, getLines, getBpcFactures, getControl, getAccess, updateAccess, getFactures, getFacturePdf, getRelevePdf, createReleve, getDmeMatch, getDocumentsDme, getDocumentsDmePdf } from '../controllers/sageBlController.js';
 
 const router = express.Router();
 router.get('/summary', protect, getSummary);
@@ -11,6 +11,8 @@ router.get('/lines', protect, getLines);
 router.get('/bpc-factures', protect, getBpcFactures);
 router.get('/controle', protect, getControl);
 router.get('/dme', protect, requireModule('dme'), getDmeMatch);
+router.get('/documents-dme', protect, requireModule('dme'), getDocumentsDme);
+router.get('/documents-dme/pdf', protect, requireModule('dme'), getDocumentsDmePdf);
 router.get('/access', protect, getAccess);
 router.put('/access', protect, updateAccess);
 router.get('/factures', protect, getFactures);
