@@ -195,7 +195,7 @@ export const getDocumentsDmePdf = guard(async (req, res) => {
     if (err.status) return res.status(err.status).json({ success: false, message: err.message });
     throw err;
   }
-  if (!buffers.length) return res.status(404).json({ success: false, message: 'Document introuvable ou non signé dans le DME.' });
+  if (!buffers.length) return res.status(404).json({ success: false, message: 'Document introuvable dans le DME (ou ordonnance non signée).' });
   let out = buffers[0];
   if (buffers.length > 1) {
     const pdf = await PDFDocument.create();

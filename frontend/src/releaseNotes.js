@@ -1803,6 +1803,17 @@ const RELEASE_NOTES = [
       'La liasse d\'une facture contient maintenant, après les bordereaux des BL, les ordonnances et les bulletins d\'examens signés dans le DME qui vont avec ces BL, précédés de leur liste.',
     ],
   },
+  {
+    id: '2026-12-14-bulletins-non-signes',
+    date: '2026-12-14',
+    target: '/php',
+    access: (user) => hasModule(user, 'dme'),
+    title: 'Bulletins d\'examens du DME, même non signés',
+    items: [
+      'La fiche patient PHP, les BL PHP en attente et la liasse des factures montrent maintenant aussi les bulletins d\'examens pas encore signés par le médecin, marqués « non signé ».',
+      'Dès que le médecin signe le bulletin dans le DME, la copie de la GED est refaite (dans l\'heure) ; les ordonnances restent celles qui sont signées.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

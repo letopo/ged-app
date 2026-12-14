@@ -5,7 +5,7 @@
 //      référence, désignation, quantité, prix, montant), totaux, montant en
 //      lettres, contrôle du BPC et cadres de signature du circuit ;
 //   2. en annexe, le bordereau de cession de chaque BL (pièces justificatives) ;
-//   3. en annexe, les ordonnances et bulletins d'examens signés dans le DME qui
+//   3. en annexe, les ordonnances et bulletins d'examens du DME (bulletins signés ou non) qui
 //      vont avec les BL (options.annexeDme, cf. utils/blDocumentsDme.js).
 //
 // Les cadres de signature sont sur la dernière page de la FACTURE (pas des
@@ -237,13 +237,13 @@ export async function buildFacturePhpPdf(f, options = {}) {
     }
   }
 
-  // ── Annexes : documents signés du DME (ordonnances, bulletins d'examens) ──
+  // ── Annexes : documents du DME (ordonnances signées, bulletins d'examens) ──
   const docsDme = (options.annexeDme?.documents || []).filter((d) => d?.buffer);
   const importees = [];
   if (docsDme.length) {
     newPage();
-    text('ANNEXE  ·  DOCUMENTS SIGNÉS DU DME', M, y - 12, { size: 12, b: true, color: BRAND });
-    text(`Ordonnances et bulletins d'examens signés dans le DME qui vont avec les BL de la facture N° ${f.piece}`, M, y - 26, { size: 8.5, color: MUTED, maxW: W - 2 * M });
+    text('ANNEXE  ·  DOCUMENTS DU DME', M, y - 12, { size: 12, b: true, color: BRAND });
+    text(`Ordonnances signées et bulletins d'examens du DME qui vont avec les BL de la facture N° ${f.piece}`, M, y - 26, { size: 8.5, color: MUTED, maxW: W - 2 * M });
     y -= 36;
     hline(y, M, W - M, BRAND, 1.2);
     y -= 16;
@@ -255,7 +255,7 @@ export async function buildFacturePhpPdf(f, options = {}) {
       y -= 15;
     }
     y -= 6;
-    text("Copies refaites par la GED à partir des données signées du DME (le DME ne garde pas de PDF).", M + 8, y - 9, { size: 7.5, color: MUTED, maxW: W - 2 * M });
+    text("Copies refaites par la GED à partir des données du DME (le DME ne garde pas de PDF). Un bulletin « non signé » attend encore la signature du médecin.", M + 8, y - 9, { size: 7.5, color: MUTED, maxW: W - 2 * M });
     for (const d of docsDme) {
       try {
         const src = await PDFDocument.load(d.buffer);
