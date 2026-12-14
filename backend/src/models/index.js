@@ -42,6 +42,7 @@ import Secteur from './Secteur.js';
 import PatientPHP from './PatientPHP.js';
 import PhpPatientCompteSage from './PhpPatientCompteSage.js';
 import PhpPatientDme from './PhpPatientDme.js';
+import PhpDmeDocument from './PhpDmeDocument.js';
 import { CaisseSeance, CaisseMouvement } from './CaissePermanence.js';
 import BonPriseEnCharge from './BonPriseEnCharge.js';
 import ConsultationPHP from './ConsultationPHP.js';
@@ -140,6 +141,7 @@ const db = {
   PatientPHP,
   PhpPatientCompteSage,
   PhpPatientDme,
+  PhpDmeDocument,
   CaisseSeance,
   CaisseMouvement,
   BonPriseEnCharge,
@@ -286,6 +288,7 @@ PatientPHP.hasMany(PhpPatientCompteSage, { as: 'comptesSage', foreignKey: 'patie
 PhpPatientCompteSage.belongsTo(PatientPHP, { as: 'patient', foreignKey: 'patientId' });
 PatientPHP.hasMany(PhpPatientDme, { as: 'liensDme', foreignKey: 'patientId' });
 PhpPatientDme.belongsTo(PatientPHP, { as: 'patient', foreignKey: 'patientId' });
+PatientPHP.hasMany(PhpDmeDocument, { as: 'documentsDme', foreignKey: 'patientId' });
 PatientPHP.hasMany(DecesTransfertPHP, { as: 'decesTransferts', foreignKey: 'patient_id' });
 User.hasMany(DecesTransfertPHP, { as: 'decesEnregistres', foreignKey: 'enregistre_par_id' });
 
@@ -340,6 +343,7 @@ export {
   PatientPHP,
   PhpPatientCompteSage,
   PhpPatientDme,
+  PhpDmeDocument,
   CaisseSeance,
   CaisseMouvement,
   BonPriseEnCharge,

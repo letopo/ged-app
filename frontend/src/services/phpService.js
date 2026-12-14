@@ -42,6 +42,9 @@ export const phpPatientAPI = {
   resetLienDme: (id, dmePatientId) => api.delete(`/php/patients/${id}/dme/${dmePatientId}`),
   rechercheDme: (id) => api.get(`/php/patients/${id}/dme/recherche`),
   rapprochementDme: () => api.post('/php/patients/rapprochement-dme'),
+  documentsDme: (id) => api.get(`/php/patients/${id}/documents-dme`),
+  actualiserDocumentsDme: (id) => api.post(`/php/patients/${id}/documents-dme/actualiser`),
+  documentDmePdf: (id, docId) => api.get(`/php/patients/${id}/documents-dme/${docId}/pdf`, { responseType: 'blob' }),
 };
 
 // ============================================

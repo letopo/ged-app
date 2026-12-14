@@ -1770,6 +1770,18 @@ const RELEASE_NOTES = [
       'Le menu Finances › Remboursements patients liste toutes les demandes et leur état.',
     ],
   },
+  {
+    id: '2026-12-14-php-documents-dme',
+    date: '2026-12-14',
+    target: '/php',
+    access: (user) => phpAccess(user).read && hasModule(user, 'dme'),
+    title: 'Ordonnances et bulletins signés du DME dans la fiche patient',
+    items: [
+      'La fiche d\'un patient PHP contient maintenant le bloc « Documents signés du DME » : ses ordonnances et ses bulletins d\'examens signés par le médecin dans le DME.',
+      'Cliquez un document pour l\'ouvrir en PDF. Les nouveaux documents arrivent seuls toutes les heures, ou tout de suite avec le bouton ↻ du bloc.',
+      'Ce sont des copies refaites par la GED à partir des données signées du DME, en attendant le PDF officiel du DME. Seuls les patients dont la fiche DME est confirmée en reçoivent.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

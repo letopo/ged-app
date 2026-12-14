@@ -14,6 +14,7 @@ import { Link } from 'react-router-dom';
 import { phpPatientAPI, phpReferenceAPI } from '../services/phpService';
 import PhpComptesSage from '../components/php/PhpComptesSage';
 import PhpFicheDme from '../components/php/PhpFicheDme';
+import PhpDocumentsDme from '../components/php/PhpDocumentsDme';
 import { hasModule } from '../utils/modules';
 import PhpParcoursModal from '../components/php/PhpParcoursModal';
 import PHPPatientRegistration from '../components/php/PHPPatientRegistration';
@@ -438,6 +439,9 @@ export default function PHPPatients() {
 
               {/* Fiche(s) du DME : lien enregistré, « c'est lui » / « ce n'est pas lui » */}
               {hasModule(user, 'dme') && <PhpFicheDme key={selectedPatient.id} patientId={selectedPatient.id} canWrite={canWrite} t={t} />}
+
+              {/* Ordonnances et bulletins d'examens signés dans le DME (projet de numérisation) */}
+              {hasModule(user, 'dme') && <PhpDocumentsDme key={`docs-${selectedPatient.id}`} patientId={selectedPatient.id} t={t} />}
 
               {/* Historique consultations */}
               {selectedPatient.consultations?.length > 0 && (
