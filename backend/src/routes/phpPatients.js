@@ -16,6 +16,7 @@ import {
 import { requirePhpWrite } from '../utils/phpAccess.js';
 import { getComptesSage, decideComptesSage, addCompteSage, resetCompteSage, getParcours } from '../controllers/phpComptesSageController.js';
 import { deciderLien, annulerLien, liensDuPatient, rapprocherTousLesPatients, rechercheDuPatient } from '../utils/phpPatientDme.js';
+import { synchroniserDocumentsDme, lancerSynchronisation, etatSynchronisation, documentsDuPatient, fichierDocument } from '../utils/dmeDocuments.js';
 
 const lienFail = (res, err) => {
   if (!err.status) console.error('Lien DME :', err);
@@ -29,6 +30,13 @@ router.get('/', protect, getPatients);
 // Rapprochement de tous les patients avec le DME (liens sûrs enregistrés)
 router.post('/rapprochement-dme', protect, requirePhpWrite, async (req, res) => {
   try { res.json({ success: true, ...(await rapprocherTousLesPatients(req.tenantId)) }); } catch (err) { lienFail(res, err); }
+});
+// Ordonnances et bulletins signés du DME : récupération de tous les patients (en arrière-plan) et son état
+router.post('/documents-dme/recuperer', protect, requirePhpWrite, (req, res) => {
+  res.json({ success: true, ...lancerSynchronisation(req.tenantId) });
+});
+router.get('/documents-dme/etat', protect, (req, res) => {
+  res.json({ success: true, ...etatSynchronisation(req.tenantId) });
 });
 router.get('/search/matricule/:matricule', protect, searchByMatricule);
 router.get('/:id', protect, getPatientById);
@@ -52,6 +60,25 @@ router.post('/:id/dme', protect, requirePhpWrite, async (req, res) => {
 });
 router.delete('/:id/dme/:dmePatientId', protect, requirePhpWrite, async (req, res) => {
   try { await annulerLien(req, req.params.id, req.params.dmePatientId); res.json({ success: true }); } catch (err) { lienFail(res, err); }
+});
+// Ordonnances et bulletins d'examens signés dans le DME, rangés dans la fiche
+router.get('/:id/documents-dme', protect, async (req, res) => {
+  try { res.json({ success: true, documents: await documentsDuPatient(req.tenantId, req.params.id) }); } catch (err) { lienFail(res, err); }
+});
+router.post('/:id/documents-dme/actualiser', protect, async (req, res) => {
+  try {
+    const resultat = await synchroniserDocumentsDme(req.tenantId, { patientId: req.params.id });
+    res.json({ success: true, resultat, documents: await documentsDuPatient(req.tenantId, req.params.id) });
+  } catch (err) { lienFail(res, err); }
+});
+router.get('/:id/documents-dme/:docId/pdf', protect, async (req, res) => {
+  try {
+    const { buf, nom } = await fichierDocument(req.tenantId, req.params.id, req.params.docId);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${nom}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(buf);
+  } catch (err) { lienFail(res, err); }
 });
 
 router.post('/',        protect, requirePhpWrite, createPatient);

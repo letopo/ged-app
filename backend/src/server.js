@@ -83,6 +83,7 @@ import releaseNoteRoutes from './routes/releaseNotes.js'; // ✅ Nouveautés ré
 import tenantBrandingRoutes from './routes/tenantBrandingRoutes.js'; // ✅ Branding tenant
 import { startPHPAutoCloseScheduler, cloturerConsultationsPassees } from './utils/phpAutoClose.js';
 import { startSageFactureSync } from './utils/sageFactureSync.js';
+import { startDmeDocumentsSync } from './utils/dmeDocuments.js';
 import { startWorkflowExpireScheduler, expireOverdueWorkflows } from './utils/workflowAutoExpire.js';
 import { resolveTenant } from './middleware/tenant.js';
 import { requireFileAccess } from './utils/fileAccess.js';
@@ -1012,6 +1013,7 @@ const startServer = async () => {
 
     // 4c-bis. Sage : import automatique périodique des factures PHP (no-op si SAGE_* absent)
     startSageFactureSync();
+    startDmeDocumentsSync();
 
     // 4d. Tenant auto-suppression : vérifier chaque nuit les tenants à supprimer
     startTenantAutoDeleteScheduler();
