@@ -4,7 +4,9 @@
 //   1. la facture (même contenu que la facture Sage : date et n° de BL,
 //      référence, désignation, quantité, prix, montant), totaux, montant en
 //      lettres, contrôle du BPC et cadres de signature du circuit ;
-//   2. en annexe, le bordereau de cession de chaque BL (pièces justificatives).
+//   2. en annexe, le bordereau de cession de chaque BL (pièces justificatives) ;
+//   3. en annexe, les ordonnances et bulletins d'examens signés dans le DME qui
+//      vont avec les BL (options.annexeDme, cf. utils/blDocumentsDme.js).
 //
 // Les cadres de signature sont sur la dernière page de la FACTURE (pas des
 // annexes) : `signaturePage` est enregistré dans document.metadata et lu par
@@ -34,7 +36,7 @@ const safe = (s) => String(s ?? '').normalize('NFC').replace(/[^\x20-\x7e\xa0-\x
 
 /**
  * @param {object} f — facture chargée par loadSageFacture()
- * @param {{ signatureLabels?: string[], generatedAt?: Date }} options
+ * @param {{ signatureLabels?: string[], generatedAt?: Date, annexeDme?: { documents: { titre: string, date: string, bls: string[], buffer: Buffer }[] } }} options
  * @returns {Promise<{ buffer: Buffer, signatureZones: object[], signaturePage: number, pageCount: number }>}
  */
 export async function buildFacturePhpPdf(f, options = {}) {
@@ -235,15 +237,51 @@ export async function buildFacturePhpPdf(f, options = {}) {
     }
   }
 
+  // ── Annexes : documents signés du DME (ordonnances, bulletins d'examens) ──
+  const docsDme = (options.annexeDme?.documents || []).filter((d) => d?.buffer);
+  const importees = [];
+  if (docsDme.length) {
+    newPage();
+    text('ANNEXE  ·  DOCUMENTS SIGNÉS DU DME', M, y - 12, { size: 12, b: true, color: BRAND });
+    text(`Ordonnances et bulletins d'examens signés dans le DME qui vont avec les BL de la facture N° ${f.piece}`, M, y - 26, { size: 8.5, color: MUTED, maxW: W - 2 * M });
+    y -= 36;
+    hline(y, M, W - M, BRAND, 1.2);
+    y -= 16;
+    for (const d of docsDme) {
+      if (y - 14 < M + FOOTER_H) newPage();
+      text(d.titre, M + 8, y - 9, { size: 9, maxW: W - 2 * M - 190 });
+      text(String(d.date || '').slice(0, 10) ? fmtDate(String(d.date).slice(0, 10)) : '', W - M - 120, y - 9, { size: 8.5, color: MUTED, align: 'right' });
+      text(d.bls?.length ? `BL ${d.bls.join(', ')}` : '', W - M - 8, y - 9, { size: 8.5, align: 'right', maxW: 110 });
+      y -= 15;
+    }
+    y -= 6;
+    text("Copies refaites par la GED à partir des données signées du DME (le DME ne garde pas de PDF).", M + 8, y - 9, { size: 7.5, color: MUTED, maxW: W - 2 * M });
+    for (const d of docsDme) {
+      try {
+        const src = await PDFDocument.load(d.buffer);
+        const copies = await pdf.copyPages(src, src.getPageIndices());
+        copies.forEach((c) => { pdf.addPage(c); importees.push(c); });
+      } catch { /* document illisible : ignoré */ }
+    }
+  }
+
   // ── Pied de page de toutes les pages ─────────────────────────────────────
   const stamp = generatedAt.toLocaleString('fr-FR', { timeZone: 'Africa/Douala', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const total = pages.length + importees.length;
   pages.forEach((pg, i) => {
     page = pg;
     hline(M + 14, M, W - M, LINE, 0.5);
     text(`Généré par la GED à partir de Sage le ${stamp}${f.emetteur ? `  ·  Émetteur Sage : ${f.emetteur}` : ''}`, M, M + 3, { size: 7.5, color: MUTED });
-    text(`Facture N° ${f.piece}  ·  page ${i + 1} / ${pages.length}`, W - M, M + 3, { size: 7.5, color: MUTED, align: 'right' });
+    text(`Facture N° ${f.piece}  ·  page ${i + 1} / ${total}`, W - M, M + 3, { size: 7.5, color: MUTED, align: 'right' });
+  });
+  // Pages des documents du DME : numéro en haut, leur propre pied de page est gardé
+  importees.forEach((pg, i) => {
+    page = pg;
+    const { width, height } = pg.getSize();
+    const str = `Facture N° ${f.piece}  ·  page ${pages.length + i + 1} / ${total}`;
+    page.drawText(safe(str), { x: width - 14 - font.widthOfTextAtSize(safe(str), 7.5), y: height - 16, size: 7.5, font, color: MUTED });
   });
 
   const bytes = await pdf.save({ useObjectStreams: false });
-  return { buffer: Buffer.from(bytes), signatureZones, signaturePage, pageCount: pages.length };
+  return { buffer: Buffer.from(bytes), signatureZones, signaturePage, pageCount: total };
 }

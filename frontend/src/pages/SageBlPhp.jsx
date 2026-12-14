@@ -8,7 +8,7 @@
 // BPC, la facturation la crée dans Sage, la GED la vérifie et l'envoie en signature.
 import React, { Fragment, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader, RefreshCw, Download, Search, ChevronDown, ChevronRight, AlertCircle, Shield, X, Users, Clock, FileWarning, Hourglass } from 'lucide-react';
+import { Loader, RefreshCw, Download, Search, ChevronDown, ChevronRight, AlertCircle, Shield, X, Users, Clock, FileWarning, Hourglass, Pill, FlaskConical, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Pagination, { usePageSize } from '../components/Pagination';
 import { sageBlAPI } from '../services/phpService';
@@ -16,6 +16,7 @@ import { PrepareBox, PreparationsTab, PrepBadge } from '../components/sage/Factu
 import RapprochementDme from '../components/sage/RapprochementDme';
 import { useAuth } from '../contexts/AuthContext';
 import { hasModule } from '../utils/modules';
+import { showPdfPreview } from '../components/PdfPreviewModal';
 
 const fmtMoney = (n) => `${Number(n || 0).toLocaleString('fr-FR')} FCFA`;
 const fmtMoneyShort = (n) => {
@@ -70,8 +71,36 @@ function Kpi({ icon: Icon, label, value, sub, color = 'var(--fg)', active, onCli
   );
 }
 
+// Ordonnances et bulletins signés du DME : ouverture en PDF (un ou plusieurs à la suite)
+const ouvrirDocsDme = (docs, title, t) => showPdfPreview({
+  title, fileName: docs.length === 1 ? `${docs[0].type}-${docs[0].dmeId}.pdf` : 'documents-dme.pdf',
+  load: () => sageBlAPI.documentsDmePdf(docs.map(d => d.cle)).then(r => r.data),
+});
+
+function DocDmeChip({ d, t }) {
+  const Icon = d.type === 'ordonnance' ? Pill : FlaskConical;
+  return (
+    <button type="button" onClick={() => ouvrirDocsDme([d], d.titre, t)} title={t('Ouvrir le PDF')}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px', fontSize: 11.5, borderRadius: 999, cursor: 'pointer',
+        border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg)', maxWidth: '100%' }}>
+      <Icon size={12} style={{ color: d.type === 'ordonnance' ? 'var(--brand)' : 'var(--success)', flex: 'none' }} />
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.titre}</span>
+      <span style={{ color: 'var(--fg-subtle)', flex: 'none' }}>{fmtDate(String(d.date).slice(0, 10))}</span>
+    </button>
+  );
+}
+
+const STATUT_DME = {
+  absent: 'Aucune fiche du DME ne porte ce compte tiers.',
+  plusieurs: 'Plusieurs fiches du DME portent ce compte tiers : le nom ne suffit pas à trouver le patient.',
+  nom_different: 'La fiche du DME de ce compte tiers porte un autre nom : documents non joints.',
+};
+
 // Détail d'un BPC : ses BL et leurs actes (chargés à l'ouverture)
 function BpcDetail({ bpc, t, onPrepared, onOpenTab }) {
+  const { user } = useAuth();
+  const avecDme = hasModule(user, 'dme');
+  const [dme, setDme] = useState(null);
   const [lines, setLines] = useState(null);
   const [error, setError] = useState(null);
   const [factured, setFactured] = useState(null);
@@ -83,6 +112,12 @@ function BpcDetail({ bpc, t, onPrepared, onOpenTab }) {
     sageBlAPI.bpcFactures(bpc.patient.compteTiers, bpc.start, bpc.end)
       .then(r => setFactured(r.data.factures))
       .catch(() => setFactured([]));
+    // Ordonnances et bulletins signés du DME qui vont avec chaque BL
+    if (avecDme) {
+      sageBlAPI.documentsDme(bpc.patient.compteTiers, bpc.patient.nom, bpc.bl)
+        .then(r => setDme(r.data))
+        .catch(e => setDme({ erreur: e.response?.data?.message || t('DME injoignable.') }));
+    }
   }, [bpc.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const p = bpc.patient;
   return (
@@ -111,6 +146,19 @@ function BpcDetail({ bpc, t, onPrepared, onOpenTab }) {
           ))}
         </div>
       )}
+      {avecDme && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 12, color: 'var(--fg-muted)' }}>
+          <FileText size={13} style={{ color: 'var(--brand)' }} />
+          {!dme ? <span><Loader size={12} className="animate-spin" style={{ verticalAlign: -2 }} /> {t('Recherche des documents signés dans le DME…')}</span>
+            : dme.erreur ? <span style={{ color: 'var(--warning)' }}>{dme.erreur}</span>
+            : !dme.patient ? <span>{t(STATUT_DME[dme.statut] || 'Patient introuvable dans le DME.')}</span>
+            : !dme.documents.length ? <span>{t('Aucune ordonnance ni aucun bulletin signé dans le DME pour ces BL (dossier DME {{d}}).', { d: dme.patient.dossier || '—' })}</span>
+            : <>
+                <span>{t('{{n}} document(s) signé(s) du DME pour ces BL (dossier {{d}})', { n: dme.documents.length, d: dme.patient.dossier || '—' })}</span>
+                <button type="button" style={{ display: 'inline-flex', alignItems: 'center', height: 28, padding: '0 9px', fontSize: 12, borderRadius: 'var(--radius-2)', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg)', cursor: 'pointer' }} onClick={() => ouvrirDocsDme(dme.documents, t('Documents signés du DME'), t)}>{t('Tout ouvrir')}</button>
+              </>}
+        </div>
+      )}
       {error && <div style={{ fontSize: 12, color: 'var(--danger)' }}>{error}</div>}
       {!lines && !error && <div style={{ fontSize: 12, color: 'var(--fg-muted)' }}><Loader size={13} className="animate-spin" style={{ verticalAlign: -2 }} /> {t('Chargement des actes…')}</div>}
       {lines && bpc.bl.map(b => {
@@ -121,6 +169,14 @@ function BpcDetail({ bpc, t, onPrepared, onOpenTab }) {
               <span><strong style={{ fontFamily: 'var(--font-mono)' }}>{b.piece}</strong> · {fmtDate(b.date)}{b.service ? ` · ${b.service}` : ''}</span>
               <strong>{fmtMoney(b.montant)}</strong>
             </div>
+            {(() => {
+              const docs = (dme?.parBl?.[b.piece] || []).map(k => dme.documents.find(d => d.cle === k)).filter(Boolean);
+              return docs.length > 0 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '6px 10px', borderTop: '1px solid var(--border)', background: 'var(--brand-soft)' }}>
+                  {docs.map(d => <DocDmeChip key={d.cle} d={d} t={t} />)}
+                </div>
+              );
+            })()}
             {actes.map((a, i) => (
               <div key={i} style={{ display: 'flex', gap: 10, padding: '5px 10px', fontSize: 12, borderTop: '1px solid var(--border)' }}>
                 <span style={{ flex: 1, minWidth: 0 }}>{a.designation}</span>

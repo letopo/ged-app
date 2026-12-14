@@ -15,6 +15,7 @@ import {
 import { openSagePool, runSageSyncNow, signatureLabelsFor } from '../utils/sageFactureSync.js';
 import { loadSageFacture } from '../utils/sageFactureData.js';
 import { buildFacturePhpPdf } from '../utils/facturePhpPdfBuilder.js';
+import { annexeDmeSiDisponible } from '../utils/blDocumentsDme.js';
 import { DME_DEFAULTS, inspectDme } from '../utils/dmeConnection.js';
 
 const TEST_LIMIT = 5;
@@ -313,7 +314,8 @@ export const previewSageFacturePdf = handle(async (req, res) => {
     const facture = await loadSageFacture(pool, piece);
     if (!facture) return res.status(404).json({ success: false, message: `Facture ${piece} introuvable dans Sage (factures de vente uniquement).` });
     const template = await WorkflowTemplate.findOne({ where: { name: config.workflowTemplateName, tenantId: req.tenantId } });
-    const { buffer } = await buildFacturePhpPdf(facture, { signatureLabels: signatureLabelsFor(template, config) });
+    const annexeDme = await annexeDmeSiDisponible(req.tenantId, facture);
+    const { buffer } = await buildFacturePhpPdf(facture, { signatureLabels: signatureLabelsFor(template, config), annexeDme });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="apercu-${piece}.pdf"`);
     res.send(buffer);

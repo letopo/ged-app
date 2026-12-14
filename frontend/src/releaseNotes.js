@@ -1782,6 +1782,27 @@ const RELEASE_NOTES = [
       'Ce sont des copies refaites par la GED à partir des données signées du DME, en attendant le PDF officiel du DME. Seuls les patients dont la fiche DME est confirmée en reçoivent.',
     ],
   },
+  {
+    id: '2026-12-14-bl-documents-dme',
+    date: '2026-12-14',
+    target: '/sage-bl-php',
+    access: (user) => hasModule(user, 'dme') && (['admin', 'superadmin'].includes(user?.role) || !!user?.canSeeSageBl),
+    title: 'Ordonnances et bulletins signés du DME sous chaque BL',
+    items: [
+      'En ouvrant un BPC, chaque BL de pharmacie, de laboratoire ou d\'imagerie affiche l\'ordonnance ou le bulletin d\'examens signé dans le DME qui va avec : cliquez pour l\'ouvrir en PDF, ou « Tout ouvrir ».',
+      'Ces documents sont aussi ajoutés en annexe de la liasse de la facture (bouton « Liasse » des Factures PHP (Sage) et facture envoyée en signature).',
+    ],
+  },
+  {
+    id: '2026-12-14-liasse-documents-dme',
+    date: '2026-12-14',
+    target: '/sage-factures-php',
+    access: (user) => hasModule(user, 'dme') && (['admin', 'superadmin'].includes(user?.role) || !!user?.canSeeSageBl),
+    title: 'Liasse : ordonnances et bulletins signés du DME',
+    items: [
+      'La liasse d\'une facture contient maintenant, après les bordereaux des BL, les ordonnances et les bulletins d\'examens signés dans le DME qui vont avec ces BL, précédés de leur liste.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
