@@ -239,7 +239,11 @@ export const brouillardCaisseAPI = {
   importer: (file, { appliquer = false, remplacer = false } = {}) => {
     const fd = new FormData();
     fd.append('file', file);
-    return api.post('/brouillard-caisse/import', fd, { params: { ...(appliquer ? { appliquer: 1 } : {}), ...(remplacer ? { remplacer: 1 } : {}) }, timeout: 120000 });
+    // En-tête multipart obligatoire : l'instance api envoie du JSON par défaut
+    return api.post('/brouillard-caisse/import', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      params: { ...(appliquer ? { appliquer: 1 } : {}), ...(remplacer ? { remplacer: 1 } : {}) }, timeout: 120000,
+    });
   },
 };
 
