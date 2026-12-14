@@ -146,6 +146,12 @@ export const MODULES = [
     postes: ['suivi_pieces_caisse'],
   },
   {
+    id: 'brouillard_caisse', category: 'Applications', label: 'Brouillard de caisse',
+    path: '/brouillard-caisse', description: 'Brouillard de caisse mensuel : recette du jour lue dans Sage (CAI1), dépenses saisies ou reprises des pièces de caisse, envoyé en signature Comptable → Directeur',
+    roles: ['superadmin','admin'],
+    postes: ['brouillard_caisse', 'comptable', 'dg'],
+  },
+  {
     id: 'controle_sage', category: 'Applications', label: 'Contrôle Sage',
     path: '/controle-sage', description: 'Clients, assurances, visites systématiques et fournisseurs : Gescom et Compta Sage en consultation',
     roles: ['superadmin'],

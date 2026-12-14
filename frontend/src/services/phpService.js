@@ -221,6 +221,28 @@ export const suiviPiecesCaisseAPI = {
   ficheSage: (ecNo) => api.get(`/sage-pieces-caisse/sage/${ecNo}`, { timeout: 60000 }),
 };
 
+// Brouillard de caisse mensuel (15/12/2026)
+export const brouillardCaisseAPI = {
+  get: (annee, mois, { sage = false } = {}) => api.get('/brouillard-caisse', { params: { annee, mois, ...(sage ? { sage: 1 } : {}) }, timeout: 60000 }),
+  liste: () => api.get('/brouillard-caisse/liste'),
+  creer: (body) => api.post('/brouillard-caisse', body, { timeout: 60000 }),
+  maj: (id, body) => api.put(`/brouillard-caisse/${id}`, body),
+  ajouterLigne: (id, body) => api.post(`/brouillard-caisse/${id}/lignes`, body),
+  modifierLigne: (ligneId, body) => api.put(`/brouillard-caisse/lignes/${ligneId}`, body),
+  supprimerLigne: (ligneId) => api.delete(`/brouillard-caisse/lignes/${ligneId}`),
+  piecesCaisse: (id, date) => api.get(`/brouillard-caisse/${id}/pieces-caisse`, { params: { date } }),
+  actualiserSage: (id) => api.post(`/brouillard-caisse/${id}/sage`, {}, { timeout: 60000 }),
+  pdf: (id) => api.get(`/brouillard-caisse/${id}/pdf`, { responseType: 'blob', timeout: 60000 }),
+  circuit: (id) => api.get(`/brouillard-caisse/${id}/circuit`),
+  soumettre: (id, body) => api.post(`/brouillard-caisse/${id}/soumettre`, body, { timeout: 60000 }),
+  rouvrir: (id) => api.post(`/brouillard-caisse/${id}/rouvrir`),
+  importer: (file, { appliquer = false, remplacer = false } = {}) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api.post('/brouillard-caisse/import', fd, { params: { ...(appliquer ? { appliquer: 1 } : {}), ...(remplacer ? { remplacer: 1 } : {}) }, timeout: 120000 });
+  },
+};
+
 // Bons de commande fournisseurs préparés dans Sage → signature (12/11/2026)
 // Demandes de remboursement des patients (factures négatives Sage → comptable)
 export const remboursementsAPI = {

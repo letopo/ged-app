@@ -59,6 +59,7 @@ import phpPharmacieRoutes from './routes/phpPharmacie.js';
 import sageFacturesRoutes from './routes/sageFactures.js'; // ✅ Import auto factures PHP depuis Sage
 import sageBlRoutes from './routes/sageBl.js'; // ✅ BL PHP en attente de facturation (lecture Sage)
 import sageControleRoutes from './routes/sageControle.js'; // Contrôle Sage : consultation Gescom + Compta
+import brouillardCaisseRoutes from './routes/brouillardCaisse.js'; // Brouillard de caisse mensuel (recettes Sage CAI1 + dépenses)
 import sageBonsCommandeRoutes from './routes/sageBonsCommande.js'; // Bons de commande fournisseurs (lecture Sage → signature)
 import remboursementsRoutes from './routes/remboursements.js'; // Demandes de remboursement des patients (factures négatives Sage)
 import caissePharmacieRoutes from './routes/caissePharmacie.js'; // État de la caisse de vente pharmacie (lecture Sage)
@@ -279,6 +280,7 @@ app.use('/api/sage-factures', requireModule('sage'), sageFacturesRoutes); // ✅
 app.use('/api/sage-bl', requireModule('sage'), sageBlRoutes); // ✅ BL PHP en attente de facturation (lecture Sage)
 app.use('/api/caisse-pharmacie', requireModule('caisse_pharmacie'), caissePharmacieRoutes);
 app.use('/api/sage-controle', requireModule('sage'), sageControleRoutes); // Contrôle Sage (CCG, Contrôle interne)
+app.use('/api/brouillard-caisse', requireModule('sage'), brouillardCaisseRoutes); // Brouillard de caisse mensuel
 app.use('/api/sage-bons-commande', requireModule('sage'), sageBonsCommandeRoutes);
 app.use('/api/remboursements', requireModule('sage'), remboursementsRoutes);
 app.use('/api/sage-pieces-caisse', requireModule('sage'), pieceCaisseSageRoutes); // Suivi des pièces de caisse (lecture Sage)
