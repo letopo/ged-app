@@ -112,10 +112,10 @@ function outils(pdf, font, bold) {
 }
 
 /** Mention de bas de page : copie refaite par la GED, pas le PDF officiel du DME. */
-function mentionGed(t, genereLe, page, total) {
+function mentionGed(t, genereLe, page, total, source = 'données signées du DME') {
   const quand = genereLe instanceof Date ? genereLe : new Date();
   const d = `${String(quand.getDate()).padStart(2, '0')}/${String(quand.getMonth() + 1).padStart(2, '0')}/${quand.getFullYear()}`;
-  t.text(`Copie refaite par la GED à partir des données signées du DME, le ${d}.${total > 1 ? `  Page ${page}/${total}` : ''}`,
+  t.text(`Copie refaite par la GED à partir des ${source}, le ${d}.${total > 1 ? `  Page ${page}/${total}` : ''}`,
     W / 2, 22, { size: 7, color: MUTED, align: 'center' });
 }
 
@@ -224,7 +224,7 @@ export async function buildOrdonnancePdf(o) {
 }
 
 /**
- * Bulletin d'examens signé.
+ * Bulletin d'examens, signé ou non (`signe: false` : marqué « NON SIGNÉ »).
  * @param {object} b { numero, type, dateCreation, signeLe, patient: { nom, prenom, age, ageEnviron, sexe, profession },
  *   service, chambre, lit, examens: [string], renseignements, resultats,
  *   signataire: { nom, titre }, signatureImage, cachetImage, genereLe }
@@ -259,6 +259,15 @@ export async function buildBulletinPdf(b) {
   y -= 22;
   const sousTitre = b.type === 'imagerie' ? 'IMAGERIE' : 'LABORATOIRE';
   t.text(sousTitre, W / 2, y, { size: 10.5, b: true, color: TEAL, align: 'center' });
+  const nonSigne = b.signe === false;
+  if (nonSigne) {
+    const STATUTS = { BROUILLON: 'brouillon', RESULTATS_RECUS: 'résultats reçus' };
+    const msg = `NON SIGNÉ — en attente de signature dans le DME${b.statut ? ` (${STATUTS[b.statut] || String(b.statut).toLowerCase()})` : ''}`;
+    const mw = t.largeur(msg, 9, true) + 20;
+    t.box(W / 2 - mw / 2, y - 22, mw, 15, { borderColor: ORANGE, borderWidth: 1, color: rgb(1, 0.96, 0.88) });
+    t.text(msg, W / 2, y - 18, { size: 9, b: true, color: ORANGE, align: 'center' });
+    y -= 18;
+  }
   y -= 34;
 
   // Identité
@@ -328,7 +337,8 @@ export async function buildBulletinPdf(b) {
   if (b.signataire?.titre) t.text(b.signataire.titre, gx + gw - 60, basCadre + 19, { size: 7.5, color: MUTED, align: 'center', maxW: 140 });
   t.text('Date :', gx, basCadre + 12, { size: 10 });
   t.text(fmtDate(b.signeLe || b.dateCreation), gx + 34, basCadre + 12, { size: 10, b: true, color: BLEU_VIF });
-  if (!signature) t.text(`Signé électroniquement dans le DME le ${fmtDate(b.signeLe, true)}`, gx, basCadre + 40, { size: 8, b: true, color: VERT, maxW: gw });
+  if (nonSigne) t.text('Non signé dans le DME', gx, basCadre + 40, { size: 8, b: true, color: ORANGE, maxW: gw });
+  else if (!signature) t.text(`Signé électroniquement dans le DME le ${fmtDate(b.signeLe, true)}`, gx, basCadre + 40, { size: 8, b: true, color: VERT, maxW: gw });
 
   // Colonne droite : résultats
   const ry = y - 44;
@@ -342,6 +352,6 @@ export async function buildBulletinPdf(b) {
   t.text('../../....', dx + 34, basCadre + 12, { size: 10, b: true, color: MUTED });
 
   t.text(`SimCare+ — Système de Gestion de l'${HOPITAL}`, W / 2, basCadre - 22, { size: 8, color: MUTED, align: 'center' });
-  mentionGed(t, b.genereLe, 1, 1);
+  mentionGed(t, b.genereLe, 1, 1, nonSigne ? 'données du DME (bulletin non signé)' : undefined);
   return Buffer.from(await pdf.save());
 }

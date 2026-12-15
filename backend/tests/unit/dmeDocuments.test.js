@@ -74,7 +74,7 @@ test('ordonnance sans sceau : lignes d\'origine ; non signée : rien', async () 
   assert.equal(await lireOrdonnance(fauxDme({ ordonnances: [{ ...base, signed_at: null }], lignes: [] }), 12), null);
 });
 
-test('bulletin : examens, signature gardée dans la base, non signé : rien', async () => {
+test('bulletin : examens, signature gardée dans la base, non signé : gardé et marqué', async () => {
   const b = { id: 5, patient_id: 7, medecin_id: 9, signe_par: null, type: 'laboratoire', profession: '', service: 'Urgences', chambre: '', lit: '',
     renseignements: 'Fièvre', resultats: '', examens: '["NFS","CRP","GE","Widal","ECBU"]', date_creation: '2026-12-14 09:00:00',
     date_signature: '2026-12-14 09:05:00', signe: 1, signature_data: PNG, statut: 'SIGNE' };
@@ -83,7 +83,13 @@ test('bulletin : examens, signature gardée dans la base, non signé : rien', as
   assert.equal(d.signatureImage, PNG);
   assert.equal(d.signataire, null);
   assert.equal(titreBulletin(d), "Bulletin d'examens (laboratoire) · NFS, CRP, GE, Widal…");
-  assert.equal(await lireBulletin(fauxDme({ bulletins: [{ ...b, signe: 0 }] }), 5), null);
+  assert.equal(d.signe, true);
+  const ns = await lireBulletin(fauxDme({ bulletins: [{ ...b, signe: 0, date_signature: null, statut: 'BROUILLON' }] }), 5);
+  assert.equal(ns.signe, false);
+  assert.equal(ns.signeLe, null);
+  assert.equal(ns.signatureImage, null); // image éventuelle ignorée tant que ce n'est pas signé
+  assert.match(titreBulletin(ns), / · non signé$/);
+  assert.equal(await lireBulletin(fauxDme({ bulletins: [] }), 5), null);
 });
 
 test('PDF de l\'ordonnance : une page, plusieurs pages si la liste est longue', async () => {
@@ -109,6 +115,7 @@ test('PDF du bulletin : une page, avec ou sans image de signature', async () => 
   };
   assert.equal((await PDFDocument.load(await buildBulletinPdf(b))).getPageCount(), 1);
   assert.equal((await PDFDocument.load(await buildBulletinPdf({ ...b, signatureImage: 'pas une image', examens: Array(20).fill('NFS') }))).getPageCount(), 1);
+  assert.equal((await PDFDocument.load(await buildBulletinPdf({ ...b, signe: false, statut: 'BROUILLON', signeLe: null, signatureImage: null }))).getPageCount(), 1);
 });
 
 test('texte encodable et dates', () => {
