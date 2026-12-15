@@ -1814,6 +1814,32 @@ const RELEASE_NOTES = [
       'Dès que le médecin signe le bulletin dans le DME, la copie de la GED est refaite (dans l\'heure) ; les ordonnances restent celles qui sont signées.',
     ],
   },
+  {
+    id: '2026-12-15-brouillard-caisse',
+    date: '2026-12-15',
+    target: '/brouillard-caisse',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).includes('brouillard_caisse')),
+    title: 'Brouillard de caisse dans la GED',
+    items: [
+      'Nouvelle page Finances › Brouillard de caisse : un brouillard par mois, un folio par jour (report, recette du jour, opérations, solde), comme le classeur Excel.',
+      'La recette du jour est lue dans Sage (journal CAI1 « Caisse principale ») ; la caissière ajoute les dépenses ou reprend en un clic les pièces de caisse de la GED.',
+      'Récapitulatif du mois et état par semaine ; à la fin du mois, le brouillard (PDF) part en signature au Directeur, avec les folios journaliers signés.',
+      'Les mois déjà tenus dans Excel peuvent être importés (fichier .xls ou .xlsx).',
+      'La page est réservée au poste « Brouillard de caisse » (à attribuer dans les postes) ; le superadmin peut supprimer un brouillard.',
+    ],
+  },
+  {
+    id: '2026-12-15-folio-caisse',
+    date: '2026-12-15',
+    target: '/folio-caisse',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).some((p) => ['caisse_folio', 'brouillard_caisse'].includes(p))),
+    title: 'Folio de caisse du jour',
+    items: [
+      'Nouvelle page Finances › Folio de caisse : le folio du jour comme sur le papier (rubriques, dépenses, payements OM, versement net).',
+      'Les recettes par rubrique (LABO, PHARMA, CLIENT COMPTANT, CAUTION, RESTE A PAYER…) et les payements OM sont lus dans Sage ; la caissière ajoute les dépenses ou reprend les pièces de caisse de la GED.',
+      'Le folio part en signature au DG ; une fois signé, il est repris automatiquement dans le brouillard du mois de la comptable.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

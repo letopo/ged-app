@@ -146,6 +146,18 @@ export const MODULES = [
     postes: ['suivi_pieces_caisse'],
   },
   {
+    id: 'caisse_folio', category: 'Applications', label: 'Folio de caisse',
+    path: '/folio-caisse', description: 'Folio de caisse du jour (caissière) : recettes par rubrique lues dans Sage, dépenses, payements OM, versement net ; signé par le DG puis repris dans le brouillard de la comptable',
+    roles: ['superadmin'],
+    postes: ['caisse_folio', 'brouillard_caisse'],
+  },
+  {
+    id: 'brouillard_caisse', category: 'Applications', label: 'Brouillard de caisse',
+    path: '/brouillard-caisse', description: 'Brouillard de caisse mensuel : recette du jour lue dans Sage (CAI1), dépenses saisies ou reprises des pièces de caisse, envoyé en signature au Directeur avec les folios signés',
+    roles: ['superadmin'],
+    postes: ['brouillard_caisse'],
+  },
+  {
     id: 'controle_sage', category: 'Applications', label: 'Contrôle Sage',
     path: '/controle-sage', description: 'Clients, assurances, visites systématiques et fournisseurs : Gescom et Compta Sage en consultation',
     roles: ['superadmin'],

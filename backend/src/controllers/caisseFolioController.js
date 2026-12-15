@@ -1,0 +1,326 @@
+// backend/src/controllers/caisseFolioController.js
+// Finances › Folio de caisse (15/12/2026) : le folio du jour de la caissière.
+// Recettes par rubrique lues dans Sage Gescom (CAI1 + OM), recettes manuelles et
+// dépenses (ou pièces de caisse de la GED), payements OM, versement net ; envoyé
+// au DG pour signature ; une fois signé, il alimente le brouillard de la comptable
+// (brouillardCaisseController.synchroniserFolios).
+import fs from 'fs/promises';
+import path from 'path';
+import { Op } from 'sequelize';
+import { CaisseFolio, CaisseFolioLigne, Document, AuditLog, Workflow } from '../models/index.js';
+import { getUserPosteCodes } from '../utils/posteResolver.js';
+import { createWorkflowForDocument } from '../utils/workflowEngine.js';
+import { classerReglements, reglementsSageDuJour, calculerFolio } from '../utils/caisseFolio.js';
+import { buildFolioPdf, folioTitre } from '../utils/caisseFolioPdf.js';
+import { parseMontant, nbJours, isoJour } from '../utils/brouillardCaisse.js';
+import { withSage, pieceCaisse, piecesCaisseDuJour, circuit, BROUILLARD_POSTE } from './brouillardCaisseController.js';
+
+export const FOLIO_POSTE = 'caisse_folio';
+export const FOLIO_CATEGORY = 'Folio de caisse';
+const SAGE_FRAICHEUR_MS = 5 * 60 * 1000;
+
+const fullName = (u) => `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.email || u.username;
+const clean = (v, n) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim(); return s ? s.slice(0, n) : null; };
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+const isoDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) && !Number.isNaN(Date.parse(v));
+const today = () => new Date(Date.now() + 3600 * 1000).toISOString().slice(0, 10); // Douala
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const fmtDate = (iso) => iso.split('-').reverse().join('/');
+
+/** Caissière (poste « Folio de caisse ») : prépare et envoie ; comptable (poste « Brouillard de caisse ») : consulte. */
+export async function droitsFolio(user) {
+  if (!user) return { lire: false, ecrire: false, supprimer: false };
+  if (user.role === 'superadmin') return { lire: true, ecrire: true, supprimer: true };
+  const postes = await getUserPosteCodes(user.id);
+  const ecrire = postes.includes(FOLIO_POSTE);
+  return { lire: ecrire || postes.includes(BROUILLARD_POSTE), ecrire, supprimer: false };
+}
+
+const guard = (fn, { write = false } = {}) => async (req, res) => {
+  try {
+    const droits = await droitsFolio(req.user);
+    if (!droits.lire) return res.status(403).json({ success: false, message: 'Réservé aux titulaires des postes « Folio de caisse » et « Brouillard de caisse ».' });
+    if (write && !droits.ecrire) return res.status(403).json({ success: false, message: 'Seule la caissière (poste « Folio de caisse ») prépare le folio.' });
+    req.droitsFolio = droits;
+    await fn(req, res);
+  } catch (err) {
+    if (!err.status) console.error('Folio de caisse :', err);
+    res.status(err.status || 500).json({ success: false, message: err.status ? err.message : 'Erreur serveur.' });
+  }
+};
+
+const audit = (req, action, folioId, details) => AuditLog.create({
+  userId: req.user.id, userEmail: req.user.email, userName: fullName(req.user), action, resource: 'caisse_folio',
+  resourceId: folioId, details, tenantId: req.tenantId,
+}).catch(() => {});
+
+const ligneJson = (l) => ({ id: l.id, type: l.type, libelle: l.libelle, piece: l.piece, montant: Number(l.montant), documentId: l.documentId, ordre: l.ordre, saisiParNom: l.saisiParNom });
+const lignesDu = (tenantId, folioId) => CaisseFolioLigne.findAll({ where: { tenantId, folioId }, order: [['ordre', 'ASC'], ['createdAt', 'ASC']] });
+
+async function chargerFolio(req, id) {
+  if (!UUID.test(String(id || ''))) throw httpError(404, 'Folio introuvable.');
+  const f = await CaisseFolio.findOne({ where: { id, tenantId: req.tenantId } });
+  if (!f) throw httpError(404, 'Folio introuvable.');
+  return f;
+}
+
+async function etatDe(tenantId, f) {
+  if (f.statut !== 'envoye' || !f.documentId) return { etat: 'ouvert', document: null };
+  const d = await Document.findOne({ where: { id: f.documentId, tenantId }, attributes: ['id', 'title', 'status'] });
+  if (!d) return { etat: 'ouvert', document: null };
+  return { etat: d.status === 'approved' ? 'signe' : d.status === 'rejected' ? 'refuse' : 'en_signature', document: { id: d.id, title: d.title, status: d.status } };
+}
+
+async function folioJson(req, f, extra = {}) {
+  const lignes = (await lignesDu(req.tenantId, f.id)).map(ligneJson);
+  const calc = calculerFolio(f, lignes);
+  const { etat, document } = await etatDe(req.tenantId, f);
+  return {
+    success: true, existe: true, droits: req.droitsFolio, date: f.date,
+    folio: {
+      id: f.id, date: f.date, statut: f.statut, etat, caissierNom: f.caissierNom, sageLuAt: f.sageLuAt,
+      omCaution: Number(f.omCaution), omClients: Number(f.omClients), omManuel: f.omManuel, omSage: f.omSage,
+      envoyeAt: f.envoyeAt, envoyeParNom: f.envoyeParNom,
+    },
+    ...calc, document, ...extra,
+  };
+}
+
+/** Relit les rubriques du jour dans Sage ; les OM suivent Sage tant qu'ils n'ont pas été saisis à la main. */
+async function lireSage(tenantId, f) {
+  const r = await withSage(tenantId, async (pool, opts) => {
+    const regl = await reglementsSageDuJour(pool, f.date, { journal: opts.journal, journalOm: opts.journalOm });
+    return { regl, opts };
+  });
+  const c = classerReglements(r.regl, { journalOm: r.opts.journalOm });
+  const patch = { rubriques: c.rubriques, omSage: c.om, sageLuAt: new Date() };
+  if (!f.omManuel) Object.assign(patch, { omCaution: c.om.caution, omClients: c.om.clients });
+  await f.update(patch);
+  return { total: c.total, reglements: r.regl.length, autres: c.autres };
+}
+
+const exigerOuvert = (f) => { if (f.statut !== 'ouvert') throw httpError(409, 'Ce folio est envoyé au DG : il ne peut plus être modifié.'); };
+
+// GET /api/caisse-folio?date=AAAA-MM-JJ&sage=1 — le folio du jour (créé à la 1re ouverture par la caissière)
+export const getFolio = guard(async (req, res) => {
+  const date = isoDate(req.query.date) ? req.query.date : today();
+  if (date > today()) throw httpError(400, 'Ce jour n’est pas encore arrivé.');
+  let f = await CaisseFolio.findOne({ where: { tenantId: req.tenantId, date } });
+  if (!f) {
+    if (!req.droitsFolio.ecrire) return res.json({ success: true, existe: false, droits: req.droitsFolio, date });
+    f = await CaisseFolio.create({ tenantId: req.tenantId, date, caissierNom: fullName(req.user) });
+    audit(req, 'FOLIO_CREATION', f.id, { date });
+  }
+  let sage = null;
+  const force = req.query.sage === '1';
+  if (f.statut === 'ouvert' && req.droitsFolio.ecrire && (force || !f.sageLuAt || Date.now() - new Date(f.sageLuAt).getTime() > SAGE_FRAICHEUR_MS)) {
+    try { sage = { ok: true, ...(await lireSage(req.tenantId, f)) }; } catch (err) { sage = { ok: false, message: err.message || 'Sage injoignable.' }; }
+  }
+  res.json(await folioJson(req, f, { sage }));
+});
+
+// GET /api/caisse-folio/mois?annee=&mois= — état des folios du mois (pour le calendrier)
+export const moisFolios = guard(async (req, res) => {
+  const t = today();
+  const annee = Number(req.query.annee) || Number(t.slice(0, 4));
+  const mois = Number(req.query.mois) || Number(t.slice(5, 7));
+  if (!Number.isInteger(annee) || annee < 2000 || annee > 2100 || !Number.isInteger(mois) || mois < 1 || mois > 12) throw httpError(400, 'Mois invalide.');
+  const folios = await CaisseFolio.findAll({ where: { tenantId: req.tenantId, date: { [Op.between]: [isoJour(annee, mois, 1), isoJour(annee, mois, nbJours(annee, mois))] } } });
+  const jours = {};
+  for (const f of folios) {
+    const lignes = (await lignesDu(req.tenantId, f.id)).map(ligneJson);
+    const { totaux } = calculerFolio(f, lignes);
+    jours[f.date] = { id: f.id, etat: (await etatDe(req.tenantId, f)).etat, versementNet: totaux.versementNet, recettes: totaux.recettes, depenses: totaux.depenses };
+  }
+  res.json({ success: true, annee, mois, aujourdhui: t, jours });
+});
+
+// POST /api/caisse-folio/:id/sage — relire Sage
+export const actualiserSage = guard(async (req, res) => {
+  const f = await chargerFolio(req, req.params.id);
+  exigerOuvert(f);
+  let sage;
+  try { sage = { ok: true, ...(await lireSage(req.tenantId, f)) }; } catch (err) { throw httpError(502, err.message || 'Sage injoignable.'); }
+  res.json(await folioJson(req, f, { sage }));
+}, { write: true });
+
+// PUT /api/caisse-folio/:id { omCaution?, omClients?, omSage?: true (reprendre Sage), caissierNom? }
+export const majFolio = guard(async (req, res) => {
+  const f = await chargerFolio(req, req.params.id);
+  exigerOuvert(f);
+  const b = req.body || {};
+  const patch = {};
+  if (b.omSage === true) {
+    Object.assign(patch, { omManuel: false, omCaution: f.omSage?.caution || 0, omClients: f.omSage?.clients || 0 });
+  } else {
+    for (const k of ['omCaution', 'omClients']) {
+      if (b[k] === undefined) continue;
+      const v = parseMontant(b[k] === '' ? 0 : b[k], { allowZero: true });
+      if (v == null) throw httpError(400, 'Montant OM invalide (nombre entier de FCFA).');
+      patch[k] = v;
+      patch.omManuel = true;
+    }
+  }
+  if (b.caissierNom !== undefined) patch.caissierNom = clean(b.caissierNom, 150);
+  await f.update(patch);
+  audit(req, 'FOLIO_MODIFICATION', f.id, patch);
+  res.json(await folioJson(req, f));
+}, { write: true });
+
+async function valeursLigne(req, body, ligne = null) {
+  const type = body.type ?? ligne?.type;
+  if (!['recette', 'depense'].includes(type)) throw httpError(400, 'Type invalide (recette ou dépense).');
+  const v = { type };
+  let pc = null;
+  if (body.documentId !== undefined && body.documentId !== (ligne?.documentId || null)) {
+    if (body.documentId) { pc = await pieceCaisse(req, body.documentId); v.documentId = body.documentId; } else v.documentId = null;
+  }
+  const libelle = clean(body.libelle ?? ligne?.libelle ?? pc?.libelle, 200);
+  if (!libelle) throw httpError(400, 'Indiquez le libellé (ex. NOM (mission)).');
+  const montant = parseMontant(body.montant ?? ligne?.montant ?? pc?.montant);
+  if (montant == null) throw httpError(400, 'Montant invalide (nombre entier de FCFA, plus grand que 0).');
+  Object.assign(v, { libelle, montant, piece: clean(body.piece !== undefined ? body.piece : (ligne?.piece ?? pc?.numero), 40) });
+  return v;
+}
+
+// POST /api/caisse-folio/:id/lignes { type, libelle, piece, montant, documentId? }
+export const ajouterLigne = guard(async (req, res) => {
+  const f = await chargerFolio(req, req.params.id);
+  exigerOuvert(f);
+  const v = await valeursLigne(req, req.body || {});
+  const ordre = (await CaisseFolioLigne.max('ordre', { where: { tenantId: req.tenantId, folioId: f.id } })) || 0;
+  const l = await CaisseFolioLigne.create({ ...v, tenantId: req.tenantId, folioId: f.id, ordre: ordre + 1, saisiParNom: fullName(req.user) });
+  audit(req, 'FOLIO_LIGNE', f.id, { ajout: ligneJson(l) });
+  res.status(201).json(await folioJson(req, f));
+}, { write: true });
+
+async function chargerLigne(req) {
+  if (!UUID.test(String(req.params.ligneId || ''))) throw httpError(404, 'Ligne introuvable.');
+  const l = await CaisseFolioLigne.findOne({ where: { id: req.params.ligneId, tenantId: req.tenantId } });
+  if (!l) throw httpError(404, 'Ligne introuvable.');
+  const f = await chargerFolio(req, l.folioId);
+  exigerOuvert(f);
+  return { l, f };
+}
+
+// PUT /api/caisse-folio/lignes/:ligneId
+export const modifierLigne = guard(async (req, res) => {
+  const { l, f } = await chargerLigne(req);
+  const avant = ligneJson(l);
+  await l.update(await valeursLigne(req, req.body || {}, l));
+  audit(req, 'FOLIO_LIGNE', f.id, { modification: { avant, apres: ligneJson(l) } });
+  res.json(await folioJson(req, f));
+}, { write: true });
+
+// DELETE /api/caisse-folio/lignes/:ligneId
+export const supprimerLigne = guard(async (req, res) => {
+  const { l, f } = await chargerLigne(req);
+  const avant = ligneJson(l);
+  await l.destroy();
+  audit(req, 'FOLIO_LIGNE', f.id, { suppression: avant });
+  res.json(await folioJson(req, f));
+}, { write: true });
+
+// GET /api/caisse-folio/:id/pieces-caisse — PC de la GED du jour (et des 7 jours avant)
+export const piecesCaisse = guard(async (req, res) => {
+  const f = await chargerFolio(req, req.params.id);
+  res.json({ success: true, folioId: f.id, ...(await piecesCaisseDuJour(req, f.date)) });
+});
+
+const pdfDuFolio = async (req, f) => buildFolioPdf({ date: f.date, caissierNom: f.caissierNom, statut: f.statut }, calculerFolio(f, (await lignesDu(req.tenantId, f.id)).map(ligneJson)));
+
+// GET /api/caisse-folio/:id/pdf — aperçu, ou le document signé s'il existe
+export const getPdf = guard(async (req, res) => {
+  const f = await chargerFolio(req, req.params.id);
+  let buffer = null;
+  if (f.statut === 'envoye' && f.documentId) {
+    const d = await Document.findOne({ where: { id: f.documentId, tenantId: req.tenantId }, attributes: ['filePath'] });
+    if (d?.filePath) buffer = await fs.readFile(path.resolve(process.cwd(), d.filePath)).catch(() => null);
+  }
+  if (!buffer) buffer = (await pdfDuFolio(req, f)).buffer;
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="folio-caisse-${f.date}.pdf"`);
+  res.send(buffer);
+});
+
+// GET /api/caisse-folio/circuit — le DG (choix si plusieurs titulaires)
+export const getCircuit = guard(async (req, res) => {
+  res.json({ success: true, ...(await circuit()) });
+}, { write: true });
+
+// POST /api/caisse-folio/:id/soumettre { selections: { dg? } }
+export const soumettre = guard(async (req, res) => {
+  const f = await chargerFolio(req, req.params.id);
+  exigerOuvert(f);
+  const c = await circuit(req.body?.selections || {});
+  if (c.error) throw httpError(400, c.error);
+  const missing = c.steps.find((s) => s.needsSelection);
+  if (missing) return res.status(400).json({ success: false, message: `Choisissez le titulaire pour « ${missing.label} ».`, circuit: c });
+
+  // Dernière lecture de Sage avant d'arrêter le folio (sans bloquer si Sage ne répond pas)
+  await lireSage(req.tenantId, f).catch(() => {});
+  await f.update({ statut: 'envoye', envoyeAt: new Date(), envoyeParNom: fullName(req.user) });
+  let pdf;
+  try { pdf = await pdfDuFolio(req, f); } catch (err) { await f.update({ statut: 'ouvert', envoyeAt: null, envoyeParNom: null }); throw err; }
+  const fileName = `folio-caisse-${f.date}-${Date.now()}.pdf`;
+  await fs.writeFile(path.resolve(process.cwd(), 'uploads', fileName), pdf.buffer);
+  const title = folioTitre(f.date);
+  const { totaux } = calculerFolio(f, (await lignesDu(req.tenantId, f.id)).map(ligneJson));
+  const document = await Document.create({
+    title, fileName, originalName: fileName, filePath: `uploads/${fileName}`, fileSize: pdf.buffer.length, fileType: 'application/pdf',
+    userId: req.user.id, category: FOLIO_CATEGORY, status: 'pending_validation',
+    metadata: {
+      sourceType: 'caisse_folio', folioId: f.id, date: f.date,
+      totalRecettes: totaux.recettes, totalDepenses: totaux.depenses, versementNet: totaux.versementNet,
+      signatureZones: pdf.signatureZones, signaturePage: pdf.signaturePage, zonesParEtape: true,
+      envoyePar: fullName(req.user),
+    },
+    tenantId: req.tenantId,
+  });
+  try {
+    await createWorkflowForDocument(document, c.steps.map((s) => s.chosenId), req.tenantId);
+  } catch (err) {
+    await document.destroy({ force: true }).catch(() => {});
+    await fs.unlink(path.resolve(process.cwd(), 'uploads', fileName)).catch(() => {});
+    await f.update({ statut: 'ouvert', envoyeAt: null, envoyeParNom: null });
+    throw httpError(400, err.message);
+  }
+  await f.update({ documentId: document.id });
+  await AuditLog.log(req, 'UPLOAD', 'document', document.id, { title, folioCaisse: true, folioId: f.id });
+  audit(req, 'FOLIO_SIGNATURE', f.id, { documentId: document.id, ...totaux });
+  res.status(201).json(await folioJson(req, f, {
+    message: `Folio du ${fmtDate(f.date)} envoyé au DG : ${c.steps.map((s) => s.holders.find((h) => h.id === s.chosenId)?.name).join(' → ')}.`,
+  }));
+}, { write: true });
+
+// POST /api/caisse-folio/:id/rouvrir — folio refusé par le DG (ou arrêté par un administrateur)
+export const rouvrir = guard(async (req, res) => {
+  const f = await chargerFolio(req, req.params.id);
+  if (f.statut !== 'envoye') throw httpError(400, 'Ce folio est déjà ouvert.');
+  const doc = f.documentId ? await Document.findOne({ where: { id: f.documentId, tenantId: req.tenantId } }) : null;
+  if (doc && doc.status === 'approved') throw httpError(409, 'Ce folio est signé par le DG : il ne peut plus être rouvert.');
+  if (doc && doc.status !== 'rejected') {
+    if (!['admin', 'superadmin'].includes(req.user.role)) throw httpError(403, 'Le folio est en cours de signature : seul un administrateur peut l’arrêter pour le rouvrir.');
+    await doc.update({ status: 'rejected', metadata: { ...(doc.metadata || {}), folioRouvert: true } });
+    await Workflow.update({ status: 'rejected' }, { where: { documentId: doc.id, status: { [Op.in]: ['pending', 'queued'] } } });
+  }
+  await f.update({ statut: 'ouvert', documentId: null, envoyeAt: null, envoyeParNom: null });
+  audit(req, 'FOLIO_REOUVERTURE', f.id, { documentId: doc?.id || null });
+  res.json(await folioJson(req, f));
+}, { write: true });
+
+// DELETE /api/caisse-folio/:id — superadmin seulement (circuit en cours arrêté ; le document reste dans la GED)
+export const supprimerFolio = guard(async (req, res) => {
+  if (!req.droitsFolio.supprimer) throw httpError(403, 'Seul le superadmin peut supprimer un folio de caisse.');
+  const f = await chargerFolio(req, req.params.id);
+  const doc = f.documentId ? await Document.findOne({ where: { id: f.documentId, tenantId: req.tenantId } }) : null;
+  if (doc && !['approved', 'rejected'].includes(doc.status)) {
+    await doc.update({ status: 'rejected', metadata: { ...(doc.metadata || {}), folioSupprime: true } });
+    await Workflow.update({ status: 'rejected' }, { where: { documentId: doc.id, status: { [Op.in]: ['pending', 'queued'] } } });
+  }
+  const n = await CaisseFolioLigne.destroy({ where: { tenantId: req.tenantId, folioId: f.id } });
+  const info = { date: f.date, statut: f.statut, lignes: n, documentId: doc?.id || null };
+  await f.destroy();
+  audit(req, 'FOLIO_SUPPRESSION', f.id, info);
+  res.json({ success: true, message: `Folio du ${fmtDate(info.date)} supprimé.` });
+});

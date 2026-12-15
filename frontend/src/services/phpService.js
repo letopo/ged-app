@@ -221,6 +221,51 @@ export const suiviPiecesCaisseAPI = {
   ficheSage: (ecNo) => api.get(`/sage-pieces-caisse/sage/${ecNo}`, { timeout: 60000 }),
 };
 
+// Brouillard de caisse mensuel (15/12/2026)
+export const brouillardCaisseAPI = {
+  get: (annee, mois, { sage = false } = {}) => api.get('/brouillard-caisse', { params: { annee, mois, ...(sage ? { sage: 1 } : {}) }, timeout: 60000 }),
+  liste: () => api.get('/brouillard-caisse/liste'),
+  creer: (body) => api.post('/brouillard-caisse', body, { timeout: 60000 }),
+  maj: (id, body) => api.put(`/brouillard-caisse/${id}`, body),
+  ajouterLigne: (id, body) => api.post(`/brouillard-caisse/${id}/lignes`, body),
+  modifierLigne: (ligneId, body) => api.put(`/brouillard-caisse/lignes/${ligneId}`, body),
+  supprimerLigne: (ligneId) => api.delete(`/brouillard-caisse/lignes/${ligneId}`),
+  piecesCaisse: (id, date) => api.get(`/brouillard-caisse/${id}/pieces-caisse`, { params: { date } }),
+  actualiserSage: (id) => api.post(`/brouillard-caisse/${id}/sage`, {}, { timeout: 60000 }),
+  pdf: (id) => api.get(`/brouillard-caisse/${id}/pdf`, { responseType: 'blob', timeout: 60000 }),
+  circuit: (id) => api.get(`/brouillard-caisse/${id}/circuit`),
+  soumettre: (id, body) => api.post(`/brouillard-caisse/${id}/soumettre`, body, { timeout: 60000 }),
+  rouvrir: (id) => api.post(`/brouillard-caisse/${id}/rouvrir`),
+  supprimer: (id) => api.delete(`/brouillard-caisse/${id}`),
+  importer: (file, { appliquer = false, remplacer = false } = {}) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    // En-tête multipart obligatoire : l'instance api envoie du JSON par défaut
+    return api.post('/brouillard-caisse/import', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      params: { ...(appliquer ? { appliquer: 1 } : {}), ...(remplacer ? { remplacer: 1 } : {}) }, timeout: 120000,
+    });
+  },
+};
+
+// Folio de caisse journalier de la caissière (→ signature DG → brouillard de la comptable)
+export const caisseFolioAPI = {
+  get: (date, { sage = false } = {}) => api.get('/caisse-folio', { params: { date, ...(sage ? { sage: 1 } : {}) } }),
+  mois: (annee, mois) => api.get('/caisse-folio/mois', { params: { annee, mois } }),
+  actualiserSage: (id) => api.post(`/caisse-folio/${id}/sage`),
+  maj: (id, data) => api.put(`/caisse-folio/${id}`, data),
+  ajouterLigne: (id, data) => api.post(`/caisse-folio/${id}/lignes`, data),
+  modifierLigne: (ligneId, data) => api.put(`/caisse-folio/lignes/${ligneId}`, data),
+  supprimerLigne: (ligneId) => api.delete(`/caisse-folio/lignes/${ligneId}`),
+  piecesCaisse: (id) => api.get(`/caisse-folio/${id}/pieces-caisse`),
+  pdf: (id) => api.get(`/caisse-folio/${id}/pdf`, { responseType: 'blob' }),
+  circuit: () => api.get('/caisse-folio/circuit'),
+  soumettre: (id, data) => api.post(`/caisse-folio/${id}/soumettre`, data),
+  rouvrir: (id) => api.post(`/caisse-folio/${id}/rouvrir`),
+  supprimer: (id) => api.delete(`/caisse-folio/${id}`),
+};
+
+
 // Bons de commande fournisseurs préparés dans Sage → signature (12/11/2026)
 // Demandes de remboursement des patients (factures négatives Sage → comptable)
 export const remboursementsAPI = {
