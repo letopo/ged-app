@@ -1807,13 +1807,14 @@ const RELEASE_NOTES = [
     id: '2026-12-15-brouillard-caisse',
     date: '2026-12-15',
     target: '/brouillard-caisse',
-    access: (user) => hasModule(user, 'sage') && (['admin', 'superadmin'].includes(user?.role) || (user?.postes || []).some((p) => ['brouillard_caisse', 'comptable', 'dg'].includes(p))),
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).includes('brouillard_caisse')),
     title: 'Brouillard de caisse dans la GED',
     items: [
       'Nouvelle page Finances › Brouillard de caisse : un brouillard par mois, un folio par jour (report, recette du jour, opérations, solde), comme le classeur Excel.',
       'La recette du jour est lue dans Sage (journal CAI1 « Caisse principale ») ; la caissière ajoute les dépenses ou reprend en un clic les pièces de caisse de la GED.',
       'Récapitulatif du mois et état par semaine ; à la fin du mois, le brouillard (PDF) part en signature Comptable → Directeur.',
       'Les mois déjà tenus dans Excel peuvent être importés (fichier .xls ou .xlsx).',
+      'La page est réservée au poste « Brouillard de caisse » (à attribuer dans les postes) ; le superadmin peut supprimer un brouillard.',
     ],
   },
 ];

@@ -4,7 +4,7 @@ import multer from 'multer';
 import { protect } from '../middleware/auth.js';
 import {
   getMois, listeMois, creerMois, majMois, ajouterLigne, modifierLigne, supprimerLigne, piecesCaisse,
-  actualiserSage, getPdf, getCircuit, soumettre, rouvrir, importer,
+  actualiserSage, getPdf, getCircuit, soumettre, rouvrir, importer, supprimerMois,
 } from '../controllers/brouillardCaisseController.js';
 
 const router = express.Router();
@@ -21,6 +21,7 @@ router.post('/import', protect, upload.single('file'), importer);
 router.put('/lignes/:ligneId', protect, modifierLigne);
 router.delete('/lignes/:ligneId', protect, supprimerLigne);
 router.put('/:id', protect, majMois);
+router.delete('/:id', protect, supprimerMois);
 router.post('/:id/lignes', protect, ajouterLigne);
 router.get('/:id/pieces-caisse', protect, piecesCaisse);
 router.post('/:id/sage', protect, actualiserSage);

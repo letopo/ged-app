@@ -40,18 +40,20 @@ const today = () => new Date(Date.now() + 3600 * 1000).toISOString().slice(0, 10
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function droitsBrouillard(user) {
-  if (!user) return { lire: false, ecrire: false };
-  if (user.role === 'superadmin') return { lire: true, ecrire: true };
+  // Le module se voit et s'utilise avec le poste « Brouillard de caisse » ;
+  // le superadmin a tout, et lui seul peut supprimer un brouillard.
+  // (Comptable et Directeur signent via le circuit, sans ouvrir le module.)
+  if (!user) return { lire: false, ecrire: false, supprimer: false };
+  if (user.role === 'superadmin') return { lire: true, ecrire: true, supprimer: true };
   const postes = await getUserPosteCodes(user.id);
   const ecrire = postes.includes(BROUILLARD_POSTE);
-  const lire = ecrire || user.role === 'admin' || postes.includes('comptable') || postes.includes('dg');
-  return { lire, ecrire };
+  return { lire: ecrire, ecrire, supprimer: false };
 }
 
 const guard = (fn, { write = false } = {}) => async (req, res) => {
   try {
     const droits = await droitsBrouillard(req.user);
-    if (!droits.lire) return res.status(403).json({ success: false, message: 'Réservé à la caissière (poste « Brouillard de caisse »), à la comptabilité et à la direction.' });
+    if (!droits.lire) return res.status(403).json({ success: false, message: 'Réservé aux titulaires du poste « Brouillard de caisse ».' });
     if (write && !droits.ecrire) return res.status(403).json({ success: false, message: 'Seule la caissière (poste « Brouillard de caisse ») tient le brouillard.' });
     req.droitsBrouillard = droits;
     await fn(req, res);
@@ -427,6 +429,23 @@ export const rouvrir = guard(async (req, res) => {
   audit(req, 'BROUILLARD_REOUVERTURE', m.id, { documentId: doc?.id || null });
   res.json(await moisJson(req, m));
 }, { write: true });
+
+// DELETE /api/brouillard-caisse/:id — superadmin seulement : le mois et toutes ses lignes.
+// Un circuit de signature en cours est arrêté ; le document déjà créé reste dans la GED.
+export const supprimerMois = guard(async (req, res) => {
+  if (!req.droitsBrouillard.supprimer) throw httpError(403, 'Seul le superadmin peut supprimer un brouillard de caisse.');
+  const m = await chargerMois(req, req.params.id);
+  const doc = m.documentId ? await Document.findOne({ where: { id: m.documentId, tenantId: req.tenantId } }) : null;
+  if (doc && !['approved', 'rejected'].includes(doc.status)) {
+    await doc.update({ status: 'rejected', metadata: { ...(doc.metadata || {}), brouillardSupprime: true } });
+    await Workflow.update({ status: 'rejected' }, { where: { documentId: doc.id, status: { [Op.in]: ['pending', 'queued'] } } });
+  }
+  const nbLignes = await BrouillardLigne.destroy({ where: { tenantId: req.tenantId, moisId: m.id } });
+  const info = { annee: m.annee, mois: m.mois, statut: m.statut, lignes: nbLignes, documentId: doc?.id || null };
+  await m.destroy();
+  audit(req, 'BROUILLARD_SUPPRESSION', m.id, info);
+  res.json({ success: true, message: `Brouillard de ${libelleMois(info.annee, info.mois).toLowerCase()} supprimé (${nbLignes} ligne(s)).` });
+});
 
 // ── Import du classeur Excel ────────────────────────────────────────────────
 

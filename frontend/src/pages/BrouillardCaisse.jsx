@@ -255,6 +255,13 @@ export default function BrouillardCaisse() {
     if (v == null) return;
     await action(() => brouillardCaisseAPI.maj(data.mois.id, { soldeOuverture: v.replace(/\s/g, '') }), t('Report modifié.'));
   };
+  const supprimerBrouillard = async () => {
+    const extra = data.document && !['approved', 'rejected'].includes(data.document.status) ? ' ' + t('Le circuit de signature en cours sera arrêté.') : '';
+    if (!window.confirm(t('Supprimer définitivement le brouillard de {{m}} et ses {{n}} ligne(s) ?', { m: data.mois.libelle.toLowerCase(), n: data.jours.reduce((s, x) => s + x.lignes.length, 0) }) + extra)) return;
+    setBusy(true);
+    try { const r = await brouillardCaisseAPI.supprimer(data.mois.id); toast.success(r.data?.message || t('Brouillard supprimé.')); await charger(); }
+    catch (e) { toast.error(errMsg(e, t)); } finally { setBusy(false); }
+  };
   const rouvrir = async () => {
     if (!window.confirm(t('Rouvrir ce brouillard pour le corriger ? Le document en signature sera arrêté.'))) return;
     await action(() => brouillardCaisseAPI.rouvrir(data.mois.id), t('Brouillard rouvert.'));
@@ -321,6 +328,12 @@ export default function BrouillardCaisse() {
                 {data.document && <> · <a href={`/documents/${data.document.id}`} style={{ color: 'var(--brand)' }}>{t('document')} {t(STATUTS_DOC[data.document.status] || data.document.status)}</a></>}
                 {ecrire && data.document?.status !== 'approved' && <button type="button" style={{ ...btn(false), height: 24, marginLeft: 6 }} onClick={rouvrir}><Unlock size={12} />{t('Rouvrir')}</button>}
               </span>
+            )}
+            {data.droits?.supprimer && (
+              <button type="button" disabled={busy} onClick={supprimerBrouillard} title={t('Superadmin : supprime le mois et toutes ses lignes')}
+                style={{ ...btn(false), height: 24, marginLeft: 'auto', color: 'var(--danger)', borderColor: 'var(--danger)' }}>
+                <Trash2 size={12} />{t('Supprimer le brouillard')}
+              </button>
             )}
           </div>
 

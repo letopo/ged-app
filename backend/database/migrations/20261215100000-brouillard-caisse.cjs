@@ -55,7 +55,7 @@ module.exports = {
     await queryInterface.sequelize.query(`
       INSERT INTO postes (id, code, label, description, tenant_id, created_at, updated_at)
       SELECT gen_random_uuid(), 'brouillard_caisse', 'Brouillard de caisse',
-             'Tenue du brouillard de caisse mensuel (recettes lues dans Sage, dépenses du jour), envoyé en signature Comptable → Directeur',
+             'Voir et utiliser le brouillard de caisse mensuel (recettes lues dans Sage, dépenses du jour, import Excel, envoi en signature Comptable → Directeur)',
              t.id, NOW(), NOW()
       FROM tenants t WHERE t.id = :id AND NOT EXISTS (SELECT 1 FROM postes WHERE code = 'brouillard_caisse')`,
     { replacements: { id: HSJM_TENANT_ID } });

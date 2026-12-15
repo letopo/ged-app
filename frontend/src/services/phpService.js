@@ -236,6 +236,7 @@ export const brouillardCaisseAPI = {
   circuit: (id) => api.get(`/brouillard-caisse/${id}/circuit`),
   soumettre: (id, body) => api.post(`/brouillard-caisse/${id}/soumettre`, body, { timeout: 60000 }),
   rouvrir: (id) => api.post(`/brouillard-caisse/${id}/rouvrir`),
+  supprimer: (id) => api.delete(`/brouillard-caisse/${id}`),
   importer: (file, { appliquer = false, remplacer = false } = {}) => {
     const fd = new FormData();
     fd.append('file', file);

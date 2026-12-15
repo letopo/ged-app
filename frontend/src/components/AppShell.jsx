@@ -152,7 +152,7 @@ const makeCanAccess = (user) => (item) => {
   if (item.remboursementOnly) return isAdmin || (user.postes || []).some(p => ['remboursement_patient', 'comptable'].includes(p));
   // Même règle que le serveur : le poste seulement (ni admins ni DG sans lui)
   if (item.suiviPcOnly) return user.role === 'superadmin' || (user.postes || []).includes('suivi_pieces_caisse');
-  if (item.brouillardOnly) return isAdmin || (user.postes || []).some(p => ['brouillard_caisse', 'comptable', 'dg'].includes(p));
+  if (item.brouillardOnly) return user.role === 'superadmin' || (user.postes || []).includes('brouillard_caisse');
   if (item.controleSageOnly) return user.role === 'superadmin' || (user.postes || []).includes('controle_sage');
   if (item.fleetOnly)       return !!user.fleet?.hasModule;
   if (item.blocOnly)        return isAdmin || ['director','dds','medical_chief'].includes(user.role) || (user.postes || []).some(p => ['bloc_saisie','bloc_responsable'].includes(p));
