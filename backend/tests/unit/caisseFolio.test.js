@@ -61,6 +61,17 @@ test('folio du 10/12 : totaux cumulés, OM et versement net comme sur le papier'
   assert.equal(b.filter((l) => l.type === 'depense').reduce((s, l) => s + l.montant, 0), 585700);
 });
 
+test('folio : un versement déjà fait (pharmacie au DG) se déduit du versement net, pas de la recette', () => {
+  const f = { rubriques: [{ code: 'PHARMA', libelle: 'PHARMA', montant: 300000 }], omCaution: 0, omClients: 10000,
+    versements: [{ libelle: 'Versement pharmacie au DG', montant: 250000 }, { libelle: 'vide', montant: 0 }] };
+  const calc = calculerFolio(f, [{ type: 'depense', libelle: 'PC', montant: 5000 }]);
+  assert.equal(calc.totaux.autresVersements, 250000);
+  assert.deepEqual(calc.totaux.versements, [{ libelle: 'Versement pharmacie au DG', montant: 250000 }]);
+  assert.equal(calc.totaux.versementRecettes, 40000);
+  assert.equal(calc.totaux.versementNet, 35000);
+  assert.equal(calc.totaux.recetteCaisse, 290000);
+});
+
 test('brouillard : un jour repris d’un folio signé n’est plus lu dans la compta Sage', () => {
   const existantes = [
     { id: 's1', date: '2026-12-10', type: 'recette', origine: 'sage', montant: 100, libelle: 'Recette du 10' },

@@ -2,7 +2,7 @@
 // PDF du folio de caisse journalier (15/12/2026), sur le modèle papier
 // « CAISSE DU JJ MM AAAA » (A4 paysage) : DATE | NUMEROS | LIBELLE | RECETTES |
 // DEPENSES | SOLDE, rubriques Sage, recettes manuelles, dépenses, TOTAUX CUMULES,
-// VERSEMENT, PAYEMENT OM CAUTION, PAYEMENT OM CLIENTS COMPTANT, VERSEMENT NET ;
+// VERSEMENT, PAYEMENT OM CAUTION, PAYEMENT OM CLIENTS COMPTANT, versements saisis, VERSEMENT NET ;
 // cadre de signature du DG en bas à gauche (là où se pose le cachet).
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { montantEnLettres } from './montantEnLettres.js';
@@ -104,6 +104,7 @@ export async function buildFolioPdf(f, c, { labels = folioSignatureLabels(), gen
     ['VERSEMENT', null, null, null, true],
     ['PAYEMENT OM CAUTION', t.omCaution || null, null, null, false],
     ['PAYEMENT OM CLIENTS COMPTANT', t.omClients || null, null, null, false],
+    ...(t.versements || []).map((v) => [String(v.libelle || 'VERSEMENT').toUpperCase(), v.montant, null, null, false]),
     ['VERSEMENT NET', t.versementRecettes, t.depenses, t.versementNet, true],
   ];
   let yy = yTot;
