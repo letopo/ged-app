@@ -109,7 +109,7 @@ test('PDF du mois : récapitulatif, folios, cadres de signature', async () => {
   const doc = await PDFDocument.load(r.buffer);
   assert.equal(doc.getPageCount(), r.pageCount);
   assert.ok(r.pageCount >= 5);
-  assert.equal(r.signatureZones.length, 2);
+  assert.equal(r.signatureZones.length, 1); // Directeur seul (15/12)
   assert.ok(r.signaturePage < r.pageCount);
   assert.ok(r.signatureZones.every((z) => z.y > 40));
 });

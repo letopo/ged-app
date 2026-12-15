@@ -153,6 +153,7 @@ const makeCanAccess = (user) => (item) => {
   // Même règle que le serveur : le poste seulement (ni admins ni DG sans lui)
   if (item.suiviPcOnly) return user.role === 'superadmin' || (user.postes || []).includes('suivi_pieces_caisse');
   if (item.brouillardOnly) return user.role === 'superadmin' || (user.postes || []).includes('brouillard_caisse');
+  if (item.folioOnly) return user.role === 'superadmin' || (user.postes || []).some(p => ['caisse_folio', 'brouillard_caisse'].includes(p));
   if (item.controleSageOnly) return user.role === 'superadmin' || (user.postes || []).includes('controle_sage');
   if (item.fleetOnly)       return !!user.fleet?.hasModule;
   if (item.blocOnly)        return isAdmin || ['director','dds','medical_chief'].includes(user.role) || (user.postes || []).some(p => ['bloc_saisie','bloc_responsable'].includes(p));
@@ -195,6 +196,7 @@ const buildOrgGroups = (t, user) => {
       { path: '/controle-sage',      icon: FileSpreadsheet, label: t('Contrôle Sage'),       controleSageOnly: true, module: 'sage' },
       { path: '/bons-commande',      icon: ShoppingCart,    label: t('Bons de commande'),    bonsCommandeOnly: true, module: 'sage' },
       { path: '/remboursements',     icon: Undo2,           label: t('Remboursements patients'), remboursementOnly: true, module: 'sage' },
+      { path: '/folio-caisse',      icon: ClipboardList,   label: t('Folio de caisse'),      folioOnly: true, module: 'sage' },
       { path: '/brouillard-caisse', icon: BookOpen,        label: t('Brouillard de caisse'), brouillardOnly: true, module: 'sage' },
       { path: '/suivi-pieces-caisse', icon: Link2,          label: t('Suivi des pièces de caisse'), suiviPcOnly: true, module: 'sage' },
     ]},
@@ -476,6 +478,7 @@ const ROUTE_CRUMBS = {
   '/controle-sage':       ['Finances', 'Contrôle Sage'],
   '/suivi-pieces-caisse': ['Finances', 'Suivi des pièces de caisse'],
   '/brouillard-caisse':  ['Finances', 'Brouillard de caisse'],
+  '/folio-caisse':       ['Finances', 'Folio de caisse'],
   '/remboursements': ['Finances', 'Remboursements patients'],
   '/caisse-pharmacie':    ['Finances', 'Caisse pharmacie'],
 };

@@ -19,7 +19,7 @@ const RED = rgb(0.72, 0.15, 0.15);
 const GREEN = rgb(0.1, 0.45, 0.25);
 const BLANC = rgb(1, 1, 1);
 
-export const brouillardSignatureLabels = () => ['Visa Comptable', 'Visa Directeur'];
+export const brouillardSignatureLabels = () => ['Visa Directeur'];
 export const brouillardTitre = (m) => `Brouillard de caisse ${libelleMois(m.annee, m.mois).toLowerCase()}`;
 
 const fmtNum = (n) => (n == null ? '' : Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 0 }).replace(/[  ]/g, ' '));
@@ -27,14 +27,14 @@ const fmtJour = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('fr-FR'
 const fmtCourt = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const fmtStamp = (d) => new Date(d).toLocaleString('fr-FR', { timeZone: 'Africa/Douala', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const safe = (s) => String(s ?? '').normalize('NFC').replace(/[^\x20-\x7e\xa0-\xff’…–—]/g, '');
-const ORIGINES = { sage: 'Sage', pc: 'PC GED', import: 'Excel', manuel: '' };
+const ORIGINES = { sage: 'Sage', pc: 'PC GED', import: 'Excel', folio: 'Folio signé', manuel: '' };
 
 /**
  * @param {{ annee, mois, caissierNom, statut }} m
  * @param {ReturnType<import('./brouillardCaisse.js').calculer>} b
  * @returns {Promise<{ buffer, signatureZones, signaturePage, pageCount }>}
  */
-export async function buildBrouillardPdf(m, b, { labels = brouillardSignatureLabels(), genereLe = new Date() } = {}) {
+export async function buildBrouillardPdf(m, b, { labels = brouillardSignatureLabels(), genereLe = new Date(), joursFolioSigne = new Set() } = {}) {
   const pdf = await PDFDocument.create();
   pdf.setTitle(brouillardTitre(m));
   pdf.setProducer('GED — brouillard de caisse');
@@ -154,7 +154,8 @@ export async function buildBrouillardPdf(m, b, { labels = brouillardSignatureLab
   y -= 16 + zh + 10;
 
   // ── 2. Folios des jours ────────────────────────────────────────────────────
-  const avecOps = b.jours.filter((j) => j.lignes.length);
+  // (les jours qui ont un folio signé par le DG sont joints tels quels à la fin)
+  const avecOps = b.jours.filter((j) => j.lignes.length && !joursFolioSigne.has(j.date));
   if (avecOps.length) {
     entete('Folios journaliers', `Opérations de caisse jour par jour  ·  ${libelleMois(m.annee, m.mois)}`);
     const folio = tableau([

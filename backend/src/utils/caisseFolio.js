@@ -1,0 +1,156 @@
+// backend/src/utils/caisseFolio.js
+// Folio de caisse journalier de la caissière (15/12/2026), fonctions pures + lecture Sage.
+// Reprend le folio papier « CAISSE DU JJ MM AAAA » :
+//  - recettes par rubrique = règlements clients de Sage Gescom du jour
+//    (F_CREGLEMENT, journaux CAI1 « caisse » + OM « Orange Money » additionnés) :
+//      acompte (RG_Impute = 1 ou libellé « Acompte … »)        → CAUTION
+//      payeur « client comptant » 41999xx / 4711999            → sa rubrique (LABO, PHARMA…)
+//      libellé « RAP », « AV RAP », « AVRAP », « AV/RAP »      → RESTE A PAYER
+//      autre                                                     → AUTRES (à vérifier)
+//    (vérifié au franc près sur les folios du 10 et du 11/12/2026) ;
+//  - recettes manuelles (retour en caisse…) et dépenses (souvent des pièces de caisse) ;
+//  - TOTAUX CUMULES (le folio part de 0 : la caisse est versée chaque jour),
+//    PAYEMENT OM CAUTION / CLIENTS COMPTANT (= journal OM du jour), VERSEMENT NET.
+import sql from 'mssql';
+
+export const JOURNAL_CAISSE = 'CAI1';
+export const JOURNAL_OM = 'OM';
+
+/** Rubriques « client comptant » : compte payeur → libellé du folio, dans l'ordre du folio. */
+export const COMPTES_RUBRIQUES = [
+  ['4199992', 'GASTRO'],
+  ['4199994', 'CARDIO'],
+  ['4199993', 'ORL'],
+  ['4199997', 'OPHTALMO'],
+  ['4199996', 'PHARMA'],
+  ['4199998', 'LABO'],
+  ['4199999', 'CLIENT COMPTANT'],
+];
+const PASS = ['4711999', 'PASS'];
+const ORDRE_FIN = ['CLIENT COMPTANT', 'CAUTION', 'RESTE A PAYER', 'PASS', 'AUTRES'];
+const PHARMA_LABO = ['PHARMA', 'LABO'];
+
+const estAcompte = (r) => Number(r.impute) === 1 || /^acompte/i.test(String(r.libelle || '').trim());
+const estRap = (r) => /^(AV\s*\/?\s*)?RAP\b/i.test(String(r.libelle || '').trim());
+const estClientComptant = (compte) => /^41999\d+$/.test(String(compte || '').trim());
+
+/** Libellé de rubrique pour un compte « client comptant » inconnu : « CLIENT COMPTANT NEURO » → « NEURO ». */
+const libelleCompte = (compte, intitule) => {
+  const connu = COMPTES_RUBRIQUES.find(([c]) => c === compte);
+  if (connu) return connu[1];
+  const s = String(intitule || '').toUpperCase().replace(/^CLIENTS?\s+COMPTANT\s*/, '').trim();
+  return s || `COMPTANT ${compte}`;
+};
+
+/** Rubrique d'un règlement → { code, libelle }. */
+export function rubriqueDe(r) {
+  const compte = String(r.payeur || '').trim();
+  if (estAcompte(r)) return { code: 'CAUTION', libelle: 'CAUTION' };
+  if (compte === PASS[0]) return { code: 'PASS', libelle: 'PASS' };
+  if (estClientComptant(compte)) { const l = libelleCompte(compte, r.intitule); return { code: l, libelle: l }; }
+  if (estRap(r)) return { code: 'RESTE A PAYER', libelle: 'RESTE A PAYER' };
+  return { code: 'AUTRES', libelle: 'AUTRES' };
+}
+
+const rangRubrique = (libelle) => {
+  const fin = ORDRE_FIN.indexOf(libelle);
+  if (fin >= 0) return 100 + fin;
+  const pl = PHARMA_LABO.indexOf(libelle);
+  if (pl >= 0) return 50 + pl;
+  const k = COMPTES_RUBRIQUES.findIndex(([, l]) => l === libelle);
+  return k >= 0 ? k : 40; // spécialités inconnues : avant PHARMA / LABO
+};
+
+/**
+ * Règlements Sage du jour → rubriques du folio + suggestion OM.
+ * @param {Array<{ journal, payeur, intitule?, libelle, impute, montant }>} reglements
+ * @returns {{ rubriques: Array<{code, libelle, montant, n}>, om: { caution, clients }, total, autres: number }}
+ */
+export function classerReglements(reglements, { journalOm = JOURNAL_OM } = {}) {
+  const parCode = new Map();
+  const om = { caution: 0, clients: 0 };
+  let total = 0;
+  for (const r of reglements) {
+    const montant = Math.round(Number(r.montant) || 0);
+    if (!montant) continue;
+    const rub = rubriqueDe(r);
+    const cur = parCode.get(rub.code) || { ...rub, montant: 0, n: 0 };
+    cur.montant += montant; cur.n += 1;
+    parCode.set(rub.code, cur);
+    total += montant;
+    if (String(r.journal || '').trim().toUpperCase() === journalOm.toUpperCase()) {
+      if (estClientComptant(r.payeur) && !estAcompte(r)) om.clients += montant; else om.caution += montant;
+    }
+  }
+  const rubriques = [...parCode.values()].filter((x) => x.montant !== 0 || x.n)
+    .sort((a, b) => rangRubrique(a.libelle) - rangRubrique(b.libelle) || a.libelle.localeCompare(b.libelle));
+  return { rubriques, om, total, autres: parCode.get('AUTRES')?.montant || 0 };
+}
+
+const LECTURE = 'SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;';
+
+/** Règlements clients d'un jour dans Sage Gescom (journaux caisse + OM). */
+export async function reglementsSageDuJour(pool, date, { journal = JOURNAL_CAISSE, journalOm = JOURNAL_OM } = {}) {
+  const r = await pool.request()
+    .input('d', sql.Date, date).input('j', sql.VarChar(6), journal).input('o', sql.VarChar(6), journalOm)
+    .query(`${LECTURE}
+      SELECT r.JO_Num AS journal, r.CT_NumPayeur AS payeur, t.CT_Intitule AS intitule, r.RG_Libelle AS libelle,
+             r.RG_Impute AS impute, r.RG_Montant AS montant
+      FROM F_CREGLEMENT r LEFT JOIN F_COMPTET t ON t.CT_Num = r.CT_NumPayeur
+      WHERE r.RG_Date = @d AND r.JO_Num IN (@j, @o)`);
+  return r.recordset;
+}
+
+/**
+ * Folio calculé, comme sur le papier : lignes avec solde courant (départ à 0),
+ * totaux, payements OM, versement net, et « recette caisse du jour » pour le
+ * brouillard de la comptable (rubriques − OM).
+ * @param {{ rubriques, omCaution, omClients }} f
+ * @param {Array<{ type, montant, libelle, ordre? }>} lignes  recettes manuelles et dépenses
+ */
+export function calculerFolio(f, lignes) {
+  let solde = 0;
+  const out = [];
+  for (const r of f.rubriques || []) {
+    const mt = Math.round(Number(r.montant) || 0);
+    solde += mt;
+    out.push({ origine: 'sage', type: 'recette', libelle: r.libelle, code: r.code, montant: mt, n: r.n, solde });
+  }
+  const tri = (a, b) => (a.type === b.type ? (a.ordre || 0) - (b.ordre || 0) : a.type === 'recette' ? -1 : 1);
+  for (const l of [...lignes].sort(tri)) {
+    const mt = Math.round(Number(l.montant) || 0);
+    solde += l.type === 'recette' ? mt : -mt;
+    out.push({ ...l, origine: l.documentId ? 'pc' : 'manuel', montant: mt, solde });
+  }
+  const recettesSage = out.filter((l) => l.origine === 'sage').reduce((s, l) => s + l.montant, 0);
+  const recettes = out.filter((l) => l.type === 'recette').reduce((s, l) => s + l.montant, 0);
+  const depenses = out.filter((l) => l.type === 'depense').reduce((s, l) => s + l.montant, 0);
+  const omCaution = Math.round(Number(f.omCaution) || 0);
+  const omClients = Math.round(Number(f.omClients) || 0);
+  const om = omCaution + omClients;
+  return {
+    lignes: out,
+    totaux: {
+      recettesSage, recettes, depenses, solde: recettes - depenses,
+      omCaution, omClients, om,
+      versementRecettes: recettes - om, versementNet: recettes - om - depenses,
+      recetteCaisse: recettesSage - om, // « Recette du JJ » du brouillard mensuel
+    },
+  };
+}
+
+/**
+ * Lignes du brouillard mensuel tirées d'un folio signé : « Recette du JJ »
+ * (rubriques Sage − payements OM), puis les recettes manuelles et les dépenses.
+ */
+export function lignesBrouillardDuFolio(date, calc) {
+  const j = Number(date.slice(8));
+  const out = [];
+  if (calc.totaux.recetteCaisse) out.push({ type: 'recette', libelle: `Recette du ${j}`, montant: calc.totaux.recetteCaisse, ordre: 0, documentId: null, piece: null });
+  let ordre = 1;
+  for (const l of calc.lignes) {
+    if (l.origine === 'sage') continue;
+    out.push({ type: l.type, libelle: l.libelle, montant: l.montant, ordre: ordre++, documentId: l.documentId || null, piece: l.piece || null });
+  }
+  return out.filter((l) => l.montant > 0);
+}

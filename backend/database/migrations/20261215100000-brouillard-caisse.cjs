@@ -7,7 +7,7 @@ const HSJM_TENANT_ID = 'a1b2c3d4-e5f6-4a7b-8c9d-e0f1a2b3c4d5';
 // Un mois = une ligne de brouillard_caisse_mois ; les opérations du jour sont
 // dans brouillard_caisse_lignes (recette du jour lue dans Sage, dépenses saisies
 // ou reprises des pièces de caisse de la GED, lignes importées d'Excel).
-// Le mois clôturé part en signature : Comptable → Directeur.
+// Le mois clôturé part en signature au Directeur (avec les folios journaliers signés, 20261215110000).
 module.exports = {
   up: async (queryInterface, Sequelize) => {
     const tables = await queryInterface.showAllTables();
@@ -55,7 +55,7 @@ module.exports = {
     await queryInterface.sequelize.query(`
       INSERT INTO postes (id, code, label, description, tenant_id, created_at, updated_at)
       SELECT gen_random_uuid(), 'brouillard_caisse', 'Brouillard de caisse',
-             'Voir et utiliser le brouillard de caisse mensuel (recettes lues dans Sage, dépenses du jour, import Excel, envoi en signature Comptable → Directeur)',
+             'Voir et utiliser le brouillard de caisse mensuel (recettes lues dans Sage, dépenses du jour, import Excel, envoi en signature au Directeur avec les folios signés)',
              t.id, NOW(), NOW()
       FROM tenants t WHERE t.id = :id AND NOT EXISTS (SELECT 1 FROM postes WHERE code = 'brouillard_caisse')`,
     { replacements: { id: HSJM_TENANT_ID } });

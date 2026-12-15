@@ -248,6 +248,24 @@ export const brouillardCaisseAPI = {
   },
 };
 
+// Folio de caisse journalier de la caissière (→ signature DG → brouillard de la comptable)
+export const caisseFolioAPI = {
+  get: (date, { sage = false } = {}) => api.get('/caisse-folio', { params: { date, ...(sage ? { sage: 1 } : {}) } }),
+  mois: (annee, mois) => api.get('/caisse-folio/mois', { params: { annee, mois } }),
+  actualiserSage: (id) => api.post(`/caisse-folio/${id}/sage`),
+  maj: (id, data) => api.put(`/caisse-folio/${id}`, data),
+  ajouterLigne: (id, data) => api.post(`/caisse-folio/${id}/lignes`, data),
+  modifierLigne: (ligneId, data) => api.put(`/caisse-folio/lignes/${ligneId}`, data),
+  supprimerLigne: (ligneId) => api.delete(`/caisse-folio/lignes/${ligneId}`),
+  piecesCaisse: (id) => api.get(`/caisse-folio/${id}/pieces-caisse`),
+  pdf: (id) => api.get(`/caisse-folio/${id}/pdf`, { responseType: 'blob' }),
+  circuit: () => api.get('/caisse-folio/circuit'),
+  soumettre: (id, data) => api.post(`/caisse-folio/${id}/soumettre`, data),
+  rouvrir: (id) => api.post(`/caisse-folio/${id}/rouvrir`),
+  supprimer: (id) => api.delete(`/caisse-folio/${id}`),
+};
+
+
 // Bons de commande fournisseurs préparés dans Sage → signature (12/11/2026)
 // Demandes de remboursement des patients (factures négatives Sage → comptable)
 export const remboursementsAPI = {

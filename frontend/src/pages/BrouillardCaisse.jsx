@@ -3,34 +3,35 @@
 // mensuel « BROUILLARD DE CAISSE » (un onglet par jour + récapitulatif « C »).
 // La recette du jour est lue dans Sage (journal CAI1) ; la caissière saisit les
 // dépenses (ou les reprend des pièces de caisse de la GED) ; à la fin du mois, le
-// brouillard part en signature Comptable → Directeur.
+// brouillard part en signature au Directeur, avec les folios journaliers signés (FolioCaisse.jsx).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import {
   Loader, RefreshCw, ChevronLeft, ChevronRight, FileText, Upload, Send, Plus, Trash2, Pencil, Check, X, Receipt, Lock, Unlock, BookOpen,
 } from 'lucide-react';
-import { brouillardCaisseAPI } from '../services/phpService';
+import { brouillardCaisseAPI, caisseFolioAPI } from '../services/phpService';
 import { showPdfPreview } from '../components/PdfPreviewModal';
 
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 const JOURS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
-const fmt = (n) => (n == null ? '' : Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 0 }));
-const todayIso = () => new Date(Date.now() + 3600 * 1000).toISOString().slice(0, 10);
-const errMsg = (e, t) => e.response?.data?.message || t('Erreur serveur.');
-const jourDe = (iso) => Number(iso.slice(8));
-const fmtStamp = (d) => (d ? new Date(d).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+export const fmt = (n) => (n == null ? '' : Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 0 }));
+export const todayIso = () => new Date(Date.now() + 3600 * 1000).toISOString().slice(0, 10);
+export const errMsg = (e, t) => e.response?.data?.message || t('Erreur serveur.');
+export const jourDe = (iso) => Number(iso.slice(8));
+export const fmtStamp = (d) => (d ? new Date(d).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
 
-const input = { height: 32, padding: '0 10px', borderRadius: 'var(--radius-2)', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg)', fontSize: 13.5, minWidth: 0 };
-const btn = (primary, disabled) => ({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, height: 32, padding: '0 12px', borderRadius: 'var(--radius-2)', fontSize: 13, fontWeight: 600, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.55 : 1, border: primary ? 'none' : '1px solid var(--border)', background: primary ? 'var(--brand)' : 'var(--surface)', color: primary ? '#fff' : 'var(--fg)', whiteSpace: 'nowrap' });
-const iconBtn = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg-muted)', cursor: 'pointer' };
-const card = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-3, 12px)', padding: 14 };
-const th = { padding: '7px 8px', fontSize: 11.5, fontWeight: 600, color: 'var(--fg-muted)', borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap', textAlign: 'left', background: 'var(--surface-2, var(--surface))' };
-const td = { padding: '6px 8px', borderBottom: '1px solid var(--border)', fontSize: 13, verticalAlign: 'middle' };
-const num = { ...td, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' };
-const small = { fontSize: 11.5, color: 'var(--fg-subtle)' };
-const tag = (color) => ({ display: 'inline-block', fontSize: 10.5, fontWeight: 600, padding: '0 6px', borderRadius: 999, border: `1px solid ${color}`, color, marginLeft: 6, whiteSpace: 'nowrap', verticalAlign: 1 });
-const ORIGINES = { sage: ['Sage', 'var(--brand)'], pc: ['PC GED', 'var(--success)'], import: ['Excel', 'var(--fg-subtle)'] };
+export const input = { height: 32, padding: '0 10px', borderRadius: 'var(--radius-2)', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg)', fontSize: 13.5, minWidth: 0 };
+export const btn = (primary, disabled) => ({ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, height: 32, padding: '0 12px', borderRadius: 'var(--radius-2)', fontSize: 13, fontWeight: 600, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.55 : 1, border: primary ? 'none' : '1px solid var(--border)', background: primary ? 'var(--brand)' : 'var(--surface)', color: primary ? '#fff' : 'var(--fg)', whiteSpace: 'nowrap' });
+export const iconBtn = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, borderRadius: 6, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg-muted)', cursor: 'pointer' };
+export const card = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-3, 12px)', padding: 14 };
+export const th = { padding: '7px 8px', fontSize: 11.5, fontWeight: 600, color: 'var(--fg-muted)', borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap', textAlign: 'left', background: 'var(--surface-2, var(--surface))' };
+export const td = { padding: '6px 8px', borderBottom: '1px solid var(--border)', fontSize: 13, verticalAlign: 'middle' };
+export const num = { ...td, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' };
+export const small = { fontSize: 11.5, color: 'var(--fg-subtle)' };
+export const tag = (color) => ({ display: 'inline-block', fontSize: 10.5, fontWeight: 600, padding: '0 6px', borderRadius: 999, border: `1px solid ${color}`, color, marginLeft: 6, whiteSpace: 'nowrap', verticalAlign: 1 });
+const ORIGINES = { sage: ['Sage', 'var(--brand)'], pc: ['PC GED', 'var(--success)'], import: ['Excel', 'var(--fg-subtle)'], folio: ['Folio signé', 'var(--success)'] };
+export const ETATS_FOLIO = { ouvert: ['en préparation', 'var(--fg-subtle)'], en_signature: ['chez le DG', 'var(--warning)'], signe: ['signé', 'var(--success)'], refuse: ['refusé', 'var(--danger)'] };
 const STATUTS_DOC = { pending_validation: 'en signature', approved: 'signé', rejected: 'refusé' };
 
 function Tuile({ label, valeur, couleur, children }) {
@@ -44,21 +45,21 @@ function Tuile({ label, valeur, couleur, children }) {
 }
 
 // Formulaire d'une opération (ajout ou modification)
-function FormLigne({ initial, date, onSave, onCancel, t, busy }) {
+export function FormLigne({ initial, date, onSave, onCancel, t, busy, sansCode = false }) {
   const [f, setF] = useState(() => ({ type: 'depense', libelle: '', piece: '', codeCompta: '', montant: '', ...(initial || {}) }));
   const ref = useRef(null);
   useEffect(() => { ref.current?.focus(); }, []);
   const ok = f.libelle.trim() && Number(String(f.montant).replace(/\s/g, '')) > 0;
   const submit = (e) => { e.preventDefault(); if (ok && !busy) onSave({ ...f, date, montant: String(f.montant).replace(/\s/g, '') }); };
   return (
-    <form onSubmit={submit} style={{ display: 'grid', gridTemplateColumns: '110px 90px minmax(160px, 1fr) 80px 120px auto', gap: 6, alignItems: 'center', padding: '8px 0' }}>
+    <form onSubmit={submit} style={{ display: 'grid', gridTemplateColumns: sansCode ? '110px 90px minmax(160px, 1fr) 120px auto' : '110px 90px minmax(160px, 1fr) 80px 120px auto', gap: 6, alignItems: 'center', padding: '8px 0' }}>
       <select value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })} style={input} aria-label={t('Type')}>
         <option value="depense">{t('Dépense')}</option>
         <option value="recette">{t('Recette')}</option>
       </select>
       <input value={f.piece || ''} onChange={(e) => setF({ ...f, piece: e.target.value })} placeholder={t('N° pièce')} style={input} maxLength={40} />
       <input ref={ref} value={f.libelle} onChange={(e) => setF({ ...f, libelle: e.target.value })} placeholder={t('Libellé (ex. WINA (mission))')} style={input} maxLength={200} />
-      <input value={f.codeCompta || ''} onChange={(e) => setF({ ...f, codeCompta: e.target.value })} placeholder={t('Code')} style={input} maxLength={20} />
+      {!sansCode && <input value={f.codeCompta || ''} onChange={(e) => setF({ ...f, codeCompta: e.target.value })} placeholder={t('Code')} style={input} maxLength={20} />}
       <input value={f.montant} onChange={(e) => setF({ ...f, montant: e.target.value.replace(/[^\d\s]/g, '') })} placeholder={t('Montant')} inputMode="numeric" style={{ ...input, textAlign: 'right' }} />
       <span style={{ display: 'flex', gap: 4 }}>
         <button type="submit" style={btn(true, !ok || busy)} disabled={!ok || busy}><Check size={14} />{initial ? t('Enregistrer') : t('Ajouter')}</button>
@@ -69,11 +70,12 @@ function FormLigne({ initial, date, onSave, onCancel, t, busy }) {
 }
 
 // Pièces de caisse de la GED du jour (et des 7 jours avant) à reprendre
-function PiecesCaisse({ moisId, date, version, onPick, onClose, t }) {
+export function PiecesCaisse({ moisId, folioId, date, version, onPick, onClose, t }) {
   const [data, setData] = useState(null);
   useEffect(() => {
-    brouillardCaisseAPI.piecesCaisse(moisId, date).then((r) => setData(r.data.pieces)).catch((e) => { toast.error(errMsg(e, t)); setData([]); });
-  }, [moisId, date, version, t]);
+    const req = folioId ? caisseFolioAPI.piecesCaisse(folioId) : brouillardCaisseAPI.piecesCaisse(moisId, date);
+    req.then((r) => setData(r.data.pieces)).catch((e) => { toast.error(errMsg(e, t)); setData([]); });
+  }, [moisId, folioId, date, version, t]);
   return (
     <div style={{ ...card, marginTop: 8, background: 'var(--surface-2, var(--surface))' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -170,7 +172,7 @@ function SignatureModal({ data, onClose, onDone, t }) {
     <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} onClick={onClose}>
       <div style={{ ...card, width: 'min(520px, 100%)', padding: 18 }} onClick={(e) => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>{t('Clôturer {{m}} et envoyer en signature', { m: m.libelle.toLowerCase() })}</h3>
-        <p style={{ ...small, margin: '0 0 10px' }}>{t('Le brouillard est arrêté (plus de modification) et son PDF part en signature. Solde de fin de mois : {{s}} FCFA.', { s: fmt(data.totaux.soldeFinal) })}</p>
+        <p style={{ ...small, margin: '0 0 10px' }}>{t('Le brouillard est arrêté (plus de modification) et son PDF, avec les folios signés du mois, part en signature au Directeur. Solde de fin de mois : {{s}} FCFA.', { s: fmt(data.totaux.soldeFinal) })}</p>
         {avantFin && <p style={{ color: 'var(--warning)', fontSize: 13, fontWeight: 600, margin: '0 0 10px' }}>{t('Attention : le mois n’est pas terminé.')}</p>}
         {!circuit ? <div style={small}><Loader size={12} className="animate-spin" /> {t('Chargement…')}</div>
           : circuit.error ? <div style={{ color: 'var(--danger)', fontSize: 13 }}>{circuit.error}</div>
@@ -379,6 +381,7 @@ export default function BrouillardCaisse() {
                           <td style={{ ...td, fontWeight: sel ? 700 : 500, color: vide ? 'var(--fg-subtle)' : 'var(--fg)' }}>
                             {jourDe(x.date)} <span style={small}>{t(JOURS[x.jourSemaine])}</span>
                             {x.date === todayIso() && <span style={tag('var(--brand)')}>{t('auj.')}</span>}
+                            {data.folios?.[x.date] && <span title={t('Folio de la caisse')} style={tag(ETATS_FOLIO[data.folios[x.date].etat][1])}>{t(ETATS_FOLIO[data.folios[x.date].etat][0])}</span>}
                           </td>
                           <td style={{ ...num, color: 'var(--success)' }}>{x.recettes ? fmt(x.recettes) : ''}</td>
                           <td style={{ ...num, color: 'var(--danger)' }}>{x.depenses ? fmt(x.depenses) : ''}</td>
@@ -434,7 +437,7 @@ export default function BrouillardCaisse() {
                             <td style={{ ...num, color: l.solde < 0 ? 'var(--danger)' : 'var(--fg)' }}>{fmt(l.solde)}</td>
                             {peutModifier && (
                               <td style={{ ...td, whiteSpace: 'nowrap', textAlign: 'right' }}>
-                                {l.origine !== 'sage' && (
+                                {l.origine !== 'sage' && l.origine !== 'folio' && (
                                   <>
                                     <button type="button" style={iconBtn} title={t('Modifier')} onClick={() => { setEdition(l.id); setAjout(false); }}><Pencil size={13} /></button>{' '}
                                     <button type="button" style={iconBtn} title={t('Supprimer')} onClick={() => { if (window.confirm(t('Supprimer « {{l}} » ?', { l: l.libelle }))) action(() => brouillardCaisseAPI.supprimerLigne(l.id)); }}><Trash2 size={13} /></button>
@@ -454,7 +457,14 @@ export default function BrouillardCaisse() {
                     </table>
                   </div>
                   {!j.lignes.some((l) => l.type === 'recette' && (l.origine === 'sage' || /^recette du/i.test(l.libelle))) && (
-                    <p style={{ ...small, margin: '8px 0 0' }}>{t('Pas de recette du jour dans Sage (journal CAI1) pour ce jour.')}</p>
+                    <p style={{ ...small, margin: '8px 0 0' }}>{t('Pas de recette du jour pour ce jour (ni folio signé, ni Sage).')}</p>
+                  )}
+                  {data.folios?.[j.date] && (
+                    <p style={{ ...small, margin: '8px 0 0' }}>
+                      {t('Folio de la caisse')} : <span style={tag(ETATS_FOLIO[data.folios[j.date].etat][1])}>{t(ETATS_FOLIO[data.folios[j.date].etat][0])}</span>
+                      {data.folios[j.date].documentId && <> · <a href={`/documents/${data.folios[j.date].documentId}`} style={{ color: 'var(--brand)' }}>{t('voir le document')}</a></>}
+                      {data.folios[j.date].etat === 'signe' && <> · {t('ses lignes sont reprises ici et ne se modifient pas.')}</>}
+                    </p>
                   )}
                   {ajout && peutModifier && (
                     <FormLigne t={t} date={j.date} busy={busy} onCancel={() => setAjout(false)}

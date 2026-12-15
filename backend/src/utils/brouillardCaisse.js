@@ -33,7 +33,7 @@ export function parseMontant(v, { allowZero = false } = {}) {
 }
 
 /** Ordre d'affichage d'un jour : recettes Sage d'abord, puis l'ordre de saisie. */
-const rang = (l) => (l.origine === 'sage' ? 0 : 1);
+const rang = (l) => (l.origine === 'sage' || (l.origine === 'folio' && /^recette du/i.test(String(l.libelle || ''))) ? 0 : 1);
 export const trierLignes = (lignes) => [...lignes].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : rang(a) - rang(b) || (a.ordre || 0) - (b.ordre || 0)));
 
 /**
@@ -115,15 +115,17 @@ export async function recettesSage(pool, annee, mois, { journal = JOURNAL_RECETT
 export const estRecetteDuJour = (l) => l.type === 'recette' && l.origine === 'import' && /^recette du/i.test(String(l.libelle || '').trim());
 export function rapprocherRecettesSage(existantes, recettes) {
   const bloques = new Set(existantes.filter(estRecetteDuJour).map((l) => l.date));
+  // Jour repris d'un folio signé par le DG : la recette du folio fait foi
+  const folios = new Set(existantes.filter((l) => l.origine === 'folio').map((l) => l.date));
   const parDate = new Map(existantes.filter((l) => l.origine === 'sage').map((l) => [l.date, l]));
   const aCreer = [], aModifier = [], aSupprimer = [];
   for (const [date, { total }] of recettes) {
     const ex = parDate.get(date);
-    if (!total || bloques.has(date)) continue;
+    if (!total || bloques.has(date) || folios.has(date)) continue;
     if (!ex) aCreer.push({ date, montant: total, libelle: `Recette du ${Number(date.slice(8))}` });
     else if (Number(ex.montant) !== total) aModifier.push({ id: ex.id, montant: total });
   }
-  for (const [date, ex] of parDate) if (!recettes.get(date)?.total) aSupprimer.push(ex.id);
+  for (const [date, ex] of parDate) if (!recettes.get(date)?.total || folios.has(date)) aSupprimer.push(ex.id);
   return { aCreer, aModifier, aSupprimer };
 }
 

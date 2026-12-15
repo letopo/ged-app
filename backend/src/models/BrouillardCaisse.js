@@ -24,7 +24,7 @@ export const BrouillardLigne = sequelize.define('BrouillardLigne', {
   moisId:      { type: DataTypes.UUID, allowNull: false },
   date:        { type: DataTypes.DATEONLY, allowNull: false },
   type:        { type: DataTypes.STRING(8), allowNull: false, validate: { isIn: [['recette', 'depense']] } },
-  origine:     { type: DataTypes.STRING(8), allowNull: false, defaultValue: 'manuel', validate: { isIn: [['sage', 'manuel', 'pc', 'import']] } },
+  origine:     { type: DataTypes.STRING(8), allowNull: false, defaultValue: 'manuel', validate: { isIn: [['sage', 'manuel', 'pc', 'import', 'folio']] } },
   libelle:     { type: DataTypes.STRING(200), allowNull: false },
   piece:       { type: DataTypes.STRING(40), allowNull: true },
   codeCompta:  { type: DataTypes.STRING(20), allowNull: true },
@@ -32,7 +32,43 @@ export const BrouillardLigne = sequelize.define('BrouillardLigne', {
   documentId:  { type: DataTypes.UUID, allowNull: true },
   ordre:       { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   saisiParNom: { type: DataTypes.STRING(150), allowNull: true },
+  folioId:     { type: DataTypes.UUID, allowNull: true }, // ligne reprise d'un folio journalier signé
 }, { tableName: 'brouillard_caisse_lignes', timestamps: true, underscored: true });
 
 BrouillardMois.hasMany(BrouillardLigne, { as: 'lignes', foreignKey: 'moisId' });
 BrouillardLigne.belongsTo(BrouillardMois, { as: 'moisRef', foreignKey: 'moisId' });
+
+// Folio de caisse journalier de la caissière (migration 20261215110000 ;
+// règles : utils/caisseFolio.js) — signé par le DG, puis repris dans le brouillard.
+export const CaisseFolio = sequelize.define('CaisseFolio', {
+  id:           { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
+  tenantId:     { type: DataTypes.UUID, allowNull: false },
+  date:         { type: DataTypes.DATEONLY, allowNull: false },
+  statut:       { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'ouvert', validate: { isIn: [['ouvert', 'envoye']] } },
+  rubriques:    { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+  omCaution:    { type: DataTypes.DECIMAL(14, 0), allowNull: false, defaultValue: 0 },
+  omClients:    { type: DataTypes.DECIMAL(14, 0), allowNull: false, defaultValue: 0 },
+  omManuel:     { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  omSage:       { type: DataTypes.JSONB, allowNull: true },
+  sageLuAt:     { type: DataTypes.DATE, allowNull: true },
+  caissierNom:  { type: DataTypes.STRING(150), allowNull: true },
+  documentId:   { type: DataTypes.UUID, allowNull: true },
+  envoyeAt:     { type: DataTypes.DATE, allowNull: true },
+  envoyeParNom: { type: DataTypes.STRING(150), allowNull: true },
+}, { tableName: 'caisse_folios', timestamps: true, underscored: true });
+
+export const CaisseFolioLigne = sequelize.define('CaisseFolioLigne', {
+  id:          { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
+  tenantId:    { type: DataTypes.UUID, allowNull: false },
+  folioId:     { type: DataTypes.UUID, allowNull: false },
+  type:        { type: DataTypes.STRING(8), allowNull: false, validate: { isIn: [['recette', 'depense']] } },
+  libelle:     { type: DataTypes.STRING(200), allowNull: false },
+  piece:       { type: DataTypes.STRING(40), allowNull: true },
+  montant:     { type: DataTypes.DECIMAL(14, 0), allowNull: false },
+  documentId:  { type: DataTypes.UUID, allowNull: true },
+  ordre:       { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  saisiParNom: { type: DataTypes.STRING(150), allowNull: true },
+}, { tableName: 'caisse_folio_lignes', timestamps: true, underscored: true });
+
+CaisseFolio.hasMany(CaisseFolioLigne, { as: 'lignes', foreignKey: 'folioId' });
+CaisseFolioLigne.belongsTo(CaisseFolio, { as: 'folio', foreignKey: 'folioId' });

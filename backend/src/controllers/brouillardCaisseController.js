@@ -5,7 +5,7 @@
 //    compte caisse), actualisée tant que le mois est ouvert ;
 //  - dépenses (et autres recettes, « retour en caisse ») : saisies par la caissière
 //    ou reprises en un clic des pièces de caisse de la GED (n° PC gardé) ;
-//  - fin de mois : PDF (récapitulatif + folios) envoyé en signature Comptable → Directeur ;
+//  - fin de mois : PDF (récapitulatif + folios) envoyé en signature au Directeur, avec les folios journaliers signés ;
 //  - import d'un classeur Excel déjà tenu (.xls ou .xlsx) pour reprendre l'historique.
 // Lecture : poste « Brouillard de caisse », comptable, DG, administrateurs.
 // Tenue : poste « Brouillard de caisse » et superadmin.
@@ -13,7 +13,9 @@ import fs from 'fs/promises';
 import path from 'path';
 import ExcelJS from 'exceljs';
 import { Op } from 'sequelize';
-import { BrouillardMois, BrouillardLigne, Document, AuditLog, TenantIntegration, Workflow } from '../models/index.js';
+import { PDFDocument } from 'pdf-lib';
+import { BrouillardMois, BrouillardLigne, CaisseFolio, CaisseFolioLigne, Document, AuditLog, TenantIntegration, Workflow } from '../models/index.js';
+import { calculerFolio, lignesBrouillardDuFolio, JOURNAL_OM } from '../utils/caisseFolio.js';
 import { getUserPosteCodes, getPosteHoldersForAssignment } from '../utils/posteResolver.js';
 import { createWorkflowForDocument } from '../utils/workflowEngine.js';
 import { decryptSecret } from '../utils/secretBox.js';
@@ -23,7 +25,7 @@ import { montantPc, datePc } from '../utils/pieceCaisseSage.js';
 import { estXls, lireXls } from '../utils/xlsLecture.js';
 import {
   calculer, recettesSage, rapprocherRecettesSage, lireClasseur, feuillesExcelJs, parseMontant, moisPrecedent,
-  nbJours, isoJour, libelleMois, JOURNAL_RECETTES, COMPTE_CAISSE,
+  nbJours, isoJour, joursDuMois, libelleMois, JOURNAL_RECETTES, COMPTE_CAISSE,
 } from '../utils/brouillardCaisse.js';
 import { buildBrouillardPdf, brouillardSignatureLabels, brouillardTitre } from '../utils/brouillardCaissePdf.js';
 
@@ -99,13 +101,14 @@ async function soldeMoisPrecedent(tenantId, annee, mois) {
 
 // ── Sage ────────────────────────────────────────────────────────────────────
 
-async function withSage(tenantId, fn) {
+export async function withSage(tenantId, fn) {
   const row = await TenantIntegration.findOne({ where: { tenantId, kind: 'sage' } });
   if (!row) throw httpError(400, 'Connexion Sage non réglée (Paramètres › Intégrations).');
   const config = { ...SAGE_DEFAULTS, ...row.config };
   const opts = {
     journal: String(config.caisseRecetteJournal || JOURNAL_RECETTES).trim(),
     compte: String(config.caisseDepenseCompte || COMPTE_CAISSE).trim(),
+    journalOm: String(config.caisseOmJournal || JOURNAL_OM).trim(),
   };
   const pool = await openSagePool(config, decryptSecret(row.secretEncrypted));
   try { return await fn(pool, opts); } finally { await pool.close().catch(() => {}); }
@@ -125,6 +128,58 @@ async function actualiserRecettes(tenantId, m) {
   return { crees: aCreer.length, modifiees: aModifier.length, supprimees: aSupprimer.length };
 }
 
+// ── Folios journaliers signés → brouillard ─────────────────────────────────
+
+const docEtat = (status) => (status === 'approved' ? 'signe' : status === 'rejected' ? 'refuse' : 'en_signature');
+
+/** Folios du mois → { date: { id, etat, documentId } } (etat : ouvert, en_signature, signe, refuse). */
+export async function foliosDuMois(tenantId, annee, mois) {
+  const du = isoJour(annee, mois, 1), au = isoJour(annee, mois, nbJours(annee, mois));
+  const folios = await CaisseFolio.findAll({ where: { tenantId, date: { [Op.between]: [du, au] } }, attributes: ['id', 'date', 'statut', 'documentId'] });
+  const docs = new Map((await Document.findAll({ where: { tenantId, id: folios.map((f) => f.documentId).filter(Boolean) }, attributes: ['id', 'status', 'filePath'] })).map((d) => [d.id, d]));
+  const out = {};
+  for (const f of folios) {
+    const d = f.documentId ? docs.get(f.documentId) : null;
+    out[f.date] = { id: f.id, etat: f.statut === 'envoye' && d ? docEtat(d.status) : 'ouvert', documentId: f.documentId || null, filePath: d?.filePath || null };
+  }
+  return out;
+}
+
+/** 1er jour où la caisse a tenu ses folios dans la GED (avant : folios papier). */
+const debutFolios = async (tenantId) => (await CaisseFolio.min('date', { where: { tenantId } })) || null;
+
+/**
+ * Reprend dans le brouillard (mois ouvert) chaque folio signé par le DG :
+ * « Recette du JJ » (rubriques Sage − OM), recettes manuelles, dépenses.
+ * La lecture de la compta Sage (CAI1) ne touche plus ces jours.
+ */
+export async function synchroniserFolios(tenantId, m) {
+  if (m.statut !== 'ouvert') return 0;
+  const folios = await foliosDuMois(tenantId, m.annee, m.mois);
+  const existantes = await BrouillardLigne.findAll({ where: { tenantId, moisId: m.id, origine: 'folio' }, attributes: ['id', 'folioId', 'date'] });
+  const signes = new Map(Object.entries(folios).filter(([, f]) => f.etat === 'signe').map(([date, f]) => [f.id, date]));
+  // Lignes d'un folio qui n'est plus signé (supprimé par le superadmin)
+  const orphelines = existantes.filter((l) => !signes.has(l.folioId)).map((l) => l.id);
+  if (orphelines.length) await BrouillardLigne.destroy({ where: { id: orphelines, tenantId } });
+  const dejaRepris = new Set(existantes.map((l) => l.folioId));
+  let n = 0;
+  for (const [folioId, date] of signes) {
+    if (dejaRepris.has(folioId)) continue;
+    const f = await CaisseFolio.findOne({ where: { id: folioId, tenantId } });
+    const lignes = await CaisseFolioLigne.findAll({ where: { tenantId, folioId } });
+    const calc = calculerFolio(f, lignes.map((l) => ({ type: l.type, libelle: l.libelle, piece: l.piece, montant: Number(l.montant), documentId: l.documentId, ordre: l.ordre })));
+    await BrouillardLigne.destroy({ where: { tenantId, moisId: m.id, date, origine: 'sage' } });
+    // Une pièce de caisse déjà saisie à la main dans le brouillard n'est pas reprise deux fois
+    const pcs = (await BrouillardLigne.findAll({ where: { tenantId, documentId: { [Op.ne]: null } }, attributes: ['documentId'] })).map((l) => l.documentId);
+    for (const l of lignesBrouillardDuFolio(date, calc)) {
+      const documentId = l.documentId && !pcs.includes(l.documentId) ? l.documentId : null;
+      await BrouillardLigne.create({ ...l, documentId, tenantId, moisId: m.id, date, origine: 'folio', folioId, saisiParNom: `Folio signé (${f.caissierNom || 'caisse'})` });
+    }
+    n += 1;
+  }
+  return n;
+}
+
 // ── Réponse « mois » ────────────────────────────────────────────────────────
 
 async function documentDu(tenantId, m) {
@@ -137,8 +192,9 @@ async function moisJson(req, m, extra = {}) {
   const lignes = (await lignesDu(req.tenantId, m.id)).map(ligneJson);
   const calcul = calculer(m, lignes);
   const document = await documentDu(req.tenantId, m);
+  const folios = Object.fromEntries(Object.entries(await foliosDuMois(req.tenantId, m.annee, m.mois)).map(([d, f]) => [d, { id: f.id, etat: f.etat, documentId: f.documentId }]));
   return {
-    success: true, existe: true, droits: req.droitsBrouillard,
+    success: true, existe: true, droits: req.droitsBrouillard, folios, debutFolios: await debutFolios(req.tenantId),
     mois: {
       id: m.id, annee: m.annee, mois: m.mois, libelle: libelleMois(m.annee, m.mois), soldeOuverture: Number(m.soldeOuverture),
       caissierNom: m.caissierNom, statut: m.statut, sageLuAt: m.sageLuAt, importeDe: m.importeDe, clotureAt: m.clotureAt, clotureParNom: m.clotureParNom,
@@ -157,6 +213,7 @@ export const getMois = guard(async (req, res) => {
       soldePropose: await soldeMoisPrecedent(req.tenantId, annee, mois),
     });
   }
+  await synchroniserFolios(req.tenantId, m);
   // Recettes Sage actualisées à l'ouverture de la page (au plus toutes les 10 min)
   let sage = null;
   const force = req.query.sage === '1';
@@ -188,6 +245,7 @@ export const creerMois = guard(async (req, res) => {
     tenantId: req.tenantId, annee, mois, soldeOuverture: solde, caissierNom: clean(req.body?.caissierNom, 150) || fullName(req.user),
   });
   audit(req, 'BROUILLARD_CREATION', m.id, { annee, mois, soldeOuverture: solde });
+  await synchroniserFolios(req.tenantId, m);
   let sage = null;
   try { sage = { ok: true, ...(await actualiserRecettes(req.tenantId, m)) }; } catch (err) { sage = { ok: false, message: err.message || 'Sage injoignable.' }; }
   res.status(201).json(await moisJson(req, m, { sage }));
@@ -214,13 +272,15 @@ export const majMois = guard(async (req, res) => {
 // ── Lignes ──────────────────────────────────────────────────────────────────
 
 /** Pièce de caisse de la GED reprise sur une ligne : contrôle et valeurs par défaut. */
-async function pieceCaisse(req, documentId, ligneId = null) {
+export async function pieceCaisse(req, documentId, ligneId = null) {
   if (!UUID.test(String(documentId))) throw httpError(400, 'Pièce de caisse introuvable.');
   const d = await Document.findOne({ where: { id: documentId, tenantId: req.tenantId, category: PC_CATEGORY }, attributes: ['id', 'status', 'metadata', 'createdAt'] });
   if (!d) throw httpError(400, 'Pièce de caisse introuvable.');
   if (d.status === 'rejected') throw httpError(400, 'Cette pièce de caisse a été rejetée.');
   const deja = await BrouillardLigne.findOne({ where: { tenantId: req.tenantId, documentId, ...(ligneId ? { id: { [Op.ne]: ligneId } } : {}) }, include: [{ model: BrouillardMois, as: 'moisRef', attributes: ['annee', 'mois'] }] });
   if (deja) throw httpError(409, `Cette pièce de caisse est déjà dans le brouillard (${deja.date.split('-').reverse().join('/')}).`);
+  const dejaFolio = await CaisseFolioLigne.findOne({ where: { tenantId: req.tenantId, documentId, ...(ligneId ? { id: { [Op.ne]: ligneId } } : {}) }, include: [{ model: CaisseFolio, as: 'folio', attributes: ['date'] }] });
+  if (dejaFolio) throw httpError(409, `Cette pièce de caisse est déjà sur le folio du ${dejaFolio.folio.date.split('-').reverse().join('/')}.`);
   const md = d.metadata || {};
   return {
     montant: montantPc(md), numero: md.numero || null,
@@ -269,6 +329,7 @@ async function chargerLigne(req) {
   const m = await chargerMois(req, l.moisId);
   exigerOuvert(m);
   if (l.origine === 'sage') throw httpError(400, 'La recette du jour vient de Sage : elle se corrige dans Sage (journal CAI1), puis « Actualiser Sage ».');
+  if (l.origine === 'folio') throw httpError(400, 'Cette ligne vient du folio du jour signé par le DG : elle ne se modifie pas ici.');
   return { l, m };
 }
 
@@ -295,6 +356,11 @@ export const supprimerLigne = guard(async (req, res) => {
 export const piecesCaisse = guard(async (req, res) => {
   const m = await chargerMois(req, req.params.id);
   const date = isoDate(req.query.date) ? req.query.date : today();
+  res.json({ success: true, moisId: m.id, ...(await piecesCaisseDuJour(req, date)) });
+});
+
+/** PC de la GED datées du jour et des 7 jours avant, avec la ligne qui les a déjà reprises. */
+export async function piecesCaisseDuJour(req, date) {
   const from = new Date(Date.parse(`${date}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
   const docs = await Document.findAll({
     where: {
@@ -305,6 +371,9 @@ export const piecesCaisse = guard(async (req, res) => {
   });
   const ids = docs.map((d) => d.id);
   const reprises = new Map((await BrouillardLigne.findAll({ where: { tenantId: req.tenantId, documentId: ids }, attributes: ['documentId', 'date'] })).map((l) => [l.documentId, l.date]));
+  for (const l of await CaisseFolioLigne.findAll({ where: { tenantId: req.tenantId, documentId: ids }, attributes: ['documentId'], include: [{ model: CaisseFolio, as: 'folio', attributes: ['date'] }] })) {
+    if (!reprises.has(l.documentId)) reprises.set(l.documentId, l.folio?.date || null);
+  }
   const pcs = [];
   for (const d of docs) {
     const md = d.metadata || {};
@@ -318,8 +387,8 @@ export const piecesCaisse = guard(async (req, res) => {
     });
   }
   pcs.sort((a, b) => (a.date === b.date ? 0 : a.date < b.date ? 1 : -1));
-  res.json({ success: true, date, from, moisId: m.id, pieces: pcs });
-});
+  return { date, from, pieces: pcs };
+}
 
 // POST /api/brouillard-caisse/:id/sage — relire les recettes dans Sage
 export const actualiserSage = guard(async (req, res) => {
@@ -334,7 +403,19 @@ export const actualiserSage = guard(async (req, res) => {
 
 async function pdfDuMois(req, m) {
   const calcul = calculer(m, (await lignesDu(req.tenantId, m.id)).map(ligneJson));
-  return buildBrouillardPdf({ annee: m.annee, mois: m.mois, caissierNom: m.caissierNom, statut: m.statut }, calcul);
+  const signes = Object.entries(await foliosDuMois(req.tenantId, m.annee, m.mois)).filter(([, f]) => f.etat === 'signe' && f.filePath).sort(([a], [b]) => (a < b ? -1 : 1));
+  const out = await buildBrouillardPdf({ annee: m.annee, mois: m.mois, caissierNom: m.caissierNom, statut: m.statut }, calcul, { joursFolioSigne: new Set(signes.map(([d]) => d)) });
+  if (!signes.length) return out;
+  // Folios signés par le DG joints tels quels (avec leur signature)
+  const pdf = await PDFDocument.load(out.buffer);
+  for (const [, f] of signes) {
+    try {
+      const src = await PDFDocument.load(await fs.readFile(path.resolve(process.cwd(), f.filePath)), { ignoreEncryption: true });
+      for (const pg of await pdf.copyPages(src, src.getPageIndices())) pdf.addPage(pg);
+    } catch (err) { console.error('Brouillard : folio signé illisible', f.filePath, err.message); }
+  }
+  const buffer = Buffer.from(await pdf.save({ useObjectStreams: false }));
+  return { ...out, buffer, pageCount: pdf.getPageCount() };
 }
 
 // GET /api/brouillard-caisse/:id/pdf — aperçu (ou document signé s'il existe)
@@ -346,10 +427,10 @@ export const getPdf = guard(async (req, res) => {
   res.send(buffer);
 });
 
-/** Circuit : Comptable → Directeur (titulaires des postes ; choix si plusieurs). */
-async function circuit(selections = {}) {
+/** Circuit : le Directeur seul (titulaires du poste ; choix si plusieurs). */
+export async function circuit(selections = {}) {
   const steps = [];
-  for (const [key, label, poste] of [['comptable', 'Comptable', 'comptable'], ['dg', 'Directeur', 'dg']]) {
+  for (const [key, label, poste] of [['dg', 'Directeur', 'dg']]) {
     const holders = (await getPosteHoldersForAssignment(poste)).map((u) => ({ id: u.id, name: fullName(u) }));
     if (!holders.length) return { error: `Aucun titulaire du poste « ${label} » : attribuez-le dans Administration › Postes.` };
     const chosenId = holders.length === 1 ? holders[0].id : (holders.some((h) => h.id === selections[key]) ? selections[key] : null);
@@ -371,6 +452,18 @@ export const soumettre = guard(async (req, res) => {
   const dernierJour = isoJour(m.annee, m.mois, nbJours(m.annee, m.mois));
   if (today() <= dernierJour && !req.body?.avantFinDuMois) {
     throw httpError(400, `Le mois n’est pas terminé (dernier jour : ${dernierJour.split('-').reverse().join('/')}). Confirmez pour clôturer quand même.`);
+  }
+  // Tous les folios du mois doivent être signés par le DG (depuis que la caisse les tient dans la GED)
+  await synchroniserFolios(req.tenantId, m);
+  const debut = await debutFolios(req.tenantId);
+  if (debut) {
+    const folios = await foliosDuMois(req.tenantId, m.annee, m.mois);
+    const fin = [dernierJour, today()].sort()[0];
+    const manquants = joursDuMois(m.annee, m.mois).filter((d) => d >= debut && d <= fin && folios[d]?.etat !== 'signe');
+    if (manquants.length) {
+      const liste = manquants.map((d) => Number(d.slice(8))).join(', ');
+      throw httpError(409, `Folios pas encore signés par le DG : ${manquants.length > 1 ? 'jours' : 'jour'} ${liste}. Le brouillard du mois part quand tous les folios sont signés.`);
+    }
   }
   const c = await circuit(req.body?.selections || {});
   if (c.error) throw httpError(400, c.error);

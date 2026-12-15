@@ -44,7 +44,7 @@ import PhpPatientCompteSage from './PhpPatientCompteSage.js';
 import PhpPatientDme from './PhpPatientDme.js';
 import PhpDmeDocument from './PhpDmeDocument.js';
 import { CaisseSeance, CaisseMouvement } from './CaissePermanence.js';
-import { BrouillardMois, BrouillardLigne } from './BrouillardCaisse.js';
+import { BrouillardMois, BrouillardLigne, CaisseFolio, CaisseFolioLigne } from './BrouillardCaisse.js';
 import BonPriseEnCharge from './BonPriseEnCharge.js';
 import ConsultationPHP from './ConsultationPHP.js';
 import HospitalisationPHP from './HospitalisationPHP.js';
@@ -146,6 +146,8 @@ const db = {
   CaisseSeance,
   CaisseMouvement,
   BrouillardMois,
+  CaisseFolio,
+  CaisseFolioLigne,
   BrouillardLigne,
   BonPriseEnCharge,
   ConsultationPHP,
@@ -350,6 +352,8 @@ export {
   CaisseSeance,
   CaisseMouvement,
   BrouillardMois,
+  CaisseFolio,
+  CaisseFolioLigne,
   BrouillardLigne,
   BonPriseEnCharge,
   ConsultationPHP,
