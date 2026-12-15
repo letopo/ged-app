@@ -71,7 +71,7 @@ function Kpi({ icon: Icon, label, value, sub, color = 'var(--fg)', active, onCli
   );
 }
 
-// Ordonnances et bulletins signés du DME : ouverture en PDF (un ou plusieurs à la suite)
+// Ordonnances signées et bulletins (signés ou non) du DME : ouverture en PDF (un ou plusieurs à la suite)
 const ouvrirDocsDme = (docs, title, t) => showPdfPreview({
   title, fileName: docs.length === 1 ? `${docs[0].type}-${docs[0].dmeId}.pdf` : 'documents-dme.pdf',
   load: () => sageBlAPI.documentsDmePdf(docs.map(d => d.cle)).then(r => r.data),
@@ -84,7 +84,8 @@ function DocDmeChip({ d, t }) {
       style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '3px 8px', fontSize: 11.5, borderRadius: 999, cursor: 'pointer',
         border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg)', maxWidth: '100%' }}>
       <Icon size={12} style={{ color: d.type === 'ordonnance' ? 'var(--brand)' : 'var(--success)', flex: 'none' }} />
-      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.titre}</span>
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.titre.replace(/ · non signé$/, '')}</span>
+      {d.type === 'bulletin' && !d.signeLe && <span style={{ color: 'var(--warning)', fontWeight: 600, flex: 'none' }}>{t('non signé')}</span>}
       <span style={{ color: 'var(--fg-subtle)', flex: 'none' }}>{fmtDate(String(d.date).slice(0, 10))}</span>
     </button>
   );
@@ -112,7 +113,7 @@ function BpcDetail({ bpc, t, onPrepared, onOpenTab }) {
     sageBlAPI.bpcFactures(bpc.patient.compteTiers, bpc.start, bpc.end)
       .then(r => setFactured(r.data.factures))
       .catch(() => setFactured([]));
-    // Ordonnances et bulletins signés du DME qui vont avec chaque BL
+    // Ordonnances signées et bulletins du DME qui vont avec chaque BL
     if (avecDme) {
       sageBlAPI.documentsDme(bpc.patient.compteTiers, bpc.patient.nom, bpc.bl)
         .then(r => setDme(r.data))
@@ -149,13 +150,13 @@ function BpcDetail({ bpc, t, onPrepared, onOpenTab }) {
       {avecDme && (
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 10, fontSize: 12, color: 'var(--fg-muted)' }}>
           <FileText size={13} style={{ color: 'var(--brand)' }} />
-          {!dme ? <span><Loader size={12} className="animate-spin" style={{ verticalAlign: -2 }} /> {t('Recherche des documents signés dans le DME…')}</span>
+          {!dme ? <span><Loader size={12} className="animate-spin" style={{ verticalAlign: -2 }} /> {t('Recherche des documents dans le DME…')}</span>
             : dme.erreur ? <span style={{ color: 'var(--warning)' }}>{dme.erreur}</span>
             : !dme.patient ? <span>{t(STATUT_DME[dme.statut] || 'Patient introuvable dans le DME.')}</span>
-            : !dme.documents.length ? <span>{t('Aucune ordonnance ni aucun bulletin signé dans le DME pour ces BL (dossier DME {{d}}).', { d: dme.patient.dossier || '—' })}</span>
+            : !dme.documents.length ? <span>{t('Aucune ordonnance signée ni aucun bulletin d’examens dans le DME pour ces BL (dossier DME {{d}}).', { d: dme.patient.dossier || '—' })}</span>
             : <>
-                <span>{t('{{n}} document(s) signé(s) du DME pour ces BL (dossier {{d}})', { n: dme.documents.length, d: dme.patient.dossier || '—' })}</span>
-                <button type="button" style={{ display: 'inline-flex', alignItems: 'center', height: 28, padding: '0 9px', fontSize: 12, borderRadius: 'var(--radius-2)', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg)', cursor: 'pointer' }} onClick={() => ouvrirDocsDme(dme.documents, t('Documents signés du DME'), t)}>{t('Tout ouvrir')}</button>
+                <span>{t('{{n}} document(s) du DME pour ces BL (dossier {{d}})', { n: dme.documents.length, d: dme.patient.dossier || '—' })}</span>
+                <button type="button" style={{ display: 'inline-flex', alignItems: 'center', height: 28, padding: '0 9px', fontSize: 12, borderRadius: 'var(--radius-2)', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg)', cursor: 'pointer' }} onClick={() => ouvrirDocsDme(dme.documents, t('Documents du DME'), t)}>{t('Tout ouvrir')}</button>
               </>}
         </div>
       )}

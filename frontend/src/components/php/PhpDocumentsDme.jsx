@@ -1,6 +1,6 @@
 // frontend/src/components/php/PhpDocumentsDme.jsx
 // Fiche Patient PHP › « Documents signés du DME » (14/12/2026) : ordonnances et
-// bulletins d'examens signés dans le DME, rangés automatiquement dans la fiche
+// bulletins d'examens (signés ou non, 14/12) du DME, rangés automatiquement dans la fiche
 // (copies refaites par la GED en attendant le PDF officiel du DME).
 import { useCallback, useEffect, useState } from 'react';
 import { Loader, FileText, RefreshCw, FlaskConical, Pill } from 'lucide-react';
@@ -48,9 +48,9 @@ export default function PhpDocumentsDme({ patientId, t = (s) => s }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
         <FileText size={13} style={{ color: 'var(--brand)' }} />
         <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--fg-muted)', margin: 0, flex: 1 }}>
-          {t('Documents signés du DME')}{docs?.length ? ` (${docs.length})` : ''}
+          {t('Documents du DME')}{docs?.length ? ` (${docs.length})` : ''}
         </h3>
-        <button type="button" onClick={actualiser} disabled={actualisation} title={t('Récupérer les nouveaux documents signés')}
+        <button type="button" onClick={actualiser} disabled={actualisation} title={t('Récupérer les nouveaux documents du DME')}
           style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--fg-muted)', padding: 2 }}>
           {actualisation ? <Loader size={13} className="animate-spin" /> : <RefreshCw size={13} />}
         </button>
@@ -60,7 +60,7 @@ export default function PhpDocumentsDme({ patientId, t = (s) => s }) {
       {!docs && !erreur && <p className="text-xs" style={{ margin: 0, color: 'var(--fg-subtle)' }}>{t('Chargement…')}</p>}
       {docs && !docs.length && !erreur && (
         <p className="text-xs" style={{ margin: 0, color: 'var(--fg-muted)' }}>
-          {t('Aucune ordonnance ni aucun bulletin signé dans le DME pour ce patient (la fiche DME doit être confirmée).')}
+          {t('Aucune ordonnance signée ni aucun bulletin d’examens dans le DME pour ce patient (la fiche DME doit être confirmée).')}
         </p>
       )}
 
@@ -85,7 +85,7 @@ export default function PhpDocumentsDme({ patientId, t = (s) => s }) {
                 <span style={{ minWidth: 0, flex: 1 }}>
                   <span className="text-xs font-semibold" style={{ display: 'block', color: 'var(--fg)', overflowWrap: 'anywhere' }}>{d.titre}</span>
                   <span className="text-xs" style={{ color: 'var(--fg-muted)' }}>
-                    {fmt(d.dateDocument)}{d.signataire ? ` · ${d.signataire}` : ''} · {t('signé le')} {fmt(d.signeLe)}
+                    {fmt(d.dateDocument)}{d.signataire ? ` · ${d.signataire}` : ''} · {d.signeLe ? `${t('signé le')} ${fmt(d.signeLe)}` : <span style={{ color: 'var(--warning)', fontWeight: 600 }}>{t('non signé')}</span>}
                     {d.etat === 'annule' ? ` · ${t('annulé ensuite dans le DME')}` : ''}
                     {d.source === 'dme' ? ` · ${t('PDF officiel du DME')}` : ''}
                   </span>
@@ -100,7 +100,7 @@ export default function PhpDocumentsDme({ patientId, t = (s) => s }) {
             </button>
           )}
           <p className="text-xs" style={{ margin: '6px 0 0', color: 'var(--fg-subtle)' }}>
-            {t('Copies refaites par la GED à partir des données signées du DME.')}
+            {t('Copies refaites par la GED à partir des données du DME. Un bulletin « non signé » est mis à jour quand le médecin le signe.')}
           </p>
         </>
       )}

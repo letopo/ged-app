@@ -68,7 +68,7 @@ export async function patientDuCompte(conn, compte, nomSage) {
   return { statut: m.statut, patient: ['trouve', 'trouve_nom'].includes(m.statut) ? m.patient : null };
 }
 
-/** Ordonnances et bulletins SIGNÉS du patient créés entre deux dates (incluses). */
+/** Ordonnances SIGNÉES et bulletins (signés ou non) du patient créés entre deux dates (incluses). */
 export async function documentsSignesPeriode(conn, dmePatientId, from, to) {
   const [ords] = await conn.query(
     `SELECT o.id, o.date_creation, o.signed_at, o.type_ordonnance, JSON_LENGTH(o.sceau_donnees, '$.lignes') AS n_sceau,
@@ -79,9 +79,9 @@ export async function documentsSignesPeriode(conn, dmePatientId, from, to) {
       ORDER BY o.date_creation`, [dmePatientId, from, to],
   );
   const [buls] = await conn.query(
-    `SELECT id, type, examens, date_creation, COALESCE(date_signature, date_creation) AS signe_le
+    `SELECT id, type, examens, date_creation, IF(signe = 1, COALESCE(date_signature, date_creation), NULL) AS signe_le
        FROM bulletins_examens
-      WHERE patient_id = ? AND signe = 1 AND date_creation >= ? AND date_creation < ? + INTERVAL 1 DAY
+      WHERE patient_id = ? AND date_creation >= ? AND date_creation < ? + INTERVAL 1 DAY
       ORDER BY date_creation`, [dmePatientId, from, to],
   );
   return [
@@ -93,7 +93,7 @@ export async function documentsSignesPeriode(conn, dmePatientId, from, to) {
     ...buls.map((b) => {
       const ex = listeExamens(b.examens);
       return { type: 'bulletin', dmeId: b.id, sousType: b.type === 'imagerie' ? 'imagerie' : 'laboratoire', date: b.date_creation, signeLe: b.signe_le,
-        titre: `Bulletin d'examens (${b.type === 'imagerie' ? 'imagerie' : 'laboratoire'})${ex.length ? ` · ${ex.slice(0, 3).join(', ')}${ex.length > 3 ? '…' : ''}` : ''}` };
+        titre: `Bulletin d'examens (${b.type === 'imagerie' ? 'imagerie' : 'laboratoire'})${ex.length ? ` · ${ex.slice(0, 3).join(', ')}${ex.length > 3 ? '…' : ''}` : ''}${b.signe_le ? '' : ' · non signé'}` };
     }),
   ];
 }
@@ -120,7 +120,9 @@ export async function documentsPourBls(conn, { compte, nomSage, bls }) {
  */
 export async function pdfDuDocument(conn, tenantId, type, dmeId) {
   const range = await PhpDmeDocument.findOne({ where: { tenantId, type, dmeId } });
-  if (range) {
+  // Bulletin rangé non signé : il a pu changer (ou être signé) depuis, on le refait
+  const perime = range && range.source !== 'dme' && type === 'bulletin' && !range.signeLe;
+  if (range && !perime) {
     const buf = await fs.readFile(resolveStoredFile(range.filePath)).catch(() => null);
     if (buf) return buf;
   }

@@ -144,14 +144,15 @@ export async function lireOrdonnance(conn, id) {
   };
 }
 
-/** Données d'un bulletin d'examens signé, prêtes pour le PDF. */
+/** Données d'un bulletin d'examens, signé ou non, prêtes pour le PDF. */
 export async function lireBulletin(conn, id) {
   const [[b]] = await conn.query(
     `SELECT id, patient_id, medecin_id, signe_par, type, profession, service, chambre, lit, renseignements, resultats, examens,
             date_creation, date_signature, signe, signature_data, statut
        FROM bulletins_examens WHERE id = ?`, [id],
   );
-  if (!b || Number(b.signe) !== 1) return null;
+  if (!b) return null;
+  const signe = Number(b.signe) === 1;
   const p = await patientDme(conn, b.patient_id);
   const signataireId = b.signe_par || b.medecin_id;
   const users = await utilisateursDme(conn, [signataireId]);
@@ -162,7 +163,10 @@ export async function lireBulletin(conn, id) {
     numero: b.id,
     type: b.type === 'imagerie' ? 'imagerie' : 'laboratoire',
     dateCreation: b.date_creation,
-    signeLe: b.date_signature || b.date_creation,
+    // Bulletin pas encore signé par le médecin : gardé quand même, marqué « non signé »
+    signe,
+    statut: b.statut || null,
+    signeLe: signe ? (b.date_signature || b.date_creation) : null,
     patient: { nom: propre(p?.nom).toUpperCase(), prenom: propre(p?.prenom), age, ageEnviron: environ, sexe: libelleSexe(p?.sexe), profession: propre(b.profession || p?.profession) || null },
     service: propre(b.service) || null,
     chambre: propre(b.chambre) || null,
@@ -173,7 +177,7 @@ export async function lireBulletin(conn, id) {
     signataire: users.get(signataireId) || null,
     // Les images enregistrées sur le disque du DME (signature_path, cachet_path)
     // ne sont pas lisibles par la base : seule l'image gardée dans la base sert.
-    signatureImage: b.signature_data && b.signature_data.startsWith('data:image') ? b.signature_data : null,
+    signatureImage: signe && b.signature_data && b.signature_data.startsWith('data:image') ? b.signature_data : null,
   };
 }
 
@@ -185,7 +189,8 @@ export function titreOrdonnance(o) {
 }
 export function titreBulletin(b) {
   const ex = b.examens.slice(0, 4).join(', ') + (b.examens.length > 4 ? '…' : '');
-  return `Bulletin d'examens (${b.type})${ex ? ` · ${ex}` : ''}`.slice(0, 200);
+  const suffixe = b.signe === false ? ' · non signé' : '';
+  return `Bulletin d'examens (${b.type})${ex ? ` · ${ex}` : ''}`.slice(0, 200 - suffixe.length) + suffixe;
 }
 
 /** Empreinte des données qui figurent sur le document (pour le refaire si elles changent). */
@@ -204,7 +209,11 @@ async function ecrireFichier(rel, buf) {
   await fs.rename(tmp, abs);
 }
 
-/** Liste des documents signés dans le DME pour ces fiches DME. */
+/**
+ * Liste des documents du DME pour ces fiches DME : ordonnances signées,
+ * bulletins d'examens signés ou non (un bulletin non signé est refait quand il
+ * change : `hash` résume ce qui figure dessus).
+ */
 async function documentsSignes(conn, dmePatientIds) {
   const out = [];
   for (const ids of morceaux(dmePatientIds, 500)) {
@@ -214,12 +223,17 @@ async function documentsSignes(conn, dmePatientIds) {
     );
     for (const o of ords) out.push({ type: 'ordonnance', dmeId: o.id, dmePatientId: o.patient_id, signeLe: o.signed_at, hash: o.signature_hash || null, annule: o.statut === 'ANNULEE' });
     const [buls] = await conn.query(
-      'SELECT id, patient_id, COALESCE(date_signature, date_creation) AS date_signature FROM bulletins_examens WHERE signe = 1 AND patient_id IN (?)', [ids],
+      `SELECT id, patient_id, IF(signe = 1, COALESCE(date_signature, date_creation), NULL) AS signe_le, ${MARQUE_BULLETIN} AS marque
+         FROM bulletins_examens WHERE patient_id IN (?)`, [ids],
     );
-    for (const b of buls) out.push({ type: 'bulletin', dmeId: b.id, dmePatientId: b.patient_id, signeLe: b.date_signature, hash: null, annule: false });
+    for (const b of buls) out.push({ type: 'bulletin', dmeId: b.id, dmePatientId: b.patient_id, signeLe: b.signe_le, hash: b.marque, annule: false });
   }
   return out;
 }
+
+/** Résumé des données d'un bulletin (signé ou non) : il change quand le bulletin change. */
+const MARQUE_BULLETIN = `MD5(CONCAT_WS('|', signe, statut, date_signature, type, examens, renseignements, resultats,
+  profession, service, chambre, lit, LENGTH(signature_data), medecin_id, signe_par))`;
 
 /** Fabrique et enregistre le PDF d'un document ; renvoie la ligne enregistrée. */
 async function rangerDocument(conn, tenantId, patientId, doc, existant) {
@@ -233,7 +247,8 @@ async function rangerDocument(conn, tenantId, patientId, doc, existant) {
     dateDocument: d.dateCreation,
     signeLe: d.signeLe,
     signataire: (doc.type === 'ordonnance' ? d.medecin?.nom : d.signataire?.nom) || null,
-    signatureHash: doc.type === 'ordonnance' ? d.signatureHash : null,
+    // Bulletin : pas d'empreinte de signature dans le DME, on garde le résumé de ses données
+    signatureHash: doc.type === 'ordonnance' ? d.signatureHash : (doc.hash || null),
     etat: doc.annule ? 'annule' : 'valide',
   };
   if (existant && existant.empreinteDonnees === emp) {
@@ -252,7 +267,7 @@ const enCours = new Map(); // tenantId → état de la récupération en cours
 const dernier = new Map(); // tenantId → résultat de la dernière récupération
 
 /**
- * Range dans les fiches PHP les documents signés du DME.
+ * Range dans les fiches PHP les documents du DME (ordonnances signées, bulletins signés ou non).
  * - `patientId` : seulement ce patient (bouton de la fiche) ;
  * - `max` : nombre de PDF à fabriquer au plus (le reste attend le passage suivant).
  * → { disponible, raison?, patients, signes, nouveaux, refaits, annules, retires, restants, erreurs, at }
@@ -391,7 +406,7 @@ async function tick() {
 }
 
 export function startDmeDocumentsSync() {
-  console.log('[Documents DME] ⏰ Ordonnances et bulletins signés du DME rangés dans les fiches PHP (toutes les heures, rattrapage la nuit).');
+  console.log('[Documents DME] ⏰ Ordonnances signées et bulletins du DME rangés dans les fiches PHP (toutes les heures, rattrapage la nuit).');
   setTimeout(tick, 5 * 60_000);
   setInterval(tick, 15 * 60_000);
 }
