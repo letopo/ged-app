@@ -2,7 +2,8 @@
 // Finances › Folio de caisse (15/12/2026) : le folio du jour de la caissière, sur le
 // modèle papier « CAISSE DU JJ MM AAAA ». Recettes par rubrique lues dans Sage
 // Gescom (CAI1 + OM), recettes manuelles et dépenses (ou pièces de caisse de la
-// GED), payements OM, versement net ; envoyé au DG pour signature. Une fois
+// GED), payements OM, versements déjà faits (ex. la pharmacie au DG le
+// week-end), versement net ; envoyé au DG pour signature. Une fois
 // signé, le folio est repris dans le brouillard mensuel de la comptable.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -74,6 +75,28 @@ function ChampOm({ valeur, onSave, actif, t }) {
   );
 }
 
+// Ajout d'un versement déjà fait ailleurs (ex. la pharmacie qui verse au DG le week-end) :
+// il se déduit du versement net comme les payements OM.
+function AjoutVersement({ onSave, busy, onCancel, t }) {
+  const [libelle, setLibelle] = useState(() => t('Versement pharmacie au DG'));
+  const [montant, setMontant] = useState('');
+  const ok = libelle.trim() && Number(montant.replace(/\s/g, '')) > 0;
+  const valider = () => { if (ok) onSave({ libelle: libelle.trim(), montant: Number(montant.replace(/\s/g, '')) }); };
+  return (
+    <tr>
+      <td style={td} />
+      <td style={td}><input autoFocus value={libelle} onChange={(e) => setLibelle(e.target.value)} maxLength={120} aria-label={t('Libellé du versement')} style={{ ...input, height: 26, width: '100%' }} /></td>
+      <td style={num}><input value={montant} onChange={(e) => setMontant(e.target.value.replace(/[^\d\s]/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter') valider(); }}
+        inputMode="numeric" placeholder="0" aria-label={t('Montant du versement')} style={{ ...input, height: 26, width: 110, textAlign: 'right' }} /></td>
+      <td style={num} colSpan={2} />
+      <td style={{ ...td, whiteSpace: 'nowrap' }}>
+        <button type="button" style={btn(true, busy || !ok)} disabled={busy || !ok} onClick={valider}>{t('Ajouter')}</button>{' '}
+        <button type="button" style={btn(false)} onClick={onCancel}>{t('Annuler')}</button>
+      </td>
+    </tr>
+  );
+}
+
 export default function FolioCaisse() {
   const { t } = useTranslation();
   const [date, setDate] = useState(todayIso);
@@ -85,6 +108,7 @@ export default function FolioCaisse() {
   const [edition, setEdition] = useState(null);
   const [pcOuvert, setPcOuvert] = useState(false);
   const [envoi, setEnvoi] = useState(false);
+  const [ajoutVersement, setAjoutVersement] = useState(false);
 
   const chargerMois = useCallback(() => {
     caisseFolioAPI.mois(Number(date.slice(0, 4)), Number(date.slice(5, 7))).then((r) => setMois(r.data)).catch(() => setMois(null));
@@ -99,7 +123,7 @@ export default function FolioCaisse() {
     try { appliquer((await caisseFolioAPI.get(date, { sage })).data); } catch (e) { toast.error(errMsg(e, t)); setData(null); } finally { setLoading(false); }
   }, [date, appliquer, t]);
   useEffect(() => { charger(); }, [charger]);
-  useEffect(() => { setAjout(false); setEdition(null); setPcOuvert(false); }, [date]);
+  useEffect(() => { setAjout(false); setEdition(null); setPcOuvert(false); setAjoutVersement(false); }, [date]);
 
   const action = async (fn, msg) => {
     setBusy(true);
@@ -134,6 +158,8 @@ export default function FolioCaisse() {
     try { const r = await caisseFolioAPI.supprimer(f.id); toast.success(r.data?.message || t('Folio supprimé.')); await charger(); } catch (e) { toast.error(errMsg(e, t)); } finally { setBusy(false); }
   };
   const majOm = (champ, v) => action(() => caisseFolioAPI.maj(f.id, { [champ]: v }));
+  const majVersements = (liste, msg) => action(() => caisseFolioAPI.maj(f.id, { versements: liste }), msg);
+  const versements = f?.versements || [];
 
   const tot = data?.totaux;
   const sepIndex = data?.lignes ? data.lignes.findIndex((l) => l.origine !== 'sage') : -1;
@@ -274,6 +300,36 @@ export default function FolioCaisse() {
                     <td style={num} /><td style={num} />{peutModifier && <td style={td} />}
                   </tr>
                 ))}
+                {versements.map((v, i) => (
+                  <tr key={`v${i}`}>
+                    <td style={td} />
+                    <td style={td}>{v.libelle.toUpperCase()}</td>
+                    <td style={num}>
+                      {peutModifier
+                        ? <ChampOm t={t} actif valeur={v.montant} onSave={(m) => majVersements(m > 0 ? versements.map((x, j) => (j === i ? { ...x, montant: m } : x)) : versements.filter((_, j) => j !== i))} />
+                        : fmt(v.montant)}
+                    </td>
+                    <td style={num} /><td style={num} />
+                    {peutModifier && (
+                      <td style={{ ...td, whiteSpace: 'nowrap' }}>
+                        <button type="button" style={iconBtn} title={t('Supprimer')} onClick={() => { if (window.confirm(t('Supprimer « {{l}} » ?', { l: v.libelle }))) majVersements(versements.filter((_, j) => j !== i), t('Versement supprimé.')); }}><Trash2 size={13} /></button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+                {peutModifier && (ajoutVersement
+                  ? <AjoutVersement t={t} busy={busy} onCancel={() => setAjoutVersement(false)}
+                      onSave={async (v) => { if (await majVersements([...versements, v], t('Versement ajouté.'))) setAjoutVersement(false); }} />
+                  : (
+                    <tr>
+                      <td style={td} />
+                      <td style={td} colSpan={ncol - 1}>
+                        <button type="button" onClick={() => setAjoutVersement(true)} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--brand)', cursor: 'pointer', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                          <Plus size={13} />{t('Ajouter un versement (ex. pharmacie au DG le week-end)')}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
                 <tr style={{ background: 'var(--surface-2, transparent)' }}>
                   <td style={td} /><td style={{ ...td, fontWeight: 700 }}>{t('VERSEMENT NET')}</td>
                   <td style={{ ...num, fontWeight: 700 }}>{fmt(tot.versementRecettes)}</td>
@@ -285,7 +341,7 @@ export default function FolioCaisse() {
           </div>
           {peutModifier && (
             <p style={{ ...small, margin: '8px 0 0' }}>
-              {t('Les recettes viennent de Sage (règlements du jour, caisse et Orange Money). Les payements OM se reprennent de Sage ; corrigez-les si votre cumul diffère.')}
+              {t('Les recettes viennent de Sage (règlements du jour, caisse et Orange Money). Les payements OM se reprennent de Sage ; corrigez-les si votre cumul diffère. Les versements déjà faits (ex. la pharmacie au DG) se déduisent du versement net.')}
               {f.omManuel && <> <button type="button" onClick={() => action(() => caisseFolioAPI.maj(f.id, { omSage: true }), t('OM repris de Sage.'))} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--brand)', cursor: 'pointer', fontSize: 'inherit' }}>{t('Reprendre les OM de Sage')}</button></>}
             </p>
           )}

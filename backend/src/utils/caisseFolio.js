@@ -10,7 +10,9 @@
 //    (vérifié au franc près sur les folios du 10 et du 11/12/2026) ;
 //  - recettes manuelles (retour en caisse…) et dépenses (souvent des pièces de caisse) ;
 //  - TOTAUX CUMULES (le folio part de 0 : la caisse est versée chaque jour),
-//    PAYEMENT OM CAUTION / CLIENTS COMPTANT (= journal OM du jour), VERSEMENT NET.
+//    PAYEMENT OM CAUTION / CLIENTS COMPTANT (= journal OM du jour), versements
+//    déjà faits ailleurs (ex. la pharmacie qui verse au Directeur le week-end),
+//    VERSEMENT NET.
 import sql from 'mssql';
 
 export const JOURNAL_CAISSE = 'CAI1';
@@ -128,12 +130,14 @@ export function calculerFolio(f, lignes) {
   const omCaution = Math.round(Number(f.omCaution) || 0);
   const omClients = Math.round(Number(f.omClients) || 0);
   const om = omCaution + omClients;
+  const versements = (f.versements || []).map((v) => ({ libelle: String(v.libelle || ''), montant: Math.round(Number(v.montant) || 0) })).filter((v) => v.montant);
+  const autresVersements = versements.reduce((s, v) => s + v.montant, 0);
   return {
     lignes: out,
     totaux: {
       recettesSage, recettes, depenses, solde: recettes - depenses,
-      omCaution, omClients, om,
-      versementRecettes: recettes - om, versementNet: recettes - om - depenses,
+      omCaution, omClients, om, versements, autresVersements,
+      versementRecettes: recettes - om - autresVersements, versementNet: recettes - om - autresVersements - depenses,
       recetteCaisse: recettesSage - om, // « Recette du JJ » du brouillard mensuel
     },
   };

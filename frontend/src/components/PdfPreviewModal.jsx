@@ -7,7 +7,7 @@ import React, { useEffect, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { useTranslation } from 'react-i18next';
-import { X, Download, Loader } from 'lucide-react';
+import { X, Download, Loader, Printer } from 'lucide-react';
 import PdfCanvasViewer from './PdfCanvasViewer';
 
 /**
@@ -48,12 +48,33 @@ export default function PdfPreviewModal({ load, title, fileName = 'apercu.pdf', 
     const a = document.createElement('a');
     a.href = url; a.download = fileName; a.click();
   };
+  // Impression directe (15/12/2026) : le PDF est chargé dans un cadre caché et la
+  // boîte d'impression du navigateur s'ouvre ; si le navigateur refuse (ex.
+  // application Android), le PDF s'ouvre à part pour être imprimé depuis là.
+  const print = () => {
+    if (!url) return;
+    document.getElementById('ged-pdf-print-frame')?.remove();
+    const frame = document.createElement('iframe');
+    frame.id = 'ged-pdf-print-frame';
+    frame.title = 'print';
+    Object.assign(frame.style, { position: 'fixed', right: 0, bottom: 0, width: '1px', height: '1px', border: 0, opacity: 0 });
+    frame.onload = () => {
+      setTimeout(() => {
+        try { frame.contentWindow.focus(); frame.contentWindow.print(); } catch { window.open(url, '_blank'); }
+      }, 150);
+    };
+    frame.src = url;
+    document.body.appendChild(frame);
+  };
+  useEffect(() => () => document.getElementById('ged-pdf-print-frame')?.remove(), []);
+
   const iconBtn = { width: 36, height: 36, borderRadius: 10, border: '1px solid rgba(255,255,255,.25)', background: 'transparent', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' };
 
   return ReactDOM.createPortal(
     <div role="dialog" aria-modal="true" aria-label={title} style={{ position: 'fixed', inset: 0, zIndex: 9600, background: '#2b2e31', display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 14px', paddingTop: 'max(10px, env(safe-area-inset-top))', background: '#1f2224', color: '#fff', flexShrink: 0 }}>
         <div style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{title}</div>
+        {url && <button type="button" onClick={print} style={iconBtn} aria-label={t('Imprimer')} title={t('Imprimer')}><Printer size={17} /></button>}
         {url && <button type="button" onClick={download} style={iconBtn} aria-label={t('Télécharger')} title={t('Télécharger')}><Download size={17} /></button>}
         <button type="button" onClick={onClose} style={iconBtn} aria-label={t('Fermer')} title={t('Fermer')}><X size={18} /></button>
       </div>

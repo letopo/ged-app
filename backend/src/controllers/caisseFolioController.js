@@ -80,7 +80,7 @@ async function folioJson(req, f, extra = {}) {
     folio: {
       id: f.id, date: f.date, statut: f.statut, etat, caissierNom: f.caissierNom, sageLuAt: f.sageLuAt,
       omCaution: Number(f.omCaution), omClients: Number(f.omClients), omManuel: f.omManuel, omSage: f.omSage,
-      envoyeAt: f.envoyeAt, envoyeParNom: f.envoyeParNom,
+      versements: f.versements || [], envoyeAt: f.envoyeAt, envoyeParNom: f.envoyeParNom,
     },
     ...calc, document, ...extra,
   };
@@ -144,7 +144,7 @@ export const actualiserSage = guard(async (req, res) => {
   res.json(await folioJson(req, f, { sage }));
 }, { write: true });
 
-// PUT /api/caisse-folio/:id { omCaution?, omClients?, omSage?: true (reprendre Sage), caissierNom? }
+// PUT /api/caisse-folio/:id { omCaution?, omClients?, omSage?: true (reprendre Sage), versements?: [{ libelle, montant }], caissierNom? }
 export const majFolio = guard(async (req, res) => {
   const f = await chargerFolio(req, req.params.id);
   exigerOuvert(f);
@@ -160,6 +160,16 @@ export const majFolio = guard(async (req, res) => {
       patch[k] = v;
       patch.omManuel = true;
     }
+  }
+  if (b.versements !== undefined) {
+    if (!Array.isArray(b.versements) || b.versements.length > 20) throw httpError(400, 'Versements invalides.');
+    patch.versements = b.versements.map((v) => {
+      const libelle = clean(v?.libelle, 120);
+      const montant = parseMontant(v?.montant);
+      if (!libelle) throw httpError(400, 'Indiquez le libellé du versement (ex. Versement pharmacie au DG).');
+      if (montant == null) throw httpError(400, 'Montant du versement invalide (nombre entier de FCFA).');
+      return { libelle, montant };
+    });
   }
   if (b.caissierNom !== undefined) patch.caissierNom = clean(b.caissierNom, 150);
   await f.update(patch);

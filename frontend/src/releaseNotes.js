@@ -1840,6 +1840,17 @@ const RELEASE_NOTES = [
       'Le folio part en signature au DG ; une fois signé, il est repris automatiquement dans le brouillard du mois de la comptable.',
     ],
   },
+  {
+    id: '2026-12-15-folio-versements-impression',
+    date: '2026-12-15',
+    target: '/folio-caisse',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).some((p) => ['caisse_folio', 'brouillard_caisse'].includes(p))),
+    title: 'Folio : versements et impression',
+    items: [
+      'Folio de caisse : « Ajouter un versement » sous les payements OM (ex. la pharmacie qui verse au DG le week-end) ; le montant se déduit du versement net et figure sur le PDF.',
+      'Aperçu PDF : nouveau bouton Imprimer en haut de la fenêtre, à côté de Télécharger.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

@@ -50,6 +50,7 @@ export const CaisseFolio = sequelize.define('CaisseFolio', {
   omClients:    { type: DataTypes.DECIMAL(14, 0), allowNull: false, defaultValue: 0 },
   omManuel:     { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   omSage:       { type: DataTypes.JSONB, allowNull: true },
+  versements:   { type: DataTypes.JSONB, allowNull: false, defaultValue: [] }, // [{ libelle, montant }] déduits du versement net (migration 20261215120000)
   sageLuAt:     { type: DataTypes.DATE, allowNull: true },
   caissierNom:  { type: DataTypes.STRING(150), allowNull: true },
   documentId:   { type: DataTypes.UUID, allowNull: true },
