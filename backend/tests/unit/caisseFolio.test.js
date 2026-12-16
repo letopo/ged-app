@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument } from 'pdf-lib';
-import { classerReglements, calculerFolio, lignesBrouillardDuFolio, rubriqueDe } from '../../src/utils/caisseFolio.js';
+import { classerReglements, calculerFolio, lignesBrouillardDuFolio, rubriqueDe, rubriquesEnAttente } from '../../src/utils/caisseFolio.js';
 import { buildFolioPdf } from '../../src/utils/caisseFolioPdf.js';
 import { rapprocherRecettesSage } from '../../src/utils/brouillardCaisse.js';
 
@@ -59,6 +59,14 @@ test('folio du 10/12 : totaux cumulés, OM et versement net comme sur le papier'
   assert.deepEqual(b[0], { type: 'recette', libelle: 'Recette du 10', montant: 2683535, ordre: 0, documentId: null, piece: null });
   assert.equal(b.length, 1 + 1 + dep.length);
   assert.equal(b.filter((l) => l.type === 'depense').reduce((s, l) => s + l.montant, 0), 585700);
+});
+
+test('folio : PHARMA / LABO à 1 FCFA dans Sage = total du jour pas encore saisi', () => {
+  const c = classerReglements([R('CAI1', '4199996', 'RE F PHARMA', 1), R('CAI1', '4199998', 'RE F LABO', 1), R('CAI1', '4199999', 'RE F PATIENT', 5000)]);
+  assert.deepEqual(rubriquesEnAttente(c.rubriques), ['PHARMA', 'LABO']);
+  assert.equal(calculerFolio({ rubriques: c.rubriques }, []).lignes.find((l) => l.libelle === 'LABO').attente, 1);
+  const ok = classerReglements(REGLEMENTS);
+  assert.deepEqual(rubriquesEnAttente(ok.rubriques), []);
 });
 
 test('folio : un versement déjà fait (pharmacie au DG) se déduit du versement net, pas de la recette', () => {
