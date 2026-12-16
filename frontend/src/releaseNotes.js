@@ -1851,6 +1851,17 @@ const RELEASE_NOTES = [
       'Aperçu PDF : nouveau bouton Imprimer en haut de la fenêtre, à côté de Télécharger.',
     ],
   },
+  {
+    id: '2026-12-16-folio-montants-attente',
+    date: '2026-12-16',
+    target: '/folio-caisse',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).some((p) => ['caisse_folio', 'brouillard_caisse'].includes(p))),
+    title: 'Folio : PHARMA et LABO à 1 FCFA signalés',
+    items: [
+      'Quand PHARMA ou LABO est encore à 1 FCFA dans Sage (total du jour pas encore saisi), le folio l’affiche en orange avec un avertissement.',
+      'L’envoi au DG est bloqué tant que le vrai montant n’est pas saisi dans Sage et relu avec « Relire Sage ».',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

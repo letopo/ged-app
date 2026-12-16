@@ -10,7 +10,7 @@ import { Op } from 'sequelize';
 import { CaisseFolio, CaisseFolioLigne, Document, AuditLog, Workflow } from '../models/index.js';
 import { getUserPosteCodes } from '../utils/posteResolver.js';
 import { createWorkflowForDocument } from '../utils/workflowEngine.js';
-import { classerReglements, reglementsSageDuJour, calculerFolio } from '../utils/caisseFolio.js';
+import { classerReglements, reglementsSageDuJour, calculerFolio, rubriquesEnAttente } from '../utils/caisseFolio.js';
 import { buildFolioPdf, folioTitre } from '../utils/caisseFolioPdf.js';
 import { parseMontant, nbJours, isoJour } from '../utils/brouillardCaisse.js';
 import { withSage, pieceCaisse, piecesCaisseDuJour, circuit, BROUILLARD_POSTE } from './brouillardCaisseController.js';
@@ -82,7 +82,7 @@ async function folioJson(req, f, extra = {}) {
       omCaution: Number(f.omCaution), omClients: Number(f.omClients), omManuel: f.omManuel, omSage: f.omSage,
       versements: f.versements || [], envoyeAt: f.envoyeAt, envoyeParNom: f.envoyeParNom,
     },
-    ...calc, document, ...extra,
+    ...calc, enAttente: rubriquesEnAttente(f.rubriques), document, ...extra,
   };
 }
 
@@ -269,6 +269,10 @@ export const soumettre = guard(async (req, res) => {
 
   // Dernière lecture de Sage avant d'arrêter le folio (sans bloquer si Sage ne répond pas)
   await lireSage(req.tenantId, f).catch(() => {});
+  const attente = rubriquesEnAttente(f.rubriques);
+  if (attente.length) {
+    throw httpError(409, `${attente.join(' et ')} : montant d’attente de 1 FCFA dans Sage, le total du jour n’est pas encore saisi. Faites-le saisir dans Sage, puis « Relire Sage » avant d’envoyer au DG.`);
+  }
   await f.update({ statut: 'envoye', envoyeAt: new Date(), envoyeParNom: fullName(req.user) });
   let pdf;
   try { pdf = await pdfDuFolio(req, f); } catch (err) { await f.update({ statut: 'ouvert', envoyeAt: null, envoyeParNom: null }); throw err; }

@@ -54,6 +54,13 @@ export function rubriqueDe(r) {
   return { code: 'AUTRES', libelle: 'AUTRES' };
 }
 
+// Montant d'attente : la pharmacie et le labo créent leur règlement groupé du jour
+// dans Sage à 1 FCFA, puis y mettent le vrai total en fin de journée (constaté le 16/12/2026).
+export const MONTANT_ATTENTE = 1;
+
+/** Rubriques dont un règlement Sage est encore au montant d'attente (1 FCFA). */
+export const rubriquesEnAttente = (rubriques) => (rubriques || []).filter((r) => Number(r.attente) > 0).map((r) => r.libelle);
+
 const rangRubrique = (libelle) => {
   const fin = ORDRE_FIN.indexOf(libelle);
   if (fin >= 0) return 100 + fin;
@@ -66,7 +73,7 @@ const rangRubrique = (libelle) => {
 /**
  * Règlements Sage du jour → rubriques du folio + suggestion OM.
  * @param {Array<{ journal, payeur, intitule?, libelle, impute, montant }>} reglements
- * @returns {{ rubriques: Array<{code, libelle, montant, n}>, om: { caution, clients }, total, autres: number }}
+ * @returns {{ rubriques: Array<{code, libelle, montant, n, attente}>, om: { caution, clients }, total, autres: number }}
  */
 export function classerReglements(reglements, { journalOm = JOURNAL_OM } = {}) {
   const parCode = new Map();
@@ -76,8 +83,9 @@ export function classerReglements(reglements, { journalOm = JOURNAL_OM } = {}) {
     const montant = Math.round(Number(r.montant) || 0);
     if (!montant) continue;
     const rub = rubriqueDe(r);
-    const cur = parCode.get(rub.code) || { ...rub, montant: 0, n: 0 };
+    const cur = parCode.get(rub.code) || { ...rub, montant: 0, n: 0, attente: 0 };
     cur.montant += montant; cur.n += 1;
+    if (montant === MONTANT_ATTENTE) cur.attente += 1;
     parCode.set(rub.code, cur);
     total += montant;
     if (String(r.journal || '').trim().toUpperCase() === journalOm.toUpperCase()) {
@@ -116,7 +124,7 @@ export function calculerFolio(f, lignes) {
   for (const r of f.rubriques || []) {
     const mt = Math.round(Number(r.montant) || 0);
     solde += mt;
-    out.push({ origine: 'sage', type: 'recette', libelle: r.libelle, code: r.code, montant: mt, n: r.n, solde });
+    out.push({ origine: 'sage', type: 'recette', libelle: r.libelle, code: r.code, montant: mt, n: r.n, attente: Number(r.attente) || 0, solde });
   }
   const tri = (a, b) => (a.type === b.type ? (a.ordre || 0) - (b.ordre || 0) : a.type === 'recette' ? -1 : 1);
   for (const l of [...lignes].sort(tri)) {

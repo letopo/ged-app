@@ -160,6 +160,7 @@ export default function FolioCaisse() {
   const majOm = (champ, v) => action(() => caisseFolioAPI.maj(f.id, { [champ]: v }));
   const majVersements = (liste, msg) => action(() => caisseFolioAPI.maj(f.id, { versements: liste }), msg);
   const versements = f?.versements || [];
+  const enAttente = data?.enAttente || [];
 
   const tot = data?.totaux;
   const sepIndex = data?.lignes ? data.lignes.findIndex((l) => l.origine !== 'sage') : -1;
@@ -178,7 +179,8 @@ export default function FolioCaisse() {
         <span style={{ flex: 1 }} />
         {peutModifier && <button type="button" style={btn(false, busy)} disabled={busy} onClick={() => action(() => caisseFolioAPI.actualiserSage(f.id), t('Recettes relues dans Sage.'))}><RefreshCw size={14} />{t('Relire Sage')}</button>}
         {f && <button type="button" style={btn(false)} onClick={apercu}><FileText size={14} />{f.etat === 'signe' ? t('Folio signé') : t('Aperçu PDF')}</button>}
-        {peutModifier && <button type="button" style={btn(true, busy)} disabled={busy} onClick={() => setEnvoi(true)}><Send size={14} />{t('Envoyer au DG')}</button>}
+        {peutModifier && <button type="button" style={btn(true, busy || enAttente.length > 0)} disabled={busy || enAttente.length > 0} onClick={() => setEnvoi(true)}
+          title={enAttente.length ? t('{{r}} encore à 1 FCFA dans Sage : envoi impossible', { r: enAttente.join(', ') }) : undefined}><Send size={14} />{t('Envoyer au DG')}</button>}
       </div>
 
       {/* Les jours du mois et l'état de leur folio */}
@@ -239,6 +241,11 @@ export default function FolioCaisse() {
               <button type="button" disabled={busy} onClick={supprimer} style={{ ...btn(false), height: 24, marginLeft: 'auto', color: 'var(--danger)', borderColor: 'var(--danger)' }}><Trash2 size={12} />{t('Supprimer le folio')}</button>
             )}
           </div>
+          {enAttente.length > 0 && (
+            <p style={{ color: 'var(--warning)', fontSize: 13, fontWeight: 600, margin: '0 0 8px' }}>
+              {t('{{r}} : montant d’attente de 1 FCFA dans Sage, le total du jour n’est pas encore saisi. Faites-le saisir dans Sage, puis cliquez sur « Relire Sage ». L’envoi au DG est bloqué d’ici là.', { r: enAttente.join(', ') })}
+            </p>
+          )}
           {data.sage?.ok && data.sage.autres !== 0 && (
             <p style={{ color: 'var(--warning)', fontSize: 13, margin: '0 0 8px' }}>{t('{{m}} FCFA de règlements Sage n’entrent dans aucune rubrique connue (ligne AUTRES) : à vérifier.', { m: fmt(data.sage.autres) })}</p>
           )}
@@ -268,7 +275,8 @@ export default function FolioCaisse() {
                       {l.origine === 'sage' && <span style={tag('var(--brand)')} title={t('{{n}} règlement(s) dans Sage', { n: l.n })}>Sage</span>}
                       {l.origine === 'pc' && <span style={tag('var(--success)')}>PC GED</span>}
                     </td>
-                    <td style={{ ...num, color: 'var(--success)' }}>{l.type === 'recette' ? fmt(l.montant) : ''}</td>
+                    <td style={{ ...num, color: l.attente ? 'var(--warning)' : 'var(--success)', fontWeight: l.attente ? 700 : undefined }}
+                      title={l.attente ? t('Montant d’attente : total du jour pas encore saisi dans Sage') : undefined}>{l.type === 'recette' ? fmt(l.montant) : ''}{l.attente ? ' ⚠' : ''}</td>
                     <td style={{ ...num, color: 'var(--danger)' }}>{l.type === 'depense' ? fmt(l.montant) : ''}</td>
                     <td style={{ ...num, color: l.solde < 0 ? 'var(--danger)' : 'var(--fg)' }}>{fmt(l.solde)}</td>
                     {peutModifier && (
