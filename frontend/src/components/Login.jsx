@@ -8,6 +8,7 @@ import { LogIn, Mail, Lock, Loader, AlertCircle, Fingerprint } from 'lucide-reac
 import { passkeySupport, loginWithPasskey, isCancelled } from '../utils/passkeys';
 import TwoFactorVerify from './TwoFactorVerify';
 import { isAndroidApp, changerServeurGed } from '../utils/androidApp';
+import GedMark from './brand/GedMark';
 
 const REMEMBER_KEY = 'ged-remember-device';
 
@@ -118,11 +119,8 @@ export default function Login({ onLogin }) {
           boxShadow: 'var(--shadow-3)', border: '1px solid var(--border)', padding: 32,
         }}>
           <div style={{ textAlign: 'center', marginBottom: 32 }}>
-            <div style={{
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-              width: 64, height: 64, background: 'var(--brand-soft)', borderRadius: '50%', marginBottom: 16,
-            }}>
-              <LogIn size={30} style={{ color: 'var(--brand)' }} />
+            <div style={{ display: 'inline-flex', marginBottom: 16 }}>
+              <GedMark size={64} title="GED-APP" />
             </div>
             <h2 style={{ fontSize: 26, fontWeight: 700, color: 'var(--fg)', margin: 0 }}>{t('Connexion')}</h2>
             <p style={{ color: 'var(--fg-muted)', marginTop: 8, fontSize: 14 }}>{t('Accédez à votre espace GED')}</p>

@@ -1885,6 +1885,16 @@ const RELEASE_NOTES = [
       'Si votre profil n’a ni signature ni cachet, le document reste dans « Mes tâches », comme avant.',
     ],
   },
+  {
+    id: '2026-12-21-nouvelle-icone',
+    date: '2026-12-21',
+    target: 'app',
+    title: 'GED-APP a un nouveau logo',
+    items: [
+      'Le nouveau symbole de la GED-APP (un document validé d’une coche rouge) remplace l’ancienne icône : onglet du navigateur, menu, page de connexion et icône sur l’écran d’accueil.',
+      'Si l’ancienne icône reste affichée dans l’onglet, actualisez la page (Ctrl + F5).',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

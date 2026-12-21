@@ -27,6 +27,7 @@ import toast from 'react-hot-toast';
 import { phpAccess } from '../utils/phpAccess';
 import { isAndroidApp, changerServeurGed, verifierMiseAJourAndroid } from '../utils/androidApp';
 import { hasModule } from '../utils/modules';
+import GedMark from './brand/GedMark';
 
 /* ─── Helpers ──────────────────────────────────────────────────────── */
 
@@ -44,18 +45,6 @@ const getRoleLabel = (role) => ({
   medical_chief:        'Médecin Chef',
   superadmin:           'Super Administrateur',
 }[role] || role);
-
-/* ─── Wordmark mark SVG ────────────────────────────────────────────── */
-
-const GedMark = ({ size = 26 }) => (
-  <svg width={size} height={size} viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    <rect x="6" y="10" width="42" height="48" rx="4" fill="#1B3A6B" opacity="0.18" />
-    <rect x="11" y="4" width="42" height="48" rx="4" fill="var(--brand)" />
-    <path d="M43 4 L53 14 L43 14 Z" fill="var(--brand-active,#0F2340)" />
-    <path d="M19 32 C 25 24, 31 38, 37 32 C 40 28, 43 30, 46 28"
-      stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-  </svg>
-);
 
 /* ─── NavItem ──────────────────────────────────────────────────────── */
 
