@@ -17,7 +17,7 @@ import { CAISSE_PHARMACIE_PAYEUR, fetchCaisseFactures, totauxCaisse } from '../u
 import { buildCaissePharmaciePdf, periodeLabel, caisseSignatureLabels } from '../utils/caissePharmaciePdf.js';
 import { isPharmacieStaff, pharmacieVisibility } from '../utils/pieceDeCaisseChain.js';
 import { getPosteHoldersForAssignment, getUserPosteCodes } from '../utils/posteResolver.js';
-import { createWorkflowForDocument } from '../utils/workflowEngine.js';
+import { createCircuitSignedBySender } from '../utils/autoSignFirstStep.js';
 import { canAccessSageBl } from './sageBlController.js';
 
 export const CAISSE_CATEGORY = 'Caisse pharmacie';
@@ -139,8 +139,10 @@ export const createCaisse = guard(async (req, res) => {
     },
     tenantId: req.tenantId,
   });
+  let auto;
   try {
-    await createWorkflowForDocument(document, circuit.steps.map((s) => s.chosenId), req.tenantId);
+    // 21/12/2026 : la personne de la pharmacie qui envoie signe aussitôt (cadre « Pharmacie »)
+    auto = await createCircuitSignedBySender(req, document, circuit.steps.map((s) => s.chosenId));
   } catch (err) {
     await document.destroy({ force: true }).catch(() => {});
     await fs.unlink(path.resolve(process.cwd(), 'uploads', fileName)).catch(() => {});
@@ -149,6 +151,9 @@ export const createCaisse = guard(async (req, res) => {
   await AuditLog.log(req, 'UPLOAD', 'document', document.id, { title, caissePharmacie: true, factures: pdf.totaux.count, montant: pdf.totaux.net });
   res.status(201).json({
     success: true, documentId: document.id,
-    message: `État de caisse envoyé en signature (${pdf.totaux.count} factures, ${pdf.totaux.net.toLocaleString('fr-FR')} FCFA) : ${circuit.steps.map((s) => s.holders.find((h) => h.id === s.chosenId)?.name).join(' → ')}.`,
+    autoSigned: auto.signed, warning: auto.signed ? null : auto.message || null,
+    message: auto.signed
+      ? `État de caisse signé et envoyé (${pdf.totaux.count} factures, ${pdf.totaux.net.toLocaleString('fr-FR')} FCFA) : ${circuit.steps.slice(1).map((s) => s.holders.find((h) => h.id === s.chosenId)?.name).join(' → ')}.`
+      : `État de caisse envoyé en signature (${pdf.totaux.count} factures, ${pdf.totaux.net.toLocaleString('fr-FR')} FCFA) : ${circuit.steps.map((s) => s.holders.find((h) => h.id === s.chosenId)?.name).join(' → ')}.`,
   });
 });

@@ -97,7 +97,8 @@ export async function resolveValidatorIdsFromTemplate(workflowTemplateId, tenant
 // contrôleur HTTP que depuis un job (ex: import automatique Sage).
 // pools : { [index de l'étape]: serviceId } — étapes adressées à tout un service
 // (le validatorId donné est alors le membre par défaut, cf. utils/workflowPool.js).
-export async function createWorkflowForDocument(document, validatorIds, tenantId, { pools = {} } = {}) {
+// notifyFirst=false : l'étape 1 va être signée tout de suite par celle qui envoie (pas d'avis de tâche)
+export async function createWorkflowForDocument(document, validatorIds, tenantId, { pools = {}, notifyFirst = true } = {}) {
   if (!Array.isArray(validatorIds) || validatorIds.length === 0) {
     throw new Error('Aucun validateur résolu pour ce document.');
   }
@@ -122,7 +123,7 @@ export async function createWorkflowForDocument(document, validatorIds, tenantId
   await document.update({ status: 'pending_validation' });
 
   // Étape « service » : tous ses membres sont prévenus
-  await notifyStep(workflows[0], document, true);
+  if (notifyFirst) await notifyStep(workflows[0], document, true);
 
   return workflows;
 }
