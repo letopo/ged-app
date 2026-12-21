@@ -15,7 +15,7 @@ import { SAGE_DEFAULTS } from '../utils/integrations.js';
 import { openSagePool } from '../utils/sageFactureSync.js';
 import { CAISSE_PHARMACIE_PAYEUR, fetchCaisseFactures, totauxCaisse } from '../utils/caissePharmacie.js';
 import { buildCaissePharmaciePdf, periodeLabel, caisseSignatureLabels } from '../utils/caissePharmaciePdf.js';
-import { isPharmacieStaff } from '../utils/pieceDeCaisseChain.js';
+import { isPharmacieStaff, pharmacieVisibility } from '../utils/pieceDeCaisseChain.js';
 import { getPosteHoldersForAssignment, getUserPosteCodes } from '../utils/posteResolver.js';
 import { createWorkflowForDocument } from '../utils/workflowEngine.js';
 import { canAccessSageBl } from './sageBlController.js';
@@ -129,6 +129,7 @@ export const createCaisse = guard(async (req, res) => {
   const document = await Document.create({
     title, fileName, originalName: fileName, filePath: `uploads/${fileName}`, fileSize: pdf.buffer.length, fileType: 'application/pdf',
     userId: req.user.id, category: CAISSE_CATEGORY, status: 'pending_validation',
+    ...(await pharmacieVisibility(req.tenantId)), // visible par tout le service Pharmacie
     metadata: {
       sourceType: 'caisse_pharmacie', caisseFrom: from, caisseTo: to, payeur: data.payeur,
       nbFactures: pdf.totaux.count, montantTotal: pdf.totaux.net, factures: data.lignes.map((l) => l.piece),

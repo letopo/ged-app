@@ -14,11 +14,14 @@
 // ce reste devient le solde d'ouverture de la séance suivante (resteDg).
 // 07/12/2026 (suite) : même chose à l'envoi vers la Caissière. Le week-end, la séance est
 // souvent signée alors que l'argent reste à la pharmacie : par défaut, tout reste en caisse.
+// 21/12/2026 : la caisse appartient au service Pharmacie, pas à celle qui l'a ouverte :
+// tout le personnel autorisé peut saisir, clôturer et envoyer la séance ouverte, et le
+// PDF envoyé en signature est visible par tout le service (visibilité « service »).
 import fs from 'fs/promises';
 import path from 'path';
 import { Op } from 'sequelize';
 import { CaisseSeance, CaisseMouvement, AuditLog, Document, User, Workflow } from '../models/index.js';
-import { isPharmacieStaff } from '../utils/pieceDeCaisseChain.js';
+import { isPharmacieStaff, pharmacieVisibility } from '../utils/pieceDeCaisseChain.js';
 import { getUserPosteCodes, getPosteHoldersForAssignment } from '../utils/posteResolver.js';
 import { createWorkflowForDocument } from '../utils/workflowEngine.js';
 import { buildCaissePermanencePdf, permanenceSignatureLabels, seanceTitre } from '../utils/caissePermanencePdf.js';
@@ -100,7 +103,9 @@ async function loadSeance(req, id) {
   return s;
 }
 
-const canEditSeance = (req, s) => req.user.role === 'superadmin' || s.caissiereId === req.user.id;
+// Toute personne qui peut tenir la caisse de permanence (service Pharmacie, poste, superadmin)
+// travaille sur la séance ouverte, quelle que soit la caissière qui l'a ouverte.
+const canEditSeance = (req) => canWritePermanence(req.user);
 
 // Document de signature d'une séance (le plus récent non refusé)
 const seanceDocument = (tenantId, seanceId) => Document.findOne({
@@ -163,7 +168,7 @@ async function signatureInfo(req, s) {
   const document = await seanceDocument(req.tenantId, s.id);
   // Espèces déjà reprises par la séance suivante (cumul du week-end) : rien à verser
   const cumulee = !document && !!(await CaisseSeance.findOne({ where: { tenantId: req.tenantId, precedenteId: s.id }, attributes: ['id'] }));
-  const canSubmit = !document && !cumulee && canEditSeance(req, s);
+  const canSubmit = !document && !cumulee && (await canEditSeance(req));
   return {
     document, cumulee, canSubmit,
     // Montant proposé « laissé en caisse » : le week-end, l'argent reste à la pharmacie jusqu'au lundi
@@ -251,7 +256,7 @@ export const ouvrirSeance = guard(async (req, res) => {
 export const ajouterMouvement = guard(async (req, res) => {
   const s = await loadSeance(req, req.params.id);
   if (s.statut !== 'ouverte') throw httpError(400, 'Séance clôturée : aucun mouvement ne peut être ajouté.');
-  if (!canEditSeance(req, s)) throw httpError(403, `Seule ${s.caissiereNom} (caissière de cette séance) peut saisir.`);
+  if (!(await canEditSeance(req))) throw httpError(403, 'Seul le personnel de la pharmacie peut saisir dans cette séance.');
   const { type } = req.body || {};
   if (!TYPES.includes(type)) throw httpError(400, 'Type de mouvement invalide.');
   const mode = type === 'sortie' ? 'especes' : (MODES.includes(req.body.mode) ? req.body.mode : 'especes');
@@ -278,7 +283,7 @@ export const annulerMouvement = guard(async (req, res) => {
   if (!m) throw httpError(404, 'Mouvement introuvable.');
   const s = await loadSeance(req, m.seanceId);
   if (s.statut !== 'ouverte') throw httpError(400, 'Séance clôturée : le mouvement ne peut plus être annulé.');
-  if (!canEditSeance(req, s)) throw httpError(403, `Seule ${s.caissiereNom} (caissière de cette séance) peut annuler.`);
+  if (!(await canEditSeance(req))) throw httpError(403, 'Seul le personnel de la pharmacie peut annuler un mouvement.');
   if (m.annule) throw httpError(400, 'Mouvement déjà annulé.');
   const motif = clean(req.body?.motif, 300);
   if (!motif) throw httpError(400, 'Indiquez le motif de l’annulation.');
@@ -292,7 +297,7 @@ export const annulerMouvement = guard(async (req, res) => {
 export const cloturerSeance = guard(async (req, res) => {
   const s = await loadSeance(req, req.params.id);
   if (s.statut !== 'ouverte') throw httpError(400, 'Séance déjà clôturée.');
-  if (!canEditSeance(req, s)) throw httpError(403, `Seule ${s.caissiereNom} (caissière de cette séance) peut clôturer.`);
+  if (!(await canEditSeance(req))) throw httpError(403, 'Seul le personnel de la pharmacie peut clôturer la séance.');
   let especes = parseMontant(req.body?.especesComptees, { allowZero: true });
   const billetage = req.body?.billetage && typeof req.body.billetage === 'object' ? req.body.billetage : null;
   if (billetage) {
@@ -349,7 +354,7 @@ export const listSeances = guard(async (req, res) => {
 export const getSeance = guard(async (req, res) => {
   const s = await loadSeance(req, req.params.id);
   res.json({
-    success: true, seance: seanceJson(s, s.mouvements), canEdit: canEditSeance(req, s) && s.statut === 'ouverte',
+    success: true, seance: seanceJson(s, s.mouvements), canEdit: s.statut === 'ouverte' && (await canEditSeance(req)),
     canDelete: canDeleteSeance(req.user), ...(await signatureInfo(req, s)),
   });
 });
@@ -374,7 +379,7 @@ export const getSeancePdf = guard(async (req, res) => {
 export const soumettreSeance = guard(async (req, res) => {
   const s = await loadSeance(req, req.params.id);
   if (s.statut !== 'cloturee') throw httpError(400, 'Clôturez la séance avant de l’envoyer en signature.');
-  if (!canEditSeance(req, s)) throw httpError(403, `Seule ${s.caissiereNom} (caissière de cette séance) peut l’envoyer en signature.`);
+  if (!(await canEditSeance(req))) throw httpError(403, 'Seul le personnel de la pharmacie peut envoyer la séance en signature.');
   const existing = await seanceDocument(req.tenantId, s.id);
   if (existing) return res.status(409).json({ success: false, message: 'Cette séance est déjà en signature.', documentId: existing.id });
   if (await CaisseSeance.findOne({ where: { tenantId: req.tenantId, precedenteId: s.id }, attributes: ['id'] })) {
@@ -402,6 +407,7 @@ export const soumettreSeance = guard(async (req, res) => {
   const document = await Document.create({
     title, fileName, originalName: fileName, filePath: `uploads/${fileName}`, fileSize: pdf.buffer.length, fileType: 'application/pdf',
     userId: req.user.id, category: CAISSE_CATEGORY, status: 'pending_validation',
+    ...(await pharmacieVisibility(req.tenantId)), // visible par tout le service Pharmacie
     metadata: {
       sourceType: 'caisse_permanence', seanceId: s.id, seanceDate: s.date, seancePeriode: s.periode,
       especesComptees: json.especesComptees, ecartCloture: json.ecartCloture, totalEntrees: json.totaux.totalEntrees,
