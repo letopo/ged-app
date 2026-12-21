@@ -381,6 +381,7 @@ function SeanceDetail({ id, onClose, onChanged, t }) {
     try {
       const r = await caissePharmacieAPI.permanenceSoumettre(detail.id, { ...selections, destinataire }, { resteEnCaisse: resteNum });
       toast.success(r.data.message);
+      if (r.data.warning) toast(r.data.warning, { icon: '⚠️', duration: 8000 });
       await load(); onChanged?.();
     } catch (e) { toast.error(errMsg(e, t)); } finally { setSending(false); }
   };
@@ -432,9 +433,10 @@ function SeanceDetail({ id, onClose, onChanged, t }) {
               ))}
             </div>
           )}
+          <div style={{ fontSize: 12.5, color: 'var(--fg-muted)' }}>{t('Votre signature et votre cachet sont posés automatiquement à l’envoi : inutile de passer par « Mes tâches ».')}</div>
           <div>
             <button type="button" onClick={send} disabled={sending || missing || resteKo || !!circuit?.error} style={btn(true, sending || missing || resteKo || !!circuit?.error)}>
-              {sending ? <Loader size={14} className="animate-spin" /> : <Send size={14} />} {t('Envoyer en signature')}
+              {sending ? <Loader size={14} className="animate-spin" /> : <Send size={14} />} {t('Signer et envoyer')}
             </button>
           </div>
         </div>

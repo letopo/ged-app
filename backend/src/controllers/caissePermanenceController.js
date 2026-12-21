@@ -23,7 +23,7 @@ import { Op } from 'sequelize';
 import { CaisseSeance, CaisseMouvement, AuditLog, Document, User, Workflow } from '../models/index.js';
 import { isPharmacieStaff, pharmacieVisibility } from '../utils/pieceDeCaisseChain.js';
 import { getUserPosteCodes, getPosteHoldersForAssignment } from '../utils/posteResolver.js';
-import { createWorkflowForDocument } from '../utils/workflowEngine.js';
+import { createCircuitSignedBySender } from '../utils/autoSignFirstStep.js';
 import { buildCaissePermanencePdf, permanenceSignatureLabels, seanceTitre } from '../utils/caissePermanencePdf.js';
 import { canAccessCaissePharmacie, CAISSE_CATEGORY, CAISSE_POSTE } from './caissePharmacieController.js';
 import {
@@ -119,14 +119,14 @@ const DESTINATAIRES = {
 };
 
 /**
- * Circuit : la caissière de la pharmacie qui a tenu la séance, puis la personne
+ * Circuit : la personne de la pharmacie qui envoie la séance (21/12/2026 : c'est elle
+ * qui signe, aussitôt, puisque la caisse est celle du service), puis la personne
  * qui reçoit les espèces : la Caissière (par défaut) ou la DG (caisse arrêtée avec
  * la DG, surtout le week-end). Choix du titulaire si plusieurs.
  */
 async function resolveCircuit(seance, sender, selections = {}) {
   const destinataire = selections.destinataire === 'dg' ? 'dg' : 'caissier';
-  const tenue = seance.caissiereId ? await User.findByPk(seance.caissiereId, { attributes: ['id', 'firstName', 'lastName', 'email'] }) : null;
-  const first = tenue || sender;
+  const first = sender;
   const steps = [{ key: 'pharmacie', label: 'Caissière pharmacie', holders: [{ id: first.id, name: fullName(first) }], chosenId: first.id, needsSelection: false }];
   const users = destinataire === 'dg'
     ? await getPosteHoldersForAssignment('dg')
@@ -367,7 +367,7 @@ export const getSeancePdf = guard(async (req, res) => {
   const versement = m ? { a: m.versementA || 'caissier', verse: m.montantVerse ?? (Number(s.especesComptees) || 0), reste: Number(m.resteEnCaisse) || 0 } : null;
   const { buffer } = await buildCaissePermanencePdf(
     seanceJson(s, s.mouvements),
-    permanenceSignatureLabels(s.caissiereNom, versement?.a === 'dg' ? DESTINATAIRES.dg.label : DESTINATAIRES.caissier.label),
+    permanenceSignatureLabels(m?.envoyePar || s.caissiereNom, versement?.a === 'dg' ? DESTINATAIRES.dg.label : DESTINATAIRES.caissier.label),
     versement,
   );
   res.setHeader('Content-Type', 'application/pdf');
@@ -419,8 +419,10 @@ export const soumettreSeance = guard(async (req, res) => {
     },
     tenantId: req.tenantId,
   });
+  let auto;
   try {
-    await createWorkflowForDocument(document, circuit.steps.map((st) => st.chosenId), req.tenantId);
+    // 21/12/2026 : celle qui envoie signe et cachette aussitôt, le document part chez la Caissière / la DG
+    auto = await createCircuitSignedBySender(req, document, circuit.steps.map((st) => st.chosenId));
   } catch (err) {
     await document.destroy({ force: true }).catch(() => {});
     await fs.unlink(path.resolve(process.cwd(), 'uploads', fileName)).catch(() => {});
@@ -429,8 +431,10 @@ export const soumettreSeance = guard(async (req, res) => {
   await AuditLog.log(req, 'UPLOAD', 'document', document.id, { title, caissePermanence: true, seanceId: s.id });
   audit(req, 'CAISSE_PERMANENCE_SIGNATURE', { seanceId: s.id, documentId: document.id, versementA: circuit.destinataire, montantVerse: versement.verse, resteEnCaisse });
   res.status(201).json({
-    success: true, documentId: document.id,
-    message: `Séance envoyée en signature : ${circuit.steps.map((st) => st.holders.find((h) => h.id === st.chosenId)?.name).join(' → ')}.`,
+    success: true, documentId: document.id, autoSigned: auto.signed, warning: auto.signed ? null : auto.message || null,
+    message: auto.signed
+      ? `Séance signée et envoyée à ${circuit.steps[1].holders.find((h) => h.id === circuit.steps[1].chosenId)?.name}.`
+      : `Séance envoyée en signature : ${circuit.steps.map((st) => st.holders.find((h) => h.id === st.chosenId)?.name).join(' → ')}.`,
   });
 }, { write: true });
 

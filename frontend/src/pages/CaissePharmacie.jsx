@@ -66,6 +66,7 @@ function EtatCaisseSage() {
     try {
       const r = await caissePharmacieAPI.create({ from, to, selections, force });
       toast.success(r.data.message, { duration: 6000 });
+      if (r.data.warning) toast(r.data.warning, { icon: '⚠️', duration: 8000 });
       navigate(`/documents/${r.data.documentId}`);
     } catch (e) {
       const res = e.response?.data;
@@ -177,9 +178,10 @@ function EtatCaisseSage() {
                 {t('Déjà envoyé pour cette période :')} {data.deja.map((d) => <a key={d.id} href={`/documents/${d.id}`} style={{ color: 'var(--brand)', marginRight: 8 }}>{new Date(d.createdAt).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</a>)}
               </div>
             )}
+            <div style={{ fontSize: 12.5, color: 'var(--fg-muted)' }}>{t('Votre signature et votre cachet sont posés automatiquement à l’envoi : inutile de passer par « Mes tâches ».')}</div>
             <div>
               <button type="button" onClick={() => send(false)} disabled={!canSend} style={btn(true, !canSend)}>
-                {sending ? <Loader size={15} className="animate-spin" /> : <Send size={15} />} {t('Envoyer l’état de caisse en signature')}
+                {sending ? <Loader size={15} className="animate-spin" /> : <Send size={15} />} {t('Signer et envoyer l’état de caisse')}
               </button>
             </div>
           </div>

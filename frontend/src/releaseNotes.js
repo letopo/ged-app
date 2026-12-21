@@ -1873,6 +1873,18 @@ const RELEASE_NOTES = [
       'Les PDF de la caisse (caisse de permanence et état de caisse) sont désormais visibles par tout le service Pharmacie dans Documents, y compris les anciens.',
     ],
   },
+  {
+    id: '2026-12-21-caisse-pharmacie-signature-envoi',
+    date: '2026-12-21',
+    target: '/caisse-pharmacie',
+    title: 'Caisse pharmacie : signée dès l’envoi',
+    access: (user) => user?.role === 'superadmin' || !!user?.canSeeCaissePharmacie,
+    items: [
+      'Caisse de permanence et état de caisse : à l’envoi, votre signature et votre cachet sont posés automatiquement et le document part directement chez la Caissière (ou la DG). Plus besoin de le signer dans « Mes tâches ».',
+      'Pour la caisse de permanence, c’est la personne qui envoie la séance qui signe.',
+      'Si votre profil n’a ni signature ni cachet, le document reste dans « Mes tâches », comme avant.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
