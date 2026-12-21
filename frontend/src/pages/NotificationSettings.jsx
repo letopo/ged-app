@@ -116,7 +116,7 @@ export default function NotificationSettings() {
     if ('Notification' in window && Notification.permission === 'granted') {
       new Notification(t('🧪 Test de notification'), {
         body: t('Si vous voyez ceci, les notifications fonctionnent !'),
-        icon: '/favicon.ico',
+        icon: '/favicon.ico?v=2',
         tag: 'test-notification'
       });
     } else {

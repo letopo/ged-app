@@ -94,8 +94,8 @@ const useNotifications = () => {
       const title = 'Nouvelle tache de validation';
       const options = {
         body: `${data.documentTitle}\nSoumis par: ${data.submittedBy}`,
-        icon: '/favicon.ico',
-        badge: '/favicon.ico',
+        icon: '/favicon.ico?v=2',
+        badge: '/favicon.ico?v=2',
         tag: `task-${data.taskId}`,
         requireInteraction: true,
         data: {
@@ -177,7 +177,7 @@ const useNotifications = () => {
         if ('Notification' in window && Notification.permission === 'granted') {
           const n = new Notification(`💬 ${data.fromName} vous a mentionné`, {
             body: data.excerpt,
-            icon: '/favicon.ico',
+            icon: '/favicon.ico?v=2',
             tag: `mention-${data.conversationId}`,
           });
           n.onclick = () => { window.focus(); window.location.href = `/chat/${data.conversationId}`; n.close(); };

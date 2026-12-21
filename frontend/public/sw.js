@@ -13,7 +13,7 @@ const SYNC_QUEUE_KEY = 'ged-sync-queue';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
-  '/favicon.ico',
+  '/favicon.ico?v=2',
   '/manifest.json',
 ];
 
@@ -142,8 +142,8 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(self.registration.showNotification(data.title || 'GED', {
     body: data.body || 'Nouvelle notification',
-    icon: '/icons/icon-192.png',
-    badge: '/favicon.ico',
+    icon: '/icons/icon-192.png?v=2',
+    badge: '/favicon.ico?v=2',
     tag: data.tag || 'default',
     // Nouveau message dans une conversation déjà notifiée : la notification est remplacée et resonne
     renotify: !!data.renotify,

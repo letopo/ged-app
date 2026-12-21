@@ -85,7 +85,7 @@ export default function NotificationDebug() {
     if ('Notification' in window && Notification.permission === 'granted') {
       new Notification('🧪 Test de notification', {
         body: 'Ceci est une notification de test',
-        icon: '/favicon.ico',
+        icon: '/favicon.ico?v=2',
         tag: 'test-notification'
       });
     } else {

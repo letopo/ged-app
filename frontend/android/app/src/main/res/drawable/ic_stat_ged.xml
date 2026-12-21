@@ -1,11 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Petite icône des notifications (monochrome) : croix de l'Ordre de Malte simplifiée -->
+<!-- Petite icône des notifications (monochrome) : document avec coche, symbole GED-APP -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineJoin="round"
+        android:pathData="M5,2h9.5l4.5,4.5V22H5z" />
+    <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M9.5,3h5l-1,6.5L20,8.5v5l-6.5,-1L14.5,19h-5l1,-6.5L4,13.5v-5l6.5,1z" />
+        android:pathData="M14,2v5h5z" />
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8,14.5l3,3l5,-5.5" />
 </vector>
