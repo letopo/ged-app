@@ -1862,6 +1862,17 @@ const RELEASE_NOTES = [
       'L’envoi au DG est bloqué tant que le vrai montant n’est pas saisi dans Sage et relu avec « Relire Sage ».',
     ],
   },
+  {
+    id: '2026-12-21-caisse-pharmacie-service',
+    date: '2026-12-21',
+    target: '/caisse-pharmacie',
+    title: 'Caisse pharmacie : la caisse est celle du service',
+    access: (user) => user?.role === 'superadmin' || !!user?.canSeeCaissePharmacie,
+    items: [
+      'Caisse de permanence : toutes les personnes de la pharmacie peuvent saisir, clôturer et envoyer en signature la séance ouverte, même si c’est une collègue qui l’a ouverte. Le nom de la personne qui saisit reste indiqué sur chaque ligne.',
+      'Les PDF de la caisse (caisse de permanence et état de caisse) sont désormais visibles par tout le service Pharmacie dans Documents, y compris les anciens.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

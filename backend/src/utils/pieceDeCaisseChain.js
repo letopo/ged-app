@@ -36,6 +36,23 @@ export async function isPharmacieStaff(userId) {
   return Boolean(member);
 }
 
+// Service « Pharmacie » du tenant (21/12/2026) : les caisses de la pharmacie
+// appartiennent au service, pas à la personne qui les envoie.
+export async function pharmacieServiceId(tenantId) {
+  if (!tenantId) return null;
+  const service = await Service.findOne({
+    where: { tenantId, name: { [Op.iLike]: 'pharmacie%' } },
+    attributes: ['id'], order: [['createdAt', 'ASC']],
+  });
+  return service?.id || null;
+}
+
+// Champs de visibilité d'un document de caisse de la pharmacie : partagé avec tout le service.
+export async function pharmacieVisibility(tenantId) {
+  const serviceId = await pharmacieServiceId(tenantId);
+  return serviceId ? { visibility: 'service', serviceId } : {};
+}
+
 /**
  * @param {Document} document
  * @param {Object<string,string>} selections  { key: userId } pour les étapes à titulaires multiples

@@ -552,7 +552,8 @@ export default function CaissePermanence({ t }) {
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const seance = etat?.ouverte;
-  const canEdit = !!(etat?.canWrite && seance && seance.caissiereId === etat.me);
+  // 21/12/2026 : la caisse est celle du service Pharmacie, tout le personnel autorisé saisit dans la séance ouverte
+  const canEdit = !!(etat?.canWrite && seance);
   const setSeance = (s) => { setEtat((e) => ({ ...e, ouverte: s.statut === 'ouverte' ? s : null })); };
   const afterChange = () => { load(); setRefreshKey((k) => k + 1); };
 
@@ -577,7 +578,7 @@ export default function CaissePermanence({ t }) {
             {canEdit && <button type="button" onClick={() => setCloture(true)} style={btn(false)}><Lock size={14} /> {t('Clôturer la séance')}</button>}
             {etat.canDelete && <button type="button" onClick={() => setSuppr(true)} title={t('Supprimer la séance')} style={btn(false)}><Trash2 size={14} color="var(--danger)" /></button>}
           </div>
-          {!canEdit && <div style={{ fontSize: 12.5, color: 'var(--fg-muted)' }}>{t('Seule la caissière de la séance peut saisir et clôturer.')}</div>}
+          {!canEdit && <div style={{ fontSize: 12.5, color: 'var(--fg-muted)' }}>{t('Seul le personnel de la pharmacie peut saisir et clôturer.')}</div>}
           <Totaux seance={seance} t={t} />
           {canEdit && <SaisieMouvement seance={seance} libelles={etat.libelles} onSaved={(s) => setSeance(s)} t={t} />}
           <Mouvements seance={seance} canEdit={canEdit} onAnnuler={setAnnuler} t={t} />
