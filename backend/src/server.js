@@ -1,4 +1,7 @@
-﻿// backend/src/server.js - VERSION AVEC SOCKET.IO
+// backend/src/server.js - VERSION AVEC SOCKET.IO
+
+// En premier : journal masqué (remplace console.*, voir utils/journal.js)
+import './utils/journal.js';
 
 import express from 'express';
 import cors from 'cors';
@@ -315,7 +318,7 @@ app.use((req, res, next) => {
 });
 
 app.use((err, req, res, next) => {
-  console.error('❌ Erreur serveur:', err.stack);
+  console.error(`❌ Erreur serveur ${req.method} ${req.path}:`, err);
   res.status(err.status || 500).json({ 
     error: err.message || 'Erreur serveur interne' 
   });
@@ -360,7 +363,7 @@ const startServer = async () => {
   try {
     // 1️⃣ Connexion à la base de données
     await sequelize.authenticate();
-    console.log('✅ Base de données connectée avec succès.');
+    console.info('✅ Base de données connectée.');
     
     // 2️⃣ ❌ DÉSACTIVER SYNC ALTER - Utiliser uniquement les migrations
     // await sequelize.sync({ alter: true });
@@ -1027,15 +1030,7 @@ const startServer = async () => {
 
     // 5️⃣ Démarrage du serveur HTTP (avec Socket.IO)
     httpServer.listen(PORT, '0.0.0.0', () => {
-      console.log('');
-      console.log('╔═══════════════════════════════════════╗');
-      console.log('║  🚀 Serveur Backend GED Démarré      ║');
-      console.log('╚═══════════════════════════════════════╝');
-      console.log(`📡 URL: http://localhost:${PORT}`);
-      console.log(`🔌 WebSocket: ws://localhost:${PORT}`);
-      console.log(`🌍 Environnement: ${process.env.NODE_ENV || 'development'}`);
-      console.log('╚═══════════════════════════════════════╝');
-      console.log('');
+      console.info(`🚀 Serveur GED démarré (port ${PORT}, ${process.env.NODE_ENV || 'development'}, journal niveau ${process.env.LOG_LEVEL || (process.env.NODE_ENV === 'production' ? 'info' : 'debug')})`);
     });
   } catch (error) {
     console.error('❌ Impossible de démarrer le serveur:', error);

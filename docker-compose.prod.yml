@@ -20,8 +20,11 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    # Base joignable seulement depuis la VM elle-même (sauvegardes et GED passent
+    # par le réseau Docker). Administration à distance : tunnel SSH
+    #   ssh -L 5432:127.0.0.1:5432 ged@<vm>
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     networks:
       - ged-network
     healthcheck:
@@ -43,6 +46,8 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      # Journal du serveur : error | warn | info | debug (utils/journal.js)
+      LOG_LEVEL: ${LOG_LEVEL:-info}
       PORT: ${PORT:-3000}
       DB_HOST: postgres
       DB_PORT: 5432
@@ -78,8 +83,10 @@ services:
       # Sauvegardes nocturnes en lecture seule : points de restauration, journaux
       # et taille réelle (page État du serveur, superadministrateur)
       - /home/ged/backups:/app/host-backups:ro
+    # API joignable seulement par nginx (HTTPS) : plus d'accès direct en HTTP
+    # depuis le réseau, qui contournait le chiffrement.
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     networks:
       - ged-network
     depends_on:
