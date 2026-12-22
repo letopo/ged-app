@@ -1920,6 +1920,16 @@ const RELEASE_NOTES = [
       'À l’envoi, indiquez l’heure d’arrêt de la caisse : seuls les règlements saisis dans Sage avant cette heure sont comptés. Ceux de la pharmacie de nuit, saisis après, sont comptés le lendemain une fois leur date changée dans Sage ; le folio signale ceux de la veille qui n’ont pas encore été changés.',
     ],
   },
+  {
+    id: '2026-12-22-folio-nom-caissiere',
+    date: '2026-12-22',
+    target: '/folio-caisse',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).some((p) => ['caisse_folio', 'brouillard_caisse'].includes(p))),
+    title: 'Nom de la caissière sur le folio',
+    items: [
+      'Le folio et le relevé portent le nom de la caissière qui travaille sur le folio, puis celui de la personne qui l’envoie au DG. Un administrateur qui consulte le folio ne remplace plus ce nom.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
