@@ -86,6 +86,7 @@ import FormPermission from './FormPermission.js';
 import FormResponse from './FormResponse.js';
 import NotificationPreference from './NotificationPreference.js';
 import AuditLog from './AuditLog.js';
+import JournalSysteme from './JournalSysteme.js';
 import WorkflowTemplate from './WorkflowTemplate.js';
 import WorkflowComment from './WorkflowComment.js';
 import Poste from './Poste.js';
@@ -383,6 +384,7 @@ export {
   MissionMealThreshold,
   NotificationPreference,
   AuditLog,
+  JournalSysteme,
   WorkflowTemplate,
   WorkflowComment,
   // Form Builder

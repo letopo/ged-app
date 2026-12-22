@@ -801,4 +801,11 @@ export const systemAPI = {
   saveThresholds:  (data) => api.put('/system/server-health/seuils', data),
 };
 
+// Journal système (super-admin) : erreurs du serveur et événements de sécurité
+export const journalSystemeAPI = {
+  resume:   () => api.get('/journal-systeme/resume'),
+  erreurs:  (params) => api.get('/journal-systeme/erreurs', { params }),
+  securite: (params) => api.get('/journal-systeme/securite', { params }),
+};
+
 export default api;
