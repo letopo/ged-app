@@ -99,16 +99,45 @@ export function classerReglements(reglements, { journalOm = JOURNAL_OM } = {}) {
 
 const LECTURE = 'SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;';
 
-/** Règlements clients d'un jour dans Sage Gescom (journaux caisse + OM). */
-export async function reglementsSageDuJour(pool, date, { journal = JOURNAL_CAISSE, journalOm = JOURNAL_OM } = {}) {
+// Heure de Douala (UTC+1, sans heure d'été) : Sage enregistre l'heure locale du poste.
+const DECALAGE_MS = 3600 * 1000;
+/** Instant → « AAAA-MM-JJ HH:MM:SS » à l'heure locale, pour comparer à cbCreation. */
+export const heureLocale = (d) => new Date(new Date(d).getTime() + DECALAGE_MS).toISOString().slice(0, 19).replace('T', ' ');
+/** « AAAA-MM-JJ » + « HH:MM » (heure locale) → instant. */
+export const instantLocal = (date, hhmm) => new Date(Date.parse(`${date}T${hhmm}:00Z`) - DECALAGE_MS);
+
+/**
+ * Règlements clients d'un jour dans Sage Gescom (journaux caisse + OM).
+ * Avec `arret` (instant) : la caisse est arrêtée à cette heure ; les règlements
+ * du jour saisis après (pharmacie de nuit) sont rendus à part, dans `apres`,
+ * car ils seront redatés au lendemain dans Sage. Ceux de la veille au soir déjà
+ * redatés au jour ont été saisis avant l'arrêt : ils comptent normalement.
+ * → { reglements, apres }
+ */
+export async function reglementsSageDuJour(pool, date, { journal = JOURNAL_CAISSE, journalOm = JOURNAL_OM, arret = null } = {}) {
   const r = await pool.request()
     .input('d', sql.Date, date).input('j', sql.VarChar(6), journal).input('o', sql.VarChar(6), journalOm)
     .query(`${LECTURE}
       SELECT r.JO_Num AS journal, r.CT_NumPayeur AS payeur, t.CT_Intitule AS intitule, r.RG_Libelle AS libelle,
-             r.RG_Impute AS impute, r.RG_Montant AS montant
+             r.RG_Impute AS impute, r.RG_Montant AS montant, CONVERT(varchar(19), r.cbCreation, 120) AS saisi
       FROM F_CREGLEMENT r LEFT JOIN F_COMPTET t ON t.CT_Num = r.CT_NumPayeur
       WHERE r.RG_Date = @d AND r.JO_Num IN (@j, @o)`);
-  return r.recordset;
+  if (!arret) return { reglements: r.recordset, apres: [] };
+  const limite = heureLocale(arret);
+  const apres = r.recordset.filter((x) => x.saisi && x.saisi > limite);
+  return { reglements: r.recordset.filter((x) => !(x.saisi && x.saisi > limite)), apres };
+}
+
+/** Résumé de règlements (nombre, montant, par rubrique) pour l'affichage. */
+export function resumeReglements(liste, { journalOm = JOURNAL_OM } = {}) {
+  if (!liste.length) return { n: 0, montant: 0, rubriques: [] };
+  const c = classerReglements(liste, { journalOm });
+  return {
+    n: liste.length,
+    montant: c.total,
+    rubriques: c.rubriques.map((x) => ({ libelle: x.libelle, montant: x.montant, n: x.n })),
+    premier: liste.map((x) => x.saisi).filter(Boolean).sort()[0] || null,
+  };
 }
 
 /**

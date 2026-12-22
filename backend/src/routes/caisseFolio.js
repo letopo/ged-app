@@ -3,7 +3,7 @@ import express from 'express';
 import { protect } from '../middleware/auth.js';
 import {
   getFolio, moisFolios, actualiserSage, majFolio, ajouterLigne, modifierLigne, supprimerLigne, piecesCaisse,
-  getPdf, getCircuit, soumettre, rouvrir, supprimerFolio,
+  getPdf, getRelevePdf, getCircuit, soumettre, rouvrir, supprimerFolio,
 } from '../controllers/caisseFolioController.js';
 
 const router = express.Router();
@@ -18,6 +18,7 @@ router.post('/:id/sage', protect, actualiserSage);
 router.post('/:id/lignes', protect, ajouterLigne);
 router.get('/:id/pieces-caisse', protect, piecesCaisse);
 router.get('/:id/pdf', protect, getPdf);
+router.get('/:id/releve/pdf', protect, getRelevePdf);
 router.post('/:id/soumettre', protect, soumettre);
 router.post('/:id/rouvrir', protect, rouvrir);
 export default router;
