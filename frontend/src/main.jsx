@@ -1,4 +1,6 @@
-﻿import React from 'react'
+// En premier : console discrète en production (avant tout autre module)
+import './utils/consoleDiscret'
+import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.jsx'
 import './index.css'

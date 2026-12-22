@@ -43,6 +43,11 @@ export default defineConfig({
     swVersionPlugin(),
   ],
   base: isElectron ? './' : '/',
+  // Production : les console.log / info / debug sont retirés du code livré
+  // (rien de ce que fait la GED ne s'affiche dans la console du navigateur).
+  // Les warn / error restent, réduits à un message court (src/utils/consoleDiscret.js).
+  // (En développement le code n'est pas minifié : les logs restent visibles.)
+  esbuild: { pure: ['console.log', 'console.info', 'console.debug', 'console.trace', 'console.table'] },
   resolve: {
     alias: {
       // ✅ NOUVEAUX POLYFILLS
