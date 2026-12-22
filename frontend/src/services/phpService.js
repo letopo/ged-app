@@ -249,6 +249,12 @@ export const brouillardCaisseAPI = {
 };
 
 // Folio de caisse journalier de la caissière (→ signature DG → brouillard de la comptable)
+// Finances › Ventes d'optique (lunettes) lues dans Sage
+export const ventesOptiqueAPI = {
+  etat: (du, au, refresh = false) => api.get('/ventes-optique', { params: { du, au, ...(refresh ? { refresh: 1 } : {}) } }),
+  excel: (du, au) => api.get('/ventes-optique/excel', { params: { du, au }, responseType: 'blob', timeout: 180000 }),
+};
+
 export const caisseFolioAPI = {
   get: (date, { sage = false } = {}) => api.get('/caisse-folio', { params: { date, ...(sage ? { sage: 1 } : {}) } }),
   mois: (annee, mois) => api.get('/caisse-folio/mois', { params: { annee, mois } }),

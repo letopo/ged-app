@@ -26,6 +26,7 @@ import ControleSage from './pages/ControleSage';
 import SuiviPiecesCaisse from './pages/SuiviPiecesCaisse';
 import BrouillardCaisse from './pages/BrouillardCaisse';
 import FolioCaisse from './pages/FolioCaisse';
+import VentesOptique from './pages/VentesOptique';
 import PostesManagement from './pages/PostesManagement';
 import CreateFromTemplate from './pages/CreateFromTemplate';
 import CreateWorkRequest from './pages/CreateWorkRequest';
@@ -404,6 +405,7 @@ function App() {
           <Route path="/suivi-pieces-caisse" element={<ModuleRoute module="sage"><PageWrapper><SuiviPiecesCaisse /></PageWrapper></ModuleRoute>} />
           <Route path="/brouillard-caisse" element={<ModuleRoute module="sage"><PageWrapper><BrouillardCaisse /></PageWrapper></ModuleRoute>} />
           <Route path="/folio-caisse" element={<ModuleRoute module="sage"><PageWrapper><FolioCaisse /></PageWrapper></ModuleRoute>} />
+          <Route path="/ventes-optique" element={<ModuleRoute module="sage"><PageWrapper><VentesOptique /></PageWrapper></ModuleRoute>} />
           <Route path="/bons-commande"     element={<ModuleRoute module="sage"><PageWrapper><BonsCommande /></PageWrapper></ModuleRoute>} />
           <Route path="/remboursements"    element={<ModuleRoute module="sage"><PageWrapper><Remboursements /></PageWrapper></ModuleRoute>} />
           <Route path="/postes"          element={<AdminRoute><PageWrapper><PostesManagement /></PageWrapper></AdminRoute>} />
