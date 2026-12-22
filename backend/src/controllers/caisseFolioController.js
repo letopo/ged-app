@@ -31,10 +31,11 @@ const fmtDate = (iso) => iso.split('-').reverse().join('/');
 /** Caissière (poste « Folio de caisse ») : prépare et envoie ; comptable (poste « Brouillard de caisse ») : consulte. */
 export async function droitsFolio(user) {
   if (!user) return { lire: false, ecrire: false, supprimer: false };
-  if (user.role === 'superadmin') return { lire: true, ecrire: true, supprimer: true };
   const postes = await getUserPosteCodes(user.id);
-  const ecrire = postes.includes(FOLIO_POSTE);
-  return { lire: ecrire || postes.includes(BROUILLARD_POSTE), ecrire, supprimer: false };
+  // caissiere : titulaire du poste « Folio de caisse » ; c'est son nom qui figure sur le folio
+  const caissiere = postes.includes(FOLIO_POSTE);
+  if (user.role === 'superadmin') return { lire: true, ecrire: true, supprimer: true, caissiere };
+  return { lire: caissiere || postes.includes(BROUILLARD_POSTE), ecrire: caissiere, supprimer: false, caissiere };
 }
 
 const guard = (fn, { write = false } = {}) => async (req, res) => {
@@ -62,7 +63,19 @@ async function chargerFolio(req, id) {
   if (!UUID.test(String(id || ''))) throw httpError(404, 'Folio introuvable.');
   const f = await CaisseFolio.findOne({ where: { id, tenantId: req.tenantId } });
   if (!f) throw httpError(404, 'Folio introuvable.');
+  await marquerCaissiere(req, f);
   return f;
+}
+
+/**
+ * Le nom de la caissière sur le folio et le relevé est celui de la titulaire du poste
+ * « Folio de caisse » qui travaille dessus (ouverture, lignes, relecture de Sage) ;
+ * à l'envoi, c'est celui de la personne qui envoie au DG. Un administrateur qui
+ * consulte ou dépanne ne remplace pas ce nom.
+ */
+async function marquerCaissiere(req, f) {
+  const nom = fullName(req.user);
+  if (req.droitsFolio?.caissiere && f.statut === 'ouvert' && nom && f.caissierNom !== nom) await f.update({ caissierNom: nom });
 }
 
 const etatDoc = (d) => (d.status === 'approved' ? 'signe' : d.status === 'rejected' ? 'refuse' : 'en_signature');
@@ -144,9 +157,10 @@ export const getFolio = guard(async (req, res) => {
   let f = await CaisseFolio.findOne({ where: { tenantId: req.tenantId, date } });
   if (!f) {
     if (!req.droitsFolio.ecrire) return res.json({ success: true, existe: false, droits: req.droitsFolio, date });
-    f = await CaisseFolio.create({ tenantId: req.tenantId, date, caissierNom: fullName(req.user) });
+    f = await CaisseFolio.create({ tenantId: req.tenantId, date, caissierNom: req.droitsFolio.caissiere ? fullName(req.user) : null });
     audit(req, 'FOLIO_CREATION', f.id, { date });
   }
+  await marquerCaissiere(req, f);
   let sage = null;
   const force = req.query.sage === '1';
   if (f.statut === 'ouvert' && req.droitsFolio.ecrire && (force || !f.sageLuAt || Date.now() - new Date(f.sageLuAt).getTime() > SAGE_FRAICHEUR_MS)) {
@@ -343,7 +357,8 @@ export const soumettre = guard(async (req, res) => {
   if (attente.length) {
     throw httpError(409, `${attente.join(' et ')} : montant d’attente de 1 FCFA dans Sage, le total du jour n’est pas encore saisi. Faites-le saisir dans Sage, puis « Relire Sage » avant d’envoyer au DG.`);
   }
-  await f.update({ statut: 'envoye', envoyeAt: new Date(), envoyeParNom: fullName(req.user) });
+  // Le folio et le relevé portent le nom de la personne qui les envoie au DG
+  await f.update({ statut: 'envoye', envoyeAt: new Date(), envoyeParNom: fullName(req.user), caissierNom: fullName(req.user) });
   const calc = calculerFolio(f, (await lignesDu(req.tenantId, f.id)).map(ligneJson));
   const { totaux } = calc;
   const releve = rubriquesReleve(calc);
