@@ -61,6 +61,7 @@ import sageBlRoutes from './routes/sageBl.js'; // ✅ BL PHP en attente de factu
 import sageControleRoutes from './routes/sageControle.js'; // Contrôle Sage : consultation Gescom + Compta
 import brouillardCaisseRoutes from './routes/brouillardCaisse.js'; // Brouillard de caisse mensuel (recettes Sage CAI1 + dépenses)
 import caisseFolioRoutes from './routes/caisseFolio.js'; // Folio de caisse journalier (caissière → DG)
+import ventesOptiqueRoutes from './routes/ventesOptique.js'; // Ventes d'optique (lunettes) lues dans Sage
 import sageBonsCommandeRoutes from './routes/sageBonsCommande.js'; // Bons de commande fournisseurs (lecture Sage → signature)
 import remboursementsRoutes from './routes/remboursements.js'; // Demandes de remboursement des patients (factures négatives Sage)
 import caissePharmacieRoutes from './routes/caissePharmacie.js'; // État de la caisse de vente pharmacie (lecture Sage)
@@ -283,6 +284,7 @@ app.use('/api/caisse-pharmacie', requireModule('caisse_pharmacie'), caissePharma
 app.use('/api/sage-controle', requireModule('sage'), sageControleRoutes); // Contrôle Sage (CCG, Contrôle interne)
 app.use('/api/brouillard-caisse', requireModule('sage'), brouillardCaisseRoutes); // Brouillard de caisse mensuel
 app.use('/api/caisse-folio', requireModule('sage'), caisseFolioRoutes); // Folio de caisse journalier
+app.use('/api/ventes-optique', requireModule('sage'), ventesOptiqueRoutes); // Ventes d'optique (DG)
 app.use('/api/sage-bons-commande', requireModule('sage'), sageBonsCommandeRoutes);
 app.use('/api/remboursements', requireModule('sage'), remboursementsRoutes);
 app.use('/api/sage-pieces-caisse', requireModule('sage'), pieceCaisseSageRoutes); // Suivi des pièces de caisse (lecture Sage)

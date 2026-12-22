@@ -11,7 +11,7 @@ import {
   ShoppingCart, Wrench, Stethoscope, Pill, Shield, Archive, Scissors,
   Search, Sun, Moon, GitBranch, Menu, MoreHorizontal,
   Activity, X, ChevronRight, ClipboardList, Briefcase, Calculator,
-  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen,
+  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen, Glasses,
 } from 'lucide-react';
 import { workflowAPI, tenantBrandingAPI, usersAPI, authAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -143,6 +143,8 @@ const makeCanAccess = (user) => (item) => {
   if (item.suiviPcOnly) return user.role === 'superadmin' || (user.postes || []).includes('suivi_pieces_caisse');
   if (item.brouillardOnly) return user.role === 'superadmin' || (user.postes || []).includes('brouillard_caisse');
   if (item.folioOnly) return user.role === 'superadmin' || (user.postes || []).some(p => ['caisse_folio', 'brouillard_caisse'].includes(p));
+  // Même règle que le serveur (ventesOptiqueController) : DG, Contrôle Sage, Ventes d'optique
+  if (item.optiqueOnly) return user.role === 'superadmin' || (user.postes || []).some(p => ['dg', 'controle_sage', 'ventes_optique'].includes(p));
   if (item.controleSageOnly) return user.role === 'superadmin' || (user.postes || []).includes('controle_sage');
   if (item.fleetOnly)       return !!user.fleet?.hasModule;
   if (item.blocOnly)        return isAdmin || ['director','dds','medical_chief'].includes(user.role) || (user.postes || []).some(p => ['bloc_saisie','bloc_responsable'].includes(p));
@@ -183,6 +185,7 @@ const buildOrgGroups = (t, user) => {
       { path: '/sage-bl-php',        icon: ClipboardList,   label: t('BL PHP en attente'),   sageBlOnly: true, module: 'sage' },
       { path: '/caisse-pharmacie',   icon: Pill,            label: t('Caisse pharmacie'),    caissePharmacieOnly: true, module: 'caisse_pharmacie' },
       { path: '/controle-sage',      icon: FileSpreadsheet, label: t('Contrôle Sage'),       controleSageOnly: true, module: 'sage' },
+      { path: '/ventes-optique',     icon: Glasses,         label: t('Ventes d’optique'),    optiqueOnly: true, module: 'sage' },
       { path: '/bons-commande',      icon: ShoppingCart,    label: t('Bons de commande'),    bonsCommandeOnly: true, module: 'sage' },
       { path: '/remboursements',     icon: Undo2,           label: t('Remboursements patients'), remboursementOnly: true, module: 'sage' },
       { path: '/folio-caisse',      icon: ClipboardList,   label: t('Folio de caisse'),      folioOnly: true, module: 'sage' },
@@ -465,6 +468,7 @@ const ROUTE_CRUMBS = {
   '/sage-factures-php':   ['Factures PHP (Sage)'],
   '/sage-bl-php':         ['Finances', 'BL PHP en attente'],
   '/controle-sage':       ['Finances', 'Contrôle Sage'],
+  '/ventes-optique':      ['Finances', 'Ventes d’optique'],
   '/suivi-pieces-caisse': ['Finances', 'Suivi des pièces de caisse'],
   '/brouillard-caisse':  ['Finances', 'Brouillard de caisse'],
   '/folio-caisse':       ['Finances', 'Folio de caisse'],

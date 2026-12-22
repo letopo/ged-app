@@ -1895,6 +1895,18 @@ const RELEASE_NOTES = [
       'Si l’ancienne icône reste affichée dans l’onglet, actualisez la page (Ctrl + F5).',
     ],
   },
+  {
+    id: '2026-12-22-ventes-optique',
+    date: '2026-12-22',
+    target: '/ventes-optique',
+    title: 'Ventes d’optique',
+    items: [
+      'Nouvelle page Finances › Ventes d’optique : les ventes de lunettes lues dans Sage sur la période de votre choix.',
+      'Ce qui est déjà facturé et ce qui est encore en BL, pour la PHP, le personnel de l’hôpital et les autres payeurs, avec le récapitulatif mois par mois.',
+      'Les BL pas encore facturés sont classés par ancienneté ; le bouton Excel donne le récapitulatif et le détail de chaque vente.',
+    ],
+    access: (user) => user?.role === 'superadmin' || (user?.postes || []).some((p) => ['dg', 'controle_sage', 'ventes_optique'].includes(p)),
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
