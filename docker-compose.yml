@@ -1,8 +1,17 @@
+# Journaux Docker limités : 3 fichiers de 10 Mo par conteneur, les plus anciens
+# sont effacés automatiquement (avant : taille illimitée, tout l'historique gardé).
+x-logging: &journaux-limites
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   # PostgreSQL Database
   postgres:
     image: postgres:17.5-alpine
     container_name: ged-postgres
+    logging: *journaux-limites
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:-ged_db}
@@ -28,6 +37,7 @@ services:
       dockerfile: Dockerfile
       target: production
     container_name: ged-backend
+    logging: *journaux-limites
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -101,6 +111,7 @@ services:
       args:
         VITE_API_URL: /api
     container_name: ged-frontend
+    logging: *journaux-limites
     restart: unless-stopped
     ports:
       - "80:80"      # HTTP (redirige vers HTTPS)
@@ -125,6 +136,7 @@ services:
   certbot:
     image: certbot/dns-ovh
     container_name: ged-certbot
+    logging: *journaux-limites
     volumes:
       - letsencrypt_data:/etc/letsencrypt
       - ./ovh.conf:/etc/letsencrypt/ovh.conf:ro
@@ -135,6 +147,7 @@ services:
   onlyoffice:
     image: onlyoffice/documentserver:latest
     container_name: ged-onlyoffice
+    logging: *journaux-limites
     restart: unless-stopped
     environment:
       JWT_ENABLED: "true"
