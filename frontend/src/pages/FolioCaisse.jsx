@@ -31,15 +31,19 @@ function EnvoiModal({ data, onClose, onDone, t }) {
     setBusy(true);
     try {
       const r = await caisseFolioAPI.soumettre(data.folio.id, { selections: sel });
-      toast.success(r.data.message || t('Folio envoyé au DG.'));
+      toast.success(r.data.message || t('Folio et relevé envoyés au DG.'));
       onDone(r.data);
     } catch (e) { toast.error(errMsg(e, t)); } finally { setBusy(false); }
   };
   return (
     <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} onClick={onClose}>
       <div style={{ ...card, width: 'min(500px, 100%)', padding: 18 }} onClick={(e) => e.stopPropagation()}>
-        <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>{t('Envoyer le folio du {{d}} au DG', { d: data.date.split('-').reverse().join('/') })}</h3>
-        <p style={{ ...small, margin: '0 0 10px' }}>{t('Le folio est arrêté (plus de modification) et part en signature. Versement net : {{v}} FCFA.', { v: fmt(data.totaux.versementNet) })}</p>
+        <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>{t('Envoyer le folio et le relevé du {{d}} au DG', { d: data.date.split('-').reverse().join('/') })}</h3>
+        <p style={{ ...small, margin: '0 0 6px' }}>{t('Le folio est arrêté (plus de modification). Deux documents partent ensemble en signature chez le DG :')}</p>
+        <ul style={{ ...small, margin: '0 0 10px', paddingLeft: 18 }}>
+          <li>{t('le folio de caisse (versement net : {{v}} FCFA) ;', { v: fmt(data.totaux.versementNet) })}</li>
+          <li>{t('le relevé de caisse (total des rubriques : {{v}} FCFA).', { v: fmt(data.releve?.total || 0) })}</li>
+        </ul>
         {data.totaux.recettesSage === 0 && <p style={{ color: 'var(--warning)', fontSize: 13, fontWeight: 600, margin: '0 0 10px' }}>{t('Attention : aucune recette lue dans Sage pour ce jour.')}</p>}
         {!circuit ? <div style={small}><Loader size={12} className="animate-spin" /> {t('Chargement…')}</div>
           : circuit.error ? <div style={{ color: 'var(--danger)', fontSize: 13 }}>{circuit.error}</div>
@@ -148,8 +152,14 @@ export default function FolioCaisse() {
     fileName: `folio-caisse-${date}.pdf`,
     load: () => caisseFolioAPI.pdf(f.id).then((r) => r.data),
   });
+  const apercuReleve = () => showPdfPreview({
+    title: t('Relevé de caisse du {{d}}', { d: date.split('-').reverse().join('/') }),
+    fileName: `releve-caisse-${date}.pdf`,
+    load: () => caisseFolioAPI.relevePdf(f.id).then((r) => r.data),
+  });
+  const releveSigne = data?.releveDocument?.etat === 'signe';
   const rouvrir = async () => {
-    if (!window.confirm(t('Rouvrir ce folio pour le corriger ? Le document en signature sera arrêté.'))) return;
+    if (!window.confirm(t('Rouvrir ce folio pour le corriger ? Le folio et le relevé en signature seront arrêtés ; vous les renverrez ensemble.'))) return;
     await action(() => caisseFolioAPI.rouvrir(f.id), t('Folio rouvert.'));
   };
   const supprimer = async () => {
@@ -178,7 +188,8 @@ export default function FolioCaisse() {
         </div>
         <span style={{ flex: 1 }} />
         {peutModifier && <button type="button" style={btn(false, busy)} disabled={busy} onClick={() => action(() => caisseFolioAPI.actualiserSage(f.id), t('Recettes relues dans Sage.'))}><RefreshCw size={14} />{t('Relire Sage')}</button>}
-        {f && <button type="button" style={btn(false)} onClick={apercu}><FileText size={14} />{f.etat === 'signe' ? t('Folio signé') : t('Aperçu PDF')}</button>}
+        {f && <button type="button" style={btn(false)} onClick={apercu}><FileText size={14} />{data.document?.etat === 'signe' ? t('Folio signé') : t('Aperçu du folio')}</button>}
+        {f && <button type="button" style={btn(false)} onClick={apercuReleve}><FileText size={14} />{releveSigne ? t('Relevé signé') : t('Relevé de caisse')}</button>}
         {peutModifier && <button type="button" style={btn(true, busy || enAttente.length > 0)} disabled={busy || enAttente.length > 0} onClick={() => setEnvoi(true)}
           title={enAttente.length ? t('{{r}} encore à 1 FCFA dans Sage : envoi impossible', { r: enAttente.join(', ') }) : undefined}><Send size={14} />{t('Envoyer au DG')}</button>}
       </div>
@@ -233,7 +244,9 @@ export default function FolioCaisse() {
             {f.statut === 'envoye' && (
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--fg)' }}>
                 <Lock size={12} />{t('Envoyé le {{d}} par {{n}}', { d: fmtStamp(f.envoyeAt), n: f.envoyeParNom || '—' })}
-                {data.document && <> · <a href={`/documents/${data.document.id}`} style={{ color: 'var(--brand)' }}>{t('document')}</a></>}
+                {data.document && <> · <a href={`/documents/${data.document.id}`} style={{ color: 'var(--brand)' }}>{t('folio')}</a></>}
+                {data.releveDocument && <> · <a href={`/documents/${data.releveDocument.id}`} style={{ color: 'var(--brand)' }}>{t('relevé')}</a>{data.releveDocument.etat === 'refuse' && <strong style={{ color: 'var(--danger)' }}> ({t('refusé')})</strong>}</>}
+                {data.document?.etat === 'refuse' && <strong style={{ color: 'var(--danger)' }}> ({t('folio refusé')})</strong>}
                 {ecrire && f.etat !== 'signe' && <button type="button" style={{ ...btn(false), height: 24, marginLeft: 6 }} onClick={rouvrir}><Unlock size={12} />{t('Rouvrir')}</button>}
               </span>
             )}

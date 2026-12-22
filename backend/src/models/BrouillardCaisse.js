@@ -54,6 +54,7 @@ export const CaisseFolio = sequelize.define('CaisseFolio', {
   sageLuAt:     { type: DataTypes.DATE, allowNull: true },
   caissierNom:  { type: DataTypes.STRING(150), allowNull: true },
   documentId:   { type: DataTypes.UUID, allowNull: true },
+  releveDocumentId: { type: DataTypes.UUID, allowNull: true }, // relevé de caisse envoyé avec le folio (migration 20261222100000)
   envoyeAt:     { type: DataTypes.DATE, allowNull: true },
   envoyeParNom: { type: DataTypes.STRING(150), allowNull: true },
 }, { tableName: 'caisse_folios', timestamps: true, underscored: true });

@@ -1907,6 +1907,18 @@ const RELEASE_NOTES = [
     ],
     access: (user) => user?.role === 'superadmin' || (user?.postes || []).some((p) => ['dg', 'controle_sage', 'ventes_optique'].includes(p)),
   },
+  {
+    id: '2026-12-22-releve-de-caisse',
+    date: '2026-12-22',
+    target: '/folio-caisse',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).some((p) => ['caisse_folio', 'brouillard_caisse'].includes(p))),
+    title: 'Relevé de caisse',
+    items: [
+      'Le relevé de caisse du jour est préparé tout seul à partir du haut du folio (PHARMA, LABO, CLIENT COMPTANT, CAUTION, RESTE A PAYER…) avec son TOTAL : bouton « Relevé de caisse » pour le voir.',
+      '« Envoyer au DG » envoie maintenant les deux documents ensemble : le folio et le relevé, chacun signé par le DG.',
+      'Si le DG refuse l’un des deux, « Rouvrir » le folio, corrigez, puis renvoyez : les deux repartent ensemble.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

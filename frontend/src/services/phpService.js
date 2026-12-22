@@ -265,6 +265,7 @@ export const caisseFolioAPI = {
   supprimerLigne: (ligneId) => api.delete(`/caisse-folio/lignes/${ligneId}`),
   piecesCaisse: (id) => api.get(`/caisse-folio/${id}/pieces-caisse`),
   pdf: (id) => api.get(`/caisse-folio/${id}/pdf`, { responseType: 'blob' }),
+  relevePdf: (id) => api.get(`/caisse-folio/${id}/releve/pdf`, { responseType: 'blob' }),
   circuit: () => api.get('/caisse-folio/circuit'),
   soumettre: (id, data) => api.post(`/caisse-folio/${id}/soumettre`, data),
   rouvrir: (id) => api.post(`/caisse-folio/${id}/rouvrir`),

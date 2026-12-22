@@ -12,6 +12,7 @@ import { getUserPosteCodes } from '../utils/posteResolver.js';
 import { createWorkflowForDocument } from '../utils/workflowEngine.js';
 import { classerReglements, reglementsSageDuJour, calculerFolio, rubriquesEnAttente } from '../utils/caisseFolio.js';
 import { buildFolioPdf, folioTitre } from '../utils/caisseFolioPdf.js';
+import { buildRelevePdf, releveTitre, rubriquesReleve } from '../utils/caisseRelevePdf.js';
 import { parseMontant, nbJours, isoJour } from '../utils/brouillardCaisse.js';
 import { withSage, pieceCaisse, piecesCaisseDuJour, circuit, BROUILLARD_POSTE } from './brouillardCaisseController.js';
 
@@ -64,17 +65,31 @@ async function chargerFolio(req, id) {
   return f;
 }
 
+const etatDoc = (d) => (d.status === 'approved' ? 'signe' : d.status === 'rejected' ? 'refuse' : 'en_signature');
+
+/**
+ * État du folio : celui de son document, et du relevé de caisse envoyé avec lui.
+ * Le folio n'est « signé » que lorsque les deux le sont ; un refus de l'un ou de
+ * l'autre le rend « refusé » (la caissière le rouvre et renvoie les deux).
+ */
 async function etatDe(tenantId, f) {
-  if (f.statut !== 'envoye' || !f.documentId) return { etat: 'ouvert', document: null };
+  if (f.statut !== 'envoye' || !f.documentId) return { etat: 'ouvert', document: null, releve: null };
   const d = await Document.findOne({ where: { id: f.documentId, tenantId }, attributes: ['id', 'title', 'status'] });
-  if (!d) return { etat: 'ouvert', document: null };
-  return { etat: d.status === 'approved' ? 'signe' : d.status === 'rejected' ? 'refuse' : 'en_signature', document: { id: d.id, title: d.title, status: d.status } };
+  if (!d) return { etat: 'ouvert', document: null, releve: null };
+  const r = f.releveDocumentId ? await Document.findOne({ where: { id: f.releveDocumentId, tenantId }, attributes: ['id', 'title', 'status'] }) : null;
+  const etats = [etatDoc(d), ...(r ? [etatDoc(r)] : [])];
+  const etat = etats.includes('refuse') ? 'refuse' : etats.every((e) => e === 'signe') ? 'signe' : 'en_signature';
+  return {
+    etat,
+    document: { id: d.id, title: d.title, status: d.status, etat: etatDoc(d) },
+    releve: r ? { id: r.id, title: r.title, status: r.status, etat: etatDoc(r) } : null,
+  };
 }
 
 async function folioJson(req, f, extra = {}) {
   const lignes = (await lignesDu(req.tenantId, f.id)).map(ligneJson);
   const calc = calculerFolio(f, lignes);
-  const { etat, document } = await etatDe(req.tenantId, f);
+  const { etat, document, releve } = await etatDe(req.tenantId, f);
   return {
     success: true, existe: true, droits: req.droitsFolio, date: f.date,
     folio: {
@@ -82,7 +97,7 @@ async function folioJson(req, f, extra = {}) {
       omCaution: Number(f.omCaution), omClients: Number(f.omClients), omManuel: f.omManuel, omSage: f.omSage,
       versements: f.versements || [], envoyeAt: f.envoyeAt, envoyeParNom: f.envoyeParNom,
     },
-    ...calc, enAttente: rubriquesEnAttente(f.rubriques), document, ...extra,
+    ...calc, releve: rubriquesReleve(calc), releveDocument: releve, enAttente: rubriquesEnAttente(f.rubriques), document, ...extra,
   };
 }
 
@@ -238,18 +253,42 @@ export const piecesCaisse = guard(async (req, res) => {
 });
 
 const pdfDuFolio = async (req, f) => buildFolioPdf({ date: f.date, caissierNom: f.caissierNom, statut: f.statut }, calculerFolio(f, (await lignesDu(req.tenantId, f.id)).map(ligneJson)));
+const pdfDuReleve = async (req, f) => buildRelevePdf({ date: f.date, caissierNom: f.caissierNom, statut: f.statut }, rubriquesReleve(calculerFolio(f, (await lignesDu(req.tenantId, f.id)).map(ligneJson))));
+
+/** Le PDF enregistré (document envoyé au DG, signé ou non), s'il existe. */
+async function pdfEnregistre(req, documentId) {
+  if (!documentId) return null;
+  const d = await Document.findOne({ where: { id: documentId, tenantId: req.tenantId }, attributes: ['filePath'] });
+  return d?.filePath ? fs.readFile(path.resolve(process.cwd(), d.filePath)).catch(() => null) : null;
+}
+
+/** Arrête le circuit d'un document du folio (folio ou relevé) encore en signature. */
+async function arreterDocument(req, documentId, marque) {
+  const doc = documentId ? await Document.findOne({ where: { id: documentId, tenantId: req.tenantId } }) : null;
+  if (doc && !['approved', 'rejected'].includes(doc.status)) {
+    await doc.update({ status: 'rejected', metadata: { ...(doc.metadata || {}), [marque]: true } });
+    await Workflow.update({ status: 'rejected' }, { where: { documentId: doc.id, status: { [Op.in]: ['pending', 'queued'] } } });
+  }
+  return doc;
+}
 
 // GET /api/caisse-folio/:id/pdf — aperçu, ou le document signé s'il existe
 export const getPdf = guard(async (req, res) => {
   const f = await chargerFolio(req, req.params.id);
-  let buffer = null;
-  if (f.statut === 'envoye' && f.documentId) {
-    const d = await Document.findOne({ where: { id: f.documentId, tenantId: req.tenantId }, attributes: ['filePath'] });
-    if (d?.filePath) buffer = await fs.readFile(path.resolve(process.cwd(), d.filePath)).catch(() => null);
-  }
+  let buffer = f.statut === 'envoye' ? await pdfEnregistre(req, f.documentId) : null;
   if (!buffer) buffer = (await pdfDuFolio(req, f)).buffer;
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `inline; filename="folio-caisse-${f.date}.pdf"`);
+  res.send(buffer);
+});
+
+// GET /api/caisse-folio/:id/releve/pdf — relevé de caisse : aperçu, ou le document signé s'il existe
+export const getRelevePdf = guard(async (req, res) => {
+  const f = await chargerFolio(req, req.params.id);
+  let buffer = f.statut === 'envoye' ? await pdfEnregistre(req, f.releveDocumentId) : null;
+  if (!buffer) buffer = (await pdfDuReleve(req, f)).buffer;
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="releve-caisse-${f.date}.pdf"`);
   res.send(buffer);
 });
 
@@ -274,36 +313,59 @@ export const soumettre = guard(async (req, res) => {
     throw httpError(409, `${attente.join(' et ')} : montant d’attente de 1 FCFA dans Sage, le total du jour n’est pas encore saisi. Faites-le saisir dans Sage, puis « Relire Sage » avant d’envoyer au DG.`);
   }
   await f.update({ statut: 'envoye', envoyeAt: new Date(), envoyeParNom: fullName(req.user) });
-  let pdf;
-  try { pdf = await pdfDuFolio(req, f); } catch (err) { await f.update({ statut: 'ouvert', envoyeAt: null, envoyeParNom: null }); throw err; }
-  const fileName = `folio-caisse-${f.date}-${Date.now()}.pdf`;
-  await fs.writeFile(path.resolve(process.cwd(), 'uploads', fileName), pdf.buffer);
-  const title = folioTitre(f.date);
-  const { totaux } = calculerFolio(f, (await lignesDu(req.tenantId, f.id)).map(ligneJson));
-  const document = await Document.create({
-    title, fileName, originalName: fileName, filePath: `uploads/${fileName}`, fileSize: pdf.buffer.length, fileType: 'application/pdf',
-    userId: req.user.id, category: FOLIO_CATEGORY, status: 'pending_validation',
-    metadata: {
-      sourceType: 'caisse_folio', folioId: f.id, date: f.date,
-      totalRecettes: totaux.recettes, totalDepenses: totaux.depenses, versementNet: totaux.versementNet,
-      signatureZones: pdf.signatureZones, signaturePage: pdf.signaturePage, zonesParEtape: true,
-      envoyePar: fullName(req.user),
-    },
-    tenantId: req.tenantId,
-  });
+  const calc = calculerFolio(f, (await lignesDu(req.tenantId, f.id)).map(ligneJson));
+  const { totaux } = calc;
+  const releve = rubriquesReleve(calc);
+  const valideurs = c.steps.map((s) => s.chosenId);
+
+  // Deux documents partent ensemble chez le DG : le folio et le relevé de caisse.
+  // Si l'un des deux ne peut pas être créé, rien n'est envoyé.
+  const crees = [];
+  const annuler = async () => {
+    for (const { document, fileName } of crees) {
+      await Workflow.destroy({ where: { documentId: document.id } }).catch(() => {});
+      await document.destroy({ force: true }).catch(() => {});
+      await fs.unlink(path.resolve(process.cwd(), 'uploads', fileName)).catch(() => {});
+    }
+    await f.update({ statut: 'ouvert', envoyeAt: null, envoyeParNom: null, documentId: null, releveDocumentId: null });
+  };
+  const creer = async (prefixe, title, pdf, metadata) => {
+    const fileName = `${prefixe}-${f.date}-${Date.now()}.pdf`;
+    await fs.writeFile(path.resolve(process.cwd(), 'uploads', fileName), pdf.buffer);
+    const document = await Document.create({
+      title, fileName, originalName: fileName, filePath: `uploads/${fileName}`, fileSize: pdf.buffer.length, fileType: 'application/pdf',
+      userId: req.user.id, category: FOLIO_CATEGORY, status: 'pending_validation',
+      metadata: {
+        ...metadata, folioId: f.id, date: f.date,
+        signatureZones: pdf.signatureZones, signaturePage: pdf.signaturePage, zonesParEtape: true,
+        envoyePar: fullName(req.user),
+      },
+      tenantId: req.tenantId,
+    });
+    crees.push({ document, fileName });
+    await createWorkflowForDocument(document, valideurs, req.tenantId);
+    return document;
+  };
+  let document, releveDoc;
   try {
-    await createWorkflowForDocument(document, c.steps.map((s) => s.chosenId), req.tenantId);
+    document = await creer('folio-caisse', folioTitre(f.date), await pdfDuFolio(req, f), {
+      sourceType: 'caisse_folio', totalRecettes: totaux.recettes, totalDepenses: totaux.depenses, versementNet: totaux.versementNet,
+    });
+    releveDoc = await creer('releve-caisse', releveTitre(f.date), await pdfDuReleve(req, f), {
+      sourceType: 'caisse_releve', totalReleve: releve.total,
+    });
   } catch (err) {
-    await document.destroy({ force: true }).catch(() => {});
-    await fs.unlink(path.resolve(process.cwd(), 'uploads', fileName)).catch(() => {});
-    await f.update({ statut: 'ouvert', envoyeAt: null, envoyeParNom: null });
-    throw httpError(400, err.message);
+    await annuler();
+    if (err.status) throw err;
+    console.error('Folio de caisse (envoi) :', err);
+    throw httpError(400, err.message || 'Envoi impossible.');
   }
-  await f.update({ documentId: document.id });
-  await AuditLog.log(req, 'UPLOAD', 'document', document.id, { title, folioCaisse: true, folioId: f.id });
-  audit(req, 'FOLIO_SIGNATURE', f.id, { documentId: document.id, ...totaux });
+  await f.update({ documentId: document.id, releveDocumentId: releveDoc.id });
+  await AuditLog.log(req, 'UPLOAD', 'document', document.id, { title: document.title, folioCaisse: true, folioId: f.id });
+  await AuditLog.log(req, 'UPLOAD', 'document', releveDoc.id, { title: releveDoc.title, releveCaisse: true, folioId: f.id });
+  audit(req, 'FOLIO_SIGNATURE', f.id, { documentId: document.id, releveDocumentId: releveDoc.id, ...totaux, totalReleve: releve.total });
   res.status(201).json(await folioJson(req, f, {
-    message: `Folio du ${fmtDate(f.date)} envoyé au DG : ${c.steps.map((s) => s.holders.find((h) => h.id === s.chosenId)?.name).join(' → ')}.`,
+    message: `Folio et relevé de caisse du ${fmtDate(f.date)} envoyés au DG : ${c.steps.map((s) => s.holders.find((h) => h.id === s.chosenId)?.name).join(' → ')}.`,
   }));
 }, { write: true });
 
@@ -311,15 +373,25 @@ export const soumettre = guard(async (req, res) => {
 export const rouvrir = guard(async (req, res) => {
   const f = await chargerFolio(req, req.params.id);
   if (f.statut !== 'envoye') throw httpError(400, 'Ce folio est déjà ouvert.');
-  const doc = f.documentId ? await Document.findOne({ where: { id: f.documentId, tenantId: req.tenantId } }) : null;
-  if (doc && doc.status === 'approved') throw httpError(409, 'Ce folio est signé par le DG : il ne peut plus être rouvert.');
-  if (doc && doc.status !== 'rejected') {
-    if (!['admin', 'superadmin'].includes(req.user.role)) throw httpError(403, 'Le folio est en cours de signature : seul un administrateur peut l’arrêter pour le rouvrir.');
-    await doc.update({ status: 'rejected', metadata: { ...(doc.metadata || {}), folioRouvert: true } });
-    await Workflow.update({ status: 'rejected' }, { where: { documentId: doc.id, status: { [Op.in]: ['pending', 'queued'] } } });
+  const { etat } = await etatDe(req.tenantId, f);
+  if (etat === 'signe') throw httpError(409, 'Ce folio et son relevé sont signés par le DG : ils ne peuvent plus être rouverts.');
+  // Refus du DG (folio ou relevé) : la caissière rouvre ; sinon l'envoi est encore en signature : administrateur seulement
+  if (etat !== 'refuse' && !['admin', 'superadmin'].includes(req.user.role)) {
+    throw httpError(403, 'Le folio est en cours de signature : seul un administrateur peut l’arrêter pour le rouvrir.');
   }
-  await f.update({ statut: 'ouvert', documentId: null, envoyeAt: null, envoyeParNom: null });
-  audit(req, 'FOLIO_REOUVERTURE', f.id, { documentId: doc?.id || null });
+  // Le folio et le relevé repartent ensemble : on arrête celui des deux qui serait encore en signature (ou déjà signé)
+  const docs = [];
+  for (const id of [f.documentId, f.releveDocumentId]) {
+    const doc = id ? await Document.findOne({ where: { id, tenantId: req.tenantId } }) : null;
+    if (!doc) continue;
+    if (doc.status !== 'rejected') {
+      await doc.update({ status: 'rejected', metadata: { ...(doc.metadata || {}), folioRouvert: true } });
+      await Workflow.update({ status: 'rejected' }, { where: { documentId: doc.id, status: { [Op.in]: ['pending', 'queued'] } } });
+    }
+    docs.push(doc.id);
+  }
+  await f.update({ statut: 'ouvert', documentId: null, releveDocumentId: null, envoyeAt: null, envoyeParNom: null });
+  audit(req, 'FOLIO_REOUVERTURE', f.id, { documents: docs });
   res.json(await folioJson(req, f));
 }, { write: true });
 
@@ -327,13 +399,10 @@ export const rouvrir = guard(async (req, res) => {
 export const supprimerFolio = guard(async (req, res) => {
   if (!req.droitsFolio.supprimer) throw httpError(403, 'Seul le superadmin peut supprimer un folio de caisse.');
   const f = await chargerFolio(req, req.params.id);
-  const doc = f.documentId ? await Document.findOne({ where: { id: f.documentId, tenantId: req.tenantId } }) : null;
-  if (doc && !['approved', 'rejected'].includes(doc.status)) {
-    await doc.update({ status: 'rejected', metadata: { ...(doc.metadata || {}), folioSupprime: true } });
-    await Workflow.update({ status: 'rejected' }, { where: { documentId: doc.id, status: { [Op.in]: ['pending', 'queued'] } } });
-  }
+  const doc = await arreterDocument(req, f.documentId, 'folioSupprime');
+  const rel = await arreterDocument(req, f.releveDocumentId, 'folioSupprime');
   const n = await CaisseFolioLigne.destroy({ where: { tenantId: req.tenantId, folioId: f.id } });
-  const info = { date: f.date, statut: f.statut, lignes: n, documentId: doc?.id || null };
+  const info = { date: f.date, statut: f.statut, lignes: n, documentId: doc?.id || null, releveDocumentId: rel?.id || null };
   await f.destroy();
   audit(req, 'FOLIO_SUPPRESSION', f.id, info);
   res.json({ success: true, message: `Folio du ${fmtDate(info.date)} supprimé.` });
