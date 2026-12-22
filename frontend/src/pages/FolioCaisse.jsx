@@ -20,17 +20,22 @@ import {
 const decaler = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 const longue = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const JOURS = ['dim', 'lun', 'mar', 'mer', 'jeu', 'ven', 'sam'];
+// Heure locale de Douala (UTC+1) d'un instant → « HH:MM »
+const hhmm = (d) => new Date(new Date(d).getTime() + 3600 * 1000).toISOString().slice(11, 16);
+const jj = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7);
 
 function EnvoiModal({ data, onClose, onDone, t }) {
   const [circuit, setCircuit] = useState(null);
   const [sel, setSel] = useState({});
   const [busy, setBusy] = useState(false);
+  // Heure d'arrêt de la caisse : celle déjà donnée, sinon maintenant si le folio est celui du jour
+  const [arret, setArret] = useState(() => (data.folio.arretAt ? hhmm(data.folio.arretAt) : data.date === todayIso() ? hhmm(Date.now()) : ''));
   useEffect(() => { caisseFolioAPI.circuit().then((r) => setCircuit(r.data)).catch((e) => setCircuit({ error: errMsg(e, t) })); }, [t]);
-  const pret = circuit?.steps && circuit.steps.every((s) => s.chosenId || sel[s.key]);
+  const pret = /^\d{2}:\d{2}$/.test(arret) && circuit?.steps && circuit.steps.every((s) => s.chosenId || sel[s.key]);
   const envoyer = async () => {
     setBusy(true);
     try {
-      const r = await caisseFolioAPI.soumettre(data.folio.id, { selections: sel });
+      const r = await caisseFolioAPI.soumettre(data.folio.id, { selections: sel, arret });
       toast.success(r.data.message || t('Folio et relevé envoyés au DG.'));
       onDone(r.data);
     } catch (e) { toast.error(errMsg(e, t)); } finally { setBusy(false); }
@@ -44,6 +49,11 @@ function EnvoiModal({ data, onClose, onDone, t }) {
           <li>{t('le folio de caisse (versement net : {{v}} FCFA) ;', { v: fmt(data.totaux.versementNet) })}</li>
           <li>{t('le relevé de caisse (total des rubriques : {{v}} FCFA).', { v: fmt(data.releve?.total || 0) })}</li>
         </ul>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, margin: '0 0 4px' }}>
+          <span style={{ width: 150, fontWeight: 600 }}>{t('Caisse arrêtée à')}</span>
+          <input type="time" value={arret} onChange={(e) => setArret(e.target.value)} style={input} required />
+        </label>
+        <p style={{ ...small, margin: '0 0 10px' }}>{t('Seuls les règlements saisis dans Sage avant cette heure comptent ; les montants sont recalculés à l’envoi. Ceux saisis après (pharmacie de nuit) restent pour le lendemain, après leur changement de date dans Sage.')}</p>
         {data.totaux.recettesSage === 0 && <p style={{ color: 'var(--warning)', fontSize: 13, fontWeight: 600, margin: '0 0 10px' }}>{t('Attention : aucune recette lue dans Sage pour ce jour.')}</p>}
         {!circuit ? <div style={small}><Loader size={12} className="animate-spin" /> {t('Chargement…')}</div>
           : circuit.error ? <div style={{ color: 'var(--danger)', fontSize: 13 }}>{circuit.error}</div>
@@ -259,6 +269,26 @@ export default function FolioCaisse() {
               {t('{{r}} : montant d’attente de 1 FCFA dans Sage, le total du jour n’est pas encore saisi. Faites-le saisir dans Sage, puis cliquez sur « Relire Sage ». L’envoi au DG est bloqué d’ici là.', { r: enAttente.join(', ') })}
             </p>
           )}
+          {(() => {
+            const a = f.sageApresArret;
+            if (!a) return null;
+            const detail = (x) => x.rubriques.map((r) => `${r.libelle} ${fmt(r.montant)}`).join(', ');
+            return (
+              <>
+                {a.veille?.n > 0 && (
+                  <p style={{ color: 'var(--warning)', fontSize: 13, fontWeight: 600, margin: '0 0 8px' }}>
+                    {t('{{n}} règlement(s) saisi(s) après l’arrêt de la caisse du {{v}} ({{m}} FCFA : {{d}}) sont encore datés du {{v}} dans Sage. Changez leur date au {{j}} dans Sage, puis « Relire Sage » : sinon ils ne sont comptés dans aucun folio.', { n: a.veille.n, v: jj(a.veille.date), m: fmt(a.veille.montant), d: detail(a.veille), j: jj(date) })}
+                  </p>
+                )}
+                {a.arret && (
+                  <p style={{ ...small, fontSize: 12.5, margin: '0 0 8px' }}>
+                    {t('Caisse arrêtée à {{h}} : seuls les règlements saisis dans Sage avant cette heure sont comptés.', { h: a.arret.slice(11, 16) })}
+                    {a.apres?.n > 0 && ' ' + t('{{n}} règlement(s) saisi(s) après ({{m}} FCFA : {{d}}) ne sont pas comptés ; ils seront comptés le lendemain une fois leur date changée dans Sage.', { n: a.apres.n, m: fmt(a.apres.montant), d: detail(a.apres) })}
+                  </p>
+                )}
+              </>
+            );
+          })()}
           {data.sage?.ok && data.sage.autres !== 0 && (
             <p style={{ color: 'var(--warning)', fontSize: 13, margin: '0 0 8px' }}>{t('{{m}} FCFA de règlements Sage n’entrent dans aucune rubrique connue (ligne AUTRES) : à vérifier.', { m: fmt(data.sage.autres) })}</p>
           )}

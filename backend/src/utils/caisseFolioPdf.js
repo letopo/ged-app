@@ -23,7 +23,7 @@ const fmtStamp = (d) => new Date(d).toLocaleString('fr-FR', { timeZone: 'Africa/
 const safe = (s) => String(s ?? '').normalize('NFC').replace(/[^\x20-\x7e\xa0-\xff’…–—]/g, '');
 
 /**
- * @param {{ date, caissierNom, statut }} f
+ * @param {{ date, caissierNom, statut, arret? }} f  arret = « HH h MM », heure d'arrêt de la caisse
  * @param {ReturnType<import('./caisseFolio.js').calculerFolio>} c
  * @returns {Promise<{ buffer, signatureZones, signaturePage, pageCount }>}
  */
@@ -125,6 +125,7 @@ export async function buildFolioPdf(f, c, { labels = folioSignatureLabels(), gen
   const zw = X0 - M - 12, zh = 96;
   const zy = M + 40;
   text(`Caissier(ère) : ${f.caissierNom || '—'}`, M, zy + zh + 34, { size: 8, color: MUTED, maxW: zw });
+  if (f.arret) text(`Caisse arrêtée à ${f.arret}`, M, zy + zh + 22, { size: 8, color: MUTED, maxW: zw });
   text((labels[0] || 'Directeur Général').toUpperCase(), M + zw / 2, zy + zh + 6, { size: 8.5, b: true, align: 'center', maxW: zw });
   page.drawRectangle({ x: M, y: zy, width: zw, height: zh, borderColor: LINE, borderWidth: 0.8 });
   const signatureZones = [{ index: 1, label: labels[0] || 'Directeur Général', x: M, y: zy, width: zw, height: zh }];

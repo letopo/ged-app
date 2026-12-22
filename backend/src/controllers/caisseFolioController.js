@@ -10,7 +10,7 @@ import { Op } from 'sequelize';
 import { CaisseFolio, CaisseFolioLigne, Document, AuditLog, Workflow } from '../models/index.js';
 import { getUserPosteCodes } from '../utils/posteResolver.js';
 import { createWorkflowForDocument } from '../utils/workflowEngine.js';
-import { classerReglements, reglementsSageDuJour, calculerFolio, rubriquesEnAttente } from '../utils/caisseFolio.js';
+import { classerReglements, reglementsSageDuJour, calculerFolio, rubriquesEnAttente, resumeReglements, instantLocal, heureLocale } from '../utils/caisseFolio.js';
 import { buildFolioPdf, folioTitre } from '../utils/caisseFolioPdf.js';
 import { buildRelevePdf, releveTitre, rubriquesReleve } from '../utils/caisseRelevePdf.js';
 import { parseMontant, nbJours, isoJour } from '../utils/brouillardCaisse.js';
@@ -96,23 +96,44 @@ async function folioJson(req, f, extra = {}) {
       id: f.id, date: f.date, statut: f.statut, etat, caissierNom: f.caissierNom, sageLuAt: f.sageLuAt,
       omCaution: Number(f.omCaution), omClients: Number(f.omClients), omManuel: f.omManuel, omSage: f.omSage,
       versements: f.versements || [], envoyeAt: f.envoyeAt, envoyeParNom: f.envoyeParNom,
+      arretAt: f.arretAt, sageApresArret: f.sageApresArret,
     },
     ...calc, releve: rubriquesReleve(calc), releveDocument: releve, enAttente: rubriquesEnAttente(f.rubriques), document, ...extra,
   };
 }
 
-/** Relit les rubriques du jour dans Sage ; les OM suivent Sage tant qu'ils n'ont pas été saisis à la main. */
+/**
+ * Relit les rubriques du jour dans Sage ; les OM suivent Sage tant qu'ils n'ont pas été saisis à la main.
+ * Caisse arrêtée (arretAt) : seuls les règlements saisis avant l'arrêt comptent ; ceux d'après
+ * (pharmacie de nuit) sont notés dans sageApresArret.apres, ils seront redatés au lendemain dans Sage.
+ * sageApresArret.veille : règlements saisis après l'arrêt du folio précédent et toujours datés de
+ * ce jour-là dans Sage (pas encore redatés : ils manqueraient aux deux folios).
+ */
 async function lireSage(tenantId, f) {
-  const r = await withSage(tenantId, async (pool, opts) => {
-    const regl = await reglementsSageDuJour(pool, f.date, { journal: opts.journal, journalOm: opts.journalOm });
-    return { regl, opts };
+  const precedent = await CaisseFolio.findOne({
+    where: { tenantId, date: { [Op.lt]: f.date, [Op.gte]: decalerJour(f.date, -4) }, arretAt: { [Op.ne]: null } },
+    order: [['date', 'DESC']],
   });
-  const c = classerReglements(r.regl, { journalOm: r.opts.journalOm });
-  const patch = { rubriques: c.rubriques, omSage: c.om, sageLuAt: new Date() };
+  const r = await withSage(tenantId, async (pool, opts) => {
+    const jour = await reglementsSageDuJour(pool, f.date, { journal: opts.journal, journalOm: opts.journalOm, arret: f.arretAt });
+    const veille = precedent
+      ? (await reglementsSageDuJour(pool, precedent.date, { journal: opts.journal, journalOm: opts.journalOm, arret: precedent.arretAt })).apres
+      : [];
+    return { jour, veille, opts };
+  });
+  const c = classerReglements(r.jour.reglements, { journalOm: r.opts.journalOm });
+  const sageApresArret = {
+    arret: f.arretAt ? heureLocale(f.arretAt) : null,
+    apres: resumeReglements(r.jour.apres, { journalOm: r.opts.journalOm }),
+    veille: precedent ? { date: precedent.date, ...resumeReglements(r.veille, { journalOm: r.opts.journalOm }) } : null,
+  };
+  const patch = { rubriques: c.rubriques, omSage: c.om, sageLuAt: new Date(), sageApresArret };
   if (!f.omManuel) Object.assign(patch, { omCaution: c.om.caution, omClients: c.om.clients });
   await f.update(patch);
-  return { total: c.total, reglements: r.regl.length, autres: c.autres };
+  return { total: c.total, reglements: r.jour.reglements.length, autres: c.autres, apresArret: sageApresArret.apres.n };
 }
+
+const decalerJour = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
 
 const exigerOuvert = (f) => { if (f.statut !== 'ouvert') throw httpError(409, 'Ce folio est envoyé au DG : il ne peut plus être modifié.'); };
 
@@ -252,8 +273,9 @@ export const piecesCaisse = guard(async (req, res) => {
   res.json({ success: true, folioId: f.id, ...(await piecesCaisseDuJour(req, f.date)) });
 });
 
-const pdfDuFolio = async (req, f) => buildFolioPdf({ date: f.date, caissierNom: f.caissierNom, statut: f.statut }, calculerFolio(f, (await lignesDu(req.tenantId, f.id)).map(ligneJson)));
-const pdfDuReleve = async (req, f) => buildRelevePdf({ date: f.date, caissierNom: f.caissierNom, statut: f.statut }, rubriquesReleve(calculerFolio(f, (await lignesDu(req.tenantId, f.id)).map(ligneJson))));
+const arretTexte = (f) => (f.arretAt ? heureLocale(f.arretAt).slice(11, 16).replace(':', ' h ') : null);
+const pdfDuFolio = async (req, f) => buildFolioPdf({ date: f.date, caissierNom: f.caissierNom, statut: f.statut, arret: arretTexte(f) }, calculerFolio(f, (await lignesDu(req.tenantId, f.id)).map(ligneJson)));
+const pdfDuReleve = async (req, f) => buildRelevePdf({ date: f.date, caissierNom: f.caissierNom, statut: f.statut, arret: arretTexte(f) }, rubriquesReleve(calculerFolio(f, (await lignesDu(req.tenantId, f.id)).map(ligneJson))));
 
 /** Le PDF enregistré (document envoyé au DG, signé ou non), s'il existe. */
 async function pdfEnregistre(req, documentId) {
@@ -306,8 +328,17 @@ export const soumettre = guard(async (req, res) => {
   const missing = c.steps.find((s) => s.needsSelection);
   if (missing) return res.status(400).json({ success: false, message: `Choisissez le titulaire pour « ${missing.label} ».`, circuit: c });
 
-  // Dernière lecture de Sage avant d'arrêter le folio (sans bloquer si Sage ne répond pas)
-  await lireSage(req.tenantId, f).catch(() => {});
+  // Heure d'arrêt de la caisse (HH:MM, heure locale, le jour du folio) : obligatoire.
+  const hhmm = String(req.body?.arret || '').trim();
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(hhmm)) throw httpError(400, 'Indiquez l’heure d’arrêt de la caisse (HH:MM).');
+  const arretAt = instantLocal(f.date, hhmm);
+  if (arretAt.getTime() > Date.now() + 60_000) throw httpError(400, 'L’heure d’arrêt de la caisse ne peut pas être dans le futur.');
+  await f.update({ arretAt });
+
+  // Dernière lecture de Sage avant d'arrêter le folio : seuls les règlements saisis avant l'arrêt comptent.
+  try { await lireSage(req.tenantId, f); } catch (err) {
+    throw httpError(502, `Sage injoignable : le folio ne peut pas être arrêté à ${hhmm} sans relire Sage (${err.message || 'erreur'}). Réessayez.`);
+  }
   const attente = rubriquesEnAttente(f.rubriques);
   if (attente.length) {
     throw httpError(409, `${attente.join(' et ')} : montant d’attente de 1 FCFA dans Sage, le total du jour n’est pas encore saisi. Faites-le saisir dans Sage, puis « Relire Sage » avant d’envoyer au DG.`);

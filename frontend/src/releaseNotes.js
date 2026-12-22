@@ -1917,6 +1917,7 @@ const RELEASE_NOTES = [
       'Le relevé de caisse du jour est préparé tout seul à partir du haut du folio (PHARMA, LABO, CLIENT COMPTANT, CAUTION, RESTE A PAYER…) avec son TOTAL : bouton « Relevé de caisse » pour le voir.',
       '« Envoyer au DG » envoie maintenant les deux documents ensemble : le folio et le relevé, chacun signé par le DG.',
       'Si le DG refuse l’un des deux, « Rouvrir » le folio, corrigez, puis renvoyez : les deux repartent ensemble.',
+      'À l’envoi, indiquez l’heure d’arrêt de la caisse : seuls les règlements saisis dans Sage avant cette heure sont comptés. Ceux de la pharmacie de nuit, saisis après, sont comptés le lendemain une fois leur date changée dans Sage ; le folio signale ceux de la veille qui n’ont pas encore été changés.',
     ],
   },
 ];

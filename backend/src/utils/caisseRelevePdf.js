@@ -26,7 +26,7 @@ export function rubriquesReleve(calc) {
 }
 
 /**
- * @param {{ date, caissierNom, statut }} f
+ * @param {{ date, caissierNom, statut, arret? }} f  arret = « HH h MM », heure d'arrêt de la caisse
  * @param {{ rubriques: {libelle, montant}[], total: number }} r
  * @returns {Promise<{ buffer, signatureZones, signaturePage, pageCount }>}
  */
@@ -76,6 +76,7 @@ export async function buildRelevePdf(f, r, { label = 'Directeur Général', gene
   // Cadre de signature du DG (bas à gauche, comme le cachet sur le papier)
   const zw = 230, zh = 110, zx = M, zy = M + 60;
   text(`Caissier(ère) : ${f.caissierNom || '—'}`, XR, zy + zh + 6, { size: 9, color: MUTED, align: 'right', maxW: 220 });
+  if (f.arret) text(`Caisse arrêtée à ${f.arret}`, XR, zy + zh - 8, { size: 9, color: MUTED, align: 'right', maxW: 220 });
   text(label.toUpperCase(), zx + zw / 2, zy + zh + 6, { size: 9.5, b: true, align: 'center', maxW: zw });
   page.drawRectangle({ x: zx, y: zy, width: zw, height: zh, borderColor: LINE, borderWidth: 0.8 });
   const signatureZones = [{ index: 1, label, x: zx, y: zy, width: zw, height: zh }];
