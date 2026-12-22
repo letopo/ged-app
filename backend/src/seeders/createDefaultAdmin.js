@@ -46,7 +46,7 @@ export const createDefaultAdmin = async () => {
     console.log('╚════════════════════════════════════════════════╝');
     console.log(`   👤 Nom: ${DEFAULT_ADMIN.firstName} ${DEFAULT_ADMIN.lastName}`);
     console.log(`   📧 Email: ${DEFAULT_ADMIN.email}`);
-    console.log(`   🔑 Mot de passe: ${DEFAULT_ADMIN.password}`);
+    // Le mot de passe n'est jamais écrit dans le journal (voir la configuration)
     console.log(`   🎭 Rôle: ${DEFAULT_ADMIN.role}`);
     console.log(`   🏢 Tenant: ${tenantId}`);
     console.log('╚════════════════════════════════════════════════╝');
