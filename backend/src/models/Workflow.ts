@@ -21,6 +21,7 @@ class Workflow extends Model<InferAttributes<Workflow>, InferCreationAttributes<
   declare originalValidatorId: string | null;
   declare isSubstituted: CreationOptional<boolean>;
   declare poolServiceId: string | null;
+  declare prisEnChargeAt: Date | null;
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
   // Champs calculés (VIRTUAL, lecture seule)
@@ -141,6 +142,13 @@ initModel(Workflow, {
     type: DataTypes.UUID,
     allowNull: true,
     field: 'pool_service_id',
+  },
+  // Étape de service : moment où un membre l'a prise (« Je la prends »). NULL =
+  // encore à prendre pour tout le service, même pour le membre proposé par défaut.
+  prisEnChargeAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+    field: 'pris_en_charge_at',
   },
 }, {
   sequelize,

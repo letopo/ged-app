@@ -29,7 +29,7 @@ import { centeredStampRect } from '../utils/stampSize.js';
 import { getTenantSettings } from '../utils/tenantSettings.js';
 import { BPC_CATEGORY, BPC_STEP_ZONES, BPC_RH_STEP, sanitizeRhFields, drawRhFields } from '../utils/bonPriseEnCharge.js';
 import { sendBpcToAccueil } from './documentTransmissionController.js';
-import { isPoolMember, notifyStep, takeablePoolTasks } from '../utils/workflowPool.js';
+import { isPoolMember, notifyStep, takeablePoolTasks, poolMembers, motifIndisponible } from '../utils/workflowPool.js';
 import { Service } from '../models/index.js';
 
 // Helper : embarquer une image dans un PDF (tente JPG puis PNG)
@@ -364,7 +364,12 @@ export const getMyTasks = async (req, res) => {
     const userId = req.user.id;
     const offset = (parseInt(page) - 1) * parseInt(limit);
 
-    const whereClause = { validatorId: userId };
+    const whereClause = {
+      validatorId: userId,
+      // Étape de service pas encore prise (même si elle m'est proposée par
+      // défaut) : elle vient avec les demandes « à prendre » ci-dessous.
+      [Op.not]: { [Op.and]: [{ poolServiceId: { [Op.ne]: null } }, { prisEnChargeAt: null }, { status: 'pending' }] },
+    };
     if (status && status !== 'all') {
       whereClause.status = status;
     }
@@ -418,14 +423,15 @@ export const getMyTasks = async (req, res) => {
       }
     }
 
-    // Demandes adressées à un de mes services, prises par personne d'autre que moi
-    // (09/12/2026) : en tête de la 1re page, avec le bouton « Je la prends ».
+    // Demandes adressées à un de mes services (09/12, revu le 23/12/2026) : en tête
+    // de la 1re page. Pas encore prises → « Je la prends » ; prises par un
+    // collègue → « En cours chez X » (reprise possible s'il est absent ou en permission).
     let aPrendre = [];
     if (parseInt(page) === 1 && (!status || status === 'all' || status === 'pending')) {
-      aPrendre = (await takeablePoolTasks(userId, [{
+      aPrendre = await takeablePoolTasks(userId, [{
         model: Document, as: 'document',
         include: [{ model: User, as: 'uploadedBy', attributes: ['id', 'firstName', 'lastName'] }],
-      }])).map((t) => ({ ...t.toJSON(), aPrendre: true }));
+      }]);
     }
 
     // Tâches en retard (deadline dépassée) en premier, puis par date décroissante
@@ -605,6 +611,11 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
       if (task.validatorId !== userId) {
         await t.rollback();
         return res.status(403).json({ success: false, message: 'Non autorisé.' });
+      }
+      // Étape de service traitée sans « Je la prends » (membre proposé par défaut) :
+      // elle est considérée comme prise à ce moment-là.
+      if (task.poolServiceId && !task.prisEnChargeAt) {
+        await task.update({ prisEnChargeAt: new Date() }, { transaction: t });
       }
 
       const document = task.document;
@@ -1493,7 +1504,7 @@ export const prendreTache = async (req, res) => {
       include: [
         { model: Document, as: 'document' },
         { model: Service, as: 'poolService', attributes: ['id', 'name'] },
-        { model: User, as: 'validator', attributes: ['id', 'firstName', 'lastName'] },
+        { model: User, as: 'validator', attributes: ['id', 'firstName', 'lastName', 'isAbsent'] },
       ],
     });
     if (!task || task.tenantId !== req.tenantId) return res.status(404).json({ success: false, message: 'Tâche introuvable.' });
@@ -1501,24 +1512,53 @@ export const prendreTache = async (req, res) => {
     if (!(await isPoolMember(req.user.id, task.poolServiceId))) {
       return res.status(403).json({ success: false, message: `Réservé aux membres du service ${task.poolService?.name || ''}.` });
     }
-    if (task.validatorId === req.user.id) return res.json({ success: true, message: 'Cette demande est déjà à vous.' });
     if (!['pending', 'queued'].includes(task.status)) {
       return res.status(409).json({ success: false, message: 'Cette demande a déjà été traitée.' });
     }
+    if (task.validatorId === req.user.id && task.prisEnChargeAt) {
+      return res.json({ success: true, message: 'Cette demande est déjà à vous.' });
+    }
+    // Déjà prise par un collègue (23/12/2026) : il la mène jusqu'au bout, sauf
+    // s'il est absent ou en permission aujourd'hui.
+    let reprise = null;
+    if (task.prisEnChargeAt && task.validatorId !== req.user.id) {
+      reprise = await motifIndisponible(task.validator);
+      if (!reprise) {
+        const nom = task.validator ? personName(task.validator) : 'un collègue';
+        return res.status(409).json({ success: false, message: `${nom} s’en occupe déjà : la demande lui reste, sauf absence ou permission.` });
+      }
+    }
     const ancien = task.validatorId;
     const [n] = await Workflow.update(
-      { validatorId: req.user.id, isSubstituted: false, originalValidatorId: null },
-      { where: { id: task.id, validatorId: ancien, status: ['pending', 'queued'] } },
+      { validatorId: req.user.id, isSubstituted: false, originalValidatorId: null, prisEnChargeAt: new Date() },
+      { where: { id: task.id, validatorId: ancien, prisEnChargeAt: task.prisEnChargeAt, status: ['pending', 'queued'] } },
     );
     if (!n) return res.status(409).json({ success: false, message: 'Un autre membre du service vient de la prendre.' });
 
     const service = task.poolService?.name || 'le service';
-    postDocumentEvent(task.documentId, `🙋 ${personName(req.user)} a pris en charge la demande pour ${service}.`);
+    const qui = personName(req.user);
+    const evenement = reprise
+      ? `🔁 ${qui} a repris la demande pour ${service} (${task.validator ? personName(task.validator) : 'le collègue'} ${reprise === 'permission' ? 'en permission' : 'absent'}).`
+      : `🙋 ${qui} a pris en charge la demande pour ${service}.`;
+    postDocumentEvent(task.documentId, evenement);
     const { AuditLog } = await import('../models/index.js');
     AuditLog.log(req, 'PRISE_EN_CHARGE', 'workflow', task.id, {
       documentId: task.documentId, documentTitle: task.document?.title, service, ancienValidateurId: ancien,
+      ...(reprise ? { reprise } : {}),
     });
-    res.json({ success: true, message: `Demande prise en charge pour ${service}. Elle est maintenant dans vos tâches.` });
+    // Les collègues du service voient tout de suite « en cours chez … ».
+    poolMembers(task.poolServiceId).then((membres) => {
+      for (const m of membres) {
+        if (m.id === req.user.id) continue;
+        emitTaskUpdateNotification(m.id, {
+          taskId: task.id, status: 'pris_en_charge',
+          message: `${qui} a pris « ${task.document?.title || 'la demande'} ».`,
+        });
+      }
+    }).catch(() => {});
+    res.json({ success: true, message: reprise
+      ? `Demande reprise pour ${service}. Elle est maintenant dans vos tâches.`
+      : `Demande prise en charge pour ${service}. Vos collègues voient qu’elle est en cours chez vous.` });
   } catch (error) {
     console.error('❌ Prise en charge :', error);
     res.status(500).json({ success: false, message: 'Erreur serveur.' });

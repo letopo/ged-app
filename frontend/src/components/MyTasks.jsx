@@ -113,6 +113,13 @@ const MyTasks = () => {
     loadServices();
   }, []);
 
+  // Un collègue prend une demande du service : la liste se met à jour seule.
+  useEffect(() => {
+    const surMaj = (e) => { if (e.detail?.status === 'pris_en_charge') loadTasks(); };
+    window.addEventListener('taskUpdate', surMaj);
+    return () => window.removeEventListener('taskUpdate', surMaj);
+  }, []);
+
   const loadTasks = async (page = currentPage, size = pageSize) => {
     try {
       setLoading(true);
@@ -177,7 +184,7 @@ const MyTasks = () => {
   };
 
   const isTaskSelectable = (task) => {
-    if (task.aPrendre) return false; // demande du service pas encore prise
+    if (task.aPrendre || task.priseParCollegue) return false; // demande du service à prendre ou chez un collègue
     return task.status === 'pending' || (task.status === 'queued' && canBypassValidation(task));
   };
 
@@ -290,8 +297,14 @@ const MyTasks = () => {
   }, [filter, serviceFilter, tasks, sortConfig]);
 
   const isWorkRequest = (task) => task.document?.category === 'Demande de travaux';
-  const isMG = () => user?.email === 'hsjm.moyengeneraux@gmail.com';
-  const isBiomedical = () => user?.email === 'hsjm.cellulebiomedicale@gmail.com';
+  // Biomédical / Moyens Généraux reconnus par le service de la demande (23/12/2026),
+  // plus par l'adresse du compte du service : tous les membres ont les options
+  // (fiche de suivi d'équipements, demande de besoin). L'adresse reste reconnue
+  // pour les anciennes demandes envoyées avant les étapes de service.
+  const sansAccents = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const serviceDeTache = (task) => sansAccents(task?.poolService?.name);
+  const isMG = (task) => ['mg', 'moyens generaux'].includes(serviceDeTache(task)) || user?.email === 'hsjm.moyengeneraux@gmail.com';
+  const isBiomedical = (task) => serviceDeTache(task) === 'biomedical' || user?.email === 'hsjm.cellulebiomedicale@gmail.com';
   // Reconnus par leur poste (et non par une adresse e-mail écrite en dur) : un
   // nouveau titulaire du poste est pris en compte sans modifier le code.
   const hasPoste = (code) => (user?.postes || []).includes(code);
@@ -366,7 +379,7 @@ const MyTasks = () => {
     setRemplacantName(''); // ✅ AJOUT : Reset du champ
     const metadata = task.document?.metadata || {};
     
-    if (isWorkRequest(task) && isMG()) {
+    if (isWorkRequest(task) && isMG(task)) {
       setDemandeBesoinsData(prev => ({ 
         ...prev, 
         service: metadata.service || '', 
@@ -375,7 +388,7 @@ const MyTasks = () => {
       }));
     }
     
-    if (isWorkRequest(task) && isBiomedical()) {
+    if (isWorkRequest(task) && isBiomedical(task)) {
       setFicheSuiviData(prev => ({ 
         ...prev, 
         service: metadata.service || '', 
@@ -1039,10 +1052,20 @@ const MyTasks = () => {
                           {isBypassable && (
                             <span className="ged-badge ged-badge-warning" style={{ fontSize: 10 }}>{t('Bypass dispo')}</span>
                           )}
-                          {task.aPrendre && (
+                          {task.aPrendre && !task.priseParCollegue && (
                             <span className="ged-badge ged-badge-info" style={{ fontSize: 10 }}>
                               {t('Pour le service {{service}}', { service: task.poolService?.name || '' })}
-                              {task.validator ? ` · ${t('proposée à {{nom}}', { nom: `${task.validator.firstName} ${task.validator.lastName}` })}` : ''}
+                              {' · '}{t('personne ne l’a encore prise')}
+                            </span>
+                          )}
+                          {task.priseParCollegue && (
+                            <span className={`ged-badge ${task.priseParCollegue.indisponible ? 'ged-badge-danger' : 'ged-badge-warning'}`} style={{ fontSize: 10 }}>
+                              {t('En cours chez {{nom}} depuis le {{date}}', {
+                                nom: task.priseParCollegue.nom,
+                                date: new Date(task.priseParCollegue.depuis).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }),
+                              })}
+                              {task.priseParCollegue.indisponible === 'absent' && ` · ${t('absent aujourd’hui')}`}
+                              {task.priseParCollegue.indisponible === 'permission' && ` · ${t('en permission')}`}
                             </span>
                           )}
                           {needsPieceDeCaisse(task) && (
@@ -1081,11 +1104,13 @@ const MyTasks = () => {
                               background: 'var(--success)', color: '#fff', border: 'none',
                               cursor: prise === task.id ? 'wait' : 'pointer',
                               fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap',
-                            }} title={t('La demande passe dans vos tâches et disparaît chez les autres membres du service')}>
+                            }} title={task.priseParCollegue
+                              ? t('Votre collègue est indisponible : la demande passe dans vos tâches')
+                              : t('La demande passe dans vos tâches ; vos collègues verront qu’elle est en cours chez vous')}>
                               <CheckCircle size={12} />
-                              {t('Je la prends')}
+                              {task.priseParCollegue ? t('Reprendre') : t('Je la prends')}
                             </button>
-                          ) : (task.status === 'pending' || isBypassable) && (
+                          ) : !task.priseParCollegue && (task.status === 'pending' || isBypassable) && (
                             <button className="mt-process-btn" onClick={() => openProcessingModal(task)} style={{
                               display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5,
                               padding: '5px 12px', borderRadius: 'var(--radius-2)',
@@ -1345,7 +1370,7 @@ const MyTasks = () => {
                       </button>
                     )}
 
-                    {isWorkRequest(taskToProcess) && isMG() && (
+                    {isWorkRequest(taskToProcess) && isMG(taskToProcess) && (
                       <>
                         <div style={{ borderTop: '1px solid var(--border)', margin: '8px 0' }} />
                         <button
@@ -1363,7 +1388,7 @@ const MyTasks = () => {
                       </>
                     )}
 
-                    {isWorkRequest(taskToProcess) && isBiomedical() && (
+                    {isWorkRequest(taskToProcess) && isBiomedical(taskToProcess) && (
                       <>
                         <div style={{ borderTop: '1px solid var(--border)', margin: '8px 0' }} />
                         <button

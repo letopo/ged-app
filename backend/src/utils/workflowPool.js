@@ -6,7 +6,7 @@
 // actifs la voient et sont prévenus, et le premier qui la prend devient son
 // validateur (une seule étape, donc un seul cadre de signature pour le service).
 import { Op } from 'sequelize';
-import { ServiceMember, User, Workflow, Service } from '../models/index.js';
+import { ServiceMember, User, Workflow, Service, Document } from '../models/index.js';
 import { notifyValidator } from './workflowEngine.js';
 
 /** Services actifs de l'utilisateur. */
@@ -48,20 +48,82 @@ export async function notifyStep(task, document, isFirst = false) {
   if (validator) await notifyValidator(validator, document, isFirst);
 }
 
+/** Date du jour (Afrique/Douala) au format AAAA-MM-JJ. */
+function aujourdhui() {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Douala' }).format(new Date());
+}
+
 /**
- * Étapes de service en attente que l'utilisateur peut prendre (membre du service,
- * pas déjà son validateur). Pour « Mes tâches ».
+ * La personne est-elle indisponible aujourd'hui ? Absente (statut « Absent »)
+ * ou en permission (demande de permission approuvée qui couvre la date du jour).
+ * Renvoie le motif, ou null si elle est là.
+ */
+export async function motifIndisponible(user) {
+  if (!user) return null;
+  if (user.isAbsent) return 'absent';
+  const jour = aujourdhui();
+  const permissions = await Document.findAll({
+    where: { userId: user.id, category: 'Demande de permission', status: 'approved' },
+    attributes: ['metadata'],
+    order: [['createdAt', 'DESC']],
+    limit: 30,
+  });
+  for (const p of permissions) {
+    const m = p.metadata || {};
+    const periodes = Array.isArray(m.periods) && m.periods.length
+      ? m.periods.map((x) => ({ debut: x?.startDate, fin: x?.endDate }))
+      : [{ debut: m.date_debut, fin: m.date_fin }];
+    if (periodes.some(({ debut, fin }) => debut && String(debut).slice(0, 10) <= jour && jour <= String(fin || debut).slice(0, 10))) {
+      return 'permission';
+    }
+  }
+  return null;
+}
+
+/**
+ * Étapes de service en attente vues par un membre du service, pour « Mes tâches »
+ * (23/12/2026) :
+ *  - pas encore prises (prisEnChargeAt NULL), y compris celles qui me sont
+ *    proposées par défaut → bouton « Je la prends » ;
+ *  - prises par un collègue → « En cours chez X », sans bouton, sauf si X est
+ *    absent ou en permission (alors « Reprendre »).
  */
 export async function takeablePoolTasks(userId, include = []) {
   const serviceIds = await myServiceIds(userId);
   if (!serviceIds.length) return [];
-  return Workflow.findAll({
-    where: { poolServiceId: { [Op.in]: serviceIds }, status: 'pending', validatorId: { [Op.ne]: userId } },
+  const taches = await Workflow.findAll({
+    where: {
+      poolServiceId: { [Op.in]: serviceIds },
+      status: 'pending',
+      [Op.or]: [{ prisEnChargeAt: null }, { validatorId: { [Op.ne]: userId } }],
+    },
     include: [
       ...include,
-      { model: User, as: 'validator', attributes: ['id', 'firstName', 'lastName'] },
+      { model: User, as: 'validator', attributes: ['id', 'firstName', 'lastName', 'isAbsent'] },
       { model: Service, as: 'poolService', attributes: ['id', 'name'] },
     ],
     order: [['assignedAt', 'ASC']],
   });
+  const motifs = new Map();
+  const resultat = [];
+  for (const t of taches) {
+    const json = t.toJSON();
+    if (!t.prisEnChargeAt) {
+      resultat.push({ ...json, aPrendre: true });
+      continue;
+    }
+    const v = t.validator;
+    if (v && !motifs.has(v.id)) motifs.set(v.id, await motifIndisponible(v));
+    const motif = v ? motifs.get(v.id) : 'absent';
+    resultat.push({
+      ...json,
+      aPrendre: !!motif,
+      priseParCollegue: {
+        nom: v ? `${v.firstName} ${v.lastName}` : '—',
+        depuis: t.prisEnChargeAt,
+        indisponible: motif, // null | 'absent' | 'permission'
+      },
+    });
+  }
+  return resultat;
 }
