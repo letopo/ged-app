@@ -13,6 +13,11 @@ import {
 import Document from '../models/Document.js';
 import { hasDocumentReadAccess, readableWhere } from '../utils/documentVisibility.js';
 import sequelize from '../config/database.js';
+import { TenantIntegration } from '../models/index.js';
+import { openSagePool } from '../utils/sageFactureSync.js';
+import { SAGE_DEFAULTS } from '../utils/integrations.js';
+import { decryptSecret } from '../utils/secretBox.js';
+import { ecrituresTiers, chercherFournisseursSage, rapprocher, motsCommande, STATUTS_SAGE } from '../utils/commandesSage.js';
 import {
   LISTES, droitsCommandes, exigerService, destinatairesService, calculerCommande, statutDapresReceptions,
   prochainNumero, tableauDeBord, httpError, today,
@@ -536,5 +541,99 @@ export const suggestionsDocuments = async (req, res) => {
       success: true,
       suggestions: docs.map((d) => ({ documentId: d.id, title: d.title, category: d.category, status: d.status, createdAt: d.createdAt, numero: d.metadata?.numero || null, role: ROLE_PAR_CATEGORIE[d.category] || 'Autre' })),
     });
+  } catch (err) { repondre(res, err); }
+};
+
+// ── Paiements lus dans Sage (étape 3) ────────────────────────────────────────
+// Lecture SEULE du compte du fournisseur (utils/commandesSage.js). Le résultat
+// est gardé sur la facture (sage_statut, sage_details) ; « reporter » recopie
+// dans le suivi les paiements CERTAINS (lettrés avec la facture dans Sage).
+async function avecSage(tenantId, fn) {
+  const row = await TenantIntegration.findOne({ where: { tenantId, kind: 'sage' } });
+  if (!row) throw httpError(400, 'Connexion Sage non réglée (Paramètres › Intégrations).');
+  let pool;
+  try {
+    pool = await openSagePool({ ...SAGE_DEFAULTS, ...row.config }, decryptSecret(row.secretEncrypted), { requestTimeout: 60000 });
+  } catch (e) {
+    throw httpError(502, 'Sage ne répond pas (serveur comptable injoignable). Réessayez plus tard.');
+  }
+  try { return await fn(pool); } finally { await pool.close().catch(() => {}); }
+}
+
+const moinsJours = (iso, n) => new Date(Date.parse(iso) - n * 86_400_000).toISOString().slice(0, 10);
+
+async function verifierFactures(req, serviceId, { fournisseurId = null, reporter = false } = {}) {
+  const commandes = await CfCommande.findAll({
+    where: { serviceId, ...(fournisseurId ? { fournisseurId } : {}) },
+    include: [{ model: CfFournisseur, as: 'fournisseur' }, { model: CfFacture, as: 'factures' }, { model: CfLigne, as: 'lignes', attributes: ['designation'] }],
+  });
+  const parCompte = new Map();
+  const sansCompte = new Set();
+  for (const c of commandes) {
+    if (!c.factures.length) continue;
+    const ct = String(c.fournisseur?.sageCtNum || '').trim();
+    if (!ct) { sansCompte.add(c.fournisseur?.nom || 'Sans fournisseur'); continue; }
+    if (!parCompte.has(ct)) parCompte.set(ct, []);
+    for (const f of c.factures) parCompte.get(ct).push({ f, c });
+  }
+  const resume = Object.fromEntries(Object.values(STATUTS_SAGE).map((x) => [x, 0]));
+  const reportees = [];
+  const touchees = new Set();
+  if (parCompte.size) {
+    await avecSage(req.tenantId, async (pool) => {
+      for (const [ct, liste] of parCompte) {
+        const dates = liste.map(({ f, c }) => f.dateFacture || c.dateCommande).filter(Boolean).sort();
+        const ecritures = await ecrituresTiers(pool, ct, moinsJours(dates[0] || today(), 60));
+        const res = rapprocher(ecritures, liste.map(({ f, c }) => ({ id: f.id, numero: f.numero, dateFacture: f.dateFacture, dateCommande: c.dateCommande, montantTtc: f.montantTtc, mots: motsCommande(c.objet, c.lignes.map((l) => l.designation)) })));
+        for (const { f, c } of liste) {
+          const r = res.get(f.id);
+          resume[r.statut] = (resume[r.statut] || 0) + 1;
+          const maj = { sageStatut: r.statut, sageVerifieLe: new Date(), sageDetails: r };
+          if (reporter && r.statut === STATUTS_SAGE.paye && r.montantPaye && (Number(f.montantPaye) || 0) + 1 < r.montantPaye) {
+            Object.assign(maj, {
+              montantPaye: r.montantPaye, datePaiement: r.datePaiement, modePaiement: r.modePaiement, refPaiement: r.refPaiement,
+              ...(r.retenue && !f.retenue ? { retenue: r.retenue } : {}),
+            });
+            reportees.push({ commande: c.numero, facture: f.numero, montant: r.montantPaye });
+            await noter(req, c.id, `Paiement repris de Sage : facture ${f.numero || ''} payée ${r.montantPaye} F le ${r.datePaiement} (${r.refPaiement})`.replace(/\s+/g, ' '));
+            touchees.add(c.id);
+          }
+          await f.update(maj);
+        }
+      }
+    });
+  }
+  for (const id of touchees) await apresChangement(req, { id });
+  if (parCompte.size) await signaler(req, serviceId, null, 'sage');
+  return { resume, reportees, sansCompte: [...sansCompte], fournisseursVerifies: parCompte.size };
+}
+
+export const verifierSageService = async (req, res) => {
+  try {
+    const { service } = await exigerService(req.user, req.params.serviceId, { ecriture: !!req.body?.reporter });
+    const r = await verifierFactures(req, service.id, { reporter: !!req.body?.reporter });
+    res.json({ success: true, ...r });
+  } catch (err) { repondre(res, err); }
+};
+
+export const verifierSageCommande = async (req, res) => {
+  try {
+    const c = await chargerCommande(req.params.id);
+    await exigerService(req.user, c.serviceId);
+    if (!c.fournisseurId) throw httpError(400, 'Choisissez d’abord le fournisseur de la commande.');
+    if (!c.fournisseur?.sageCtNum) throw httpError(400, `Le fournisseur ${c.fournisseur?.nom || ''} n’a pas de compte Sage : renseignez-le dans l’onglet Fournisseurs.`.replace('  ', ' '));
+    // Toutes les factures de ce fournisseur dans le service : une écriture Sage ne sert qu'une fois
+    const r = await verifierFactures(req, c.serviceId, { fournisseurId: c.fournisseurId });
+    res.json({ success: true, ...r, commande: versJson(await chargerCommande(c.id)) });
+  } catch (err) { repondre(res, err); }
+};
+
+export const chercherFournisseurSage = async (req, res) => {
+  try {
+    await exigerUnAcces(req.user);
+    const q = txt(req.query.q, 80);
+    if (!q || q.length < 2) return res.json({ success: true, comptes: [] });
+    const comptes = await avecSage(req.tenantId, (pool) => chercherFournisseursSage(pool, q));
+    res.json({ success: true, comptes });
   } catch (err) { repondre(res, err); }
 };

@@ -88,6 +88,10 @@ export const CfFacture = sequelize.define('CfFacture', {
   modePaiement: { type: STRING(40), field: 'mode_paiement' },
   refPaiement: { type: STRING(120), field: 'ref_paiement' },
   commentaires: TEXT,
+  // Étape 3 : vérification dans Sage (migration 20261223200000)
+  sageStatut: { type: STRING(40), field: 'sage_statut' },
+  sageVerifieLe: { type: DATE, field: 'sage_verifie_le' },
+  sageDetails: { type: JSONB, field: 'sage_details' },
 }, opts('cf_factures'));
 
 export const CfCaisse = sequelize.define('CfCaisse', {

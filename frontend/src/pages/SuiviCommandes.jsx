@@ -5,13 +5,71 @@
 // les retenues à la source et les fournisseurs communs à l'établissement.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Loader, Plus, Upload, Search, ShoppingCart, BarChart3, Truck, Settings, RefreshCw, AlertTriangle, Pencil } from 'lucide-react';
+import { Loader, Plus, Upload, Search, ShoppingCart, BarChart3, Truck, Settings, RefreshCw, AlertTriangle, Pencil, Landmark } from 'lucide-react';
 import { commandesAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import FicheCommande from '../components/commandes/FicheCommande';
 import { input, btn, iconBtn, label, th, td, tdNum, small, carte, badge, fmt, fmtF, fmtDate, pct, errMsg } from '../components/commandes/styles';
 
 const annee = new Date().getFullYear();
+
+/** Ce que dit Sage d'une commande, par rapport au suivi (étape 3). */
+export function sageCommande(c) {
+  const fs = (c.factures || []).filter((f) => f.sageStatut);
+  if (!fs.length) return null;
+  const aReporter = fs.some((f) => ['Payée', 'Payée (à confirmer)'].includes(f.sageStatut) && f.sageDetails?.montantPaye && (Number(f.montantPaye) || 0) + 1 < f.sageDetails.montantPaye);
+  if (aReporter) return { texte: 'Paiement trouvé dans Sage', ton: 'Payée', aReporter: true };
+  if (fs.some((f) => f.sageStatut === 'Payée (à confirmer)')) return { texte: 'Sage : à confirmer', ton: 'Payée (à confirmer)' };
+  if (fs.some((f) => f.sageStatut === 'Paiement non retrouvé' && Number(f.montantPaye) > 0)) return { texte: 'Sage : paiement non retrouvé', ton: 'Paiement non retrouvé' };
+  if (fs.every((f) => f.sageStatut === 'Payée')) return { texte: '✓ Payée dans Sage', ton: 'Payée' };
+  return { texte: `Sage : ${fs[0].sageStatut.toLowerCase()}`, ton: fs[0].sageStatut };
+}
+
+// ── Vérification des paiements dans Sage (tout le service) ───────────────────
+function VerifSage({ service, ecriture, onClose, onFait }) {
+  const [res, setRes] = useState(null);
+  const [enCours, setEnCours] = useState(false);
+  const lancer = async (reporter) => {
+    setEnCours(true);
+    try {
+      const { data } = await commandesAPI.verifierSageService(service.id, reporter);
+      setRes(data);
+      onFait();
+      if (reporter) toast.success(`${data.reportees.length} paiement(s) repris de Sage dans le suivi.`);
+    } catch (e) { toast.error(errMsg(e)); } finally { setEnCours(false); }
+  };
+  useEffect(() => { lancer(false); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const nbPayees = res?.resume?.['Payée'] || 0;
+  return (
+    <div style={{ ...carte, display: 'flex', flexDirection: 'column', gap: 8, borderColor: 'var(--brand)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <Landmark size={15} style={{ color: 'var(--brand)' }} />
+        <strong style={{ flex: 1 }}>Paiements dans la comptabilité (Sage) — {service.name}</strong>
+        {enCours && <Loader size={14} className="animate-spin" />}
+      </div>
+      <p style={{ ...small, margin: 0 }}>La GED lit le compte de chaque fournisseur dans Sage (lecture seule) et retrouve la facture puis son règlement. Rien n’est modifié dans Sage.</p>
+      {res && (
+        <div style={{ fontSize: 13, lineHeight: 1.7 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {Object.entries(res.resume).filter(([, n]) => n).map(([st, n]) => <span key={st} style={badge(st)}>{st} : {n}</span>)}
+            {!Object.values(res.resume).some(Boolean) && <span style={small}>Aucune facture à vérifier.</span>}
+          </div>
+          {res.sansCompte.length > 0 && <div style={{ color: 'var(--warning)' }}>⚠ Sans compte Sage (onglet Fournisseurs) : {res.sansCompte.join(', ')}</div>}
+          {res.reportees.length > 0 && <div>Repris dans le suivi : {res.reportees.map((r) => `${r.commande} (${fmtF(r.montant)})`).join(', ')}</div>}
+          <div style={small}>Le détail est dans l’onglet Factures de chaque commande ; la colonne Paiement de la liste signale les écarts.</div>
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+        <button type="button" style={btn(false)} onClick={onClose}>Fermer</button>
+        {ecriture && res && nbPayees > 0 && (
+          <button type="button" style={btn(true, enCours)} disabled={enCours} onClick={() => lancer(true)} title="Seulement les règlements lettrés avec la facture dans Sage">
+            Reporter les paiements certains dans le suivi
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
 const ONGLETS = [
   { id: 'commandes', label: 'Commandes', icon: ShoppingCart },
   { id: 'tableau', label: 'Tableau de bord', icon: BarChart3 },
@@ -116,6 +174,15 @@ function Fournisseurs({ fournisseurs, ecriture, onChange }) {
   };
   const liste = fournisseurs.filter((f) => !q || [f.nom, f.contact, f.telephone, f.email].some((v) => String(v || '').toLowerCase().includes(q.toLowerCase())));
   const set = (k, v) => setEdition((e) => ({ ...e, [k]: v }));
+  // Compte fournisseur dans Sage (lecture) : pour l'étape « paiements lus dans Sage »
+  const [comptes, setComptes] = useState(null);
+  const [rechSage, setRechSage] = useState(false);
+  const chercherSage = async () => {
+    const q = String(edition?.nom || '').replace(/\b(SARL|SA|SAS|ETS|STE|SOCIETE|SOLUTIONS?|&|ET|AND)\b/gi, ' ').trim().split(/\s+/)[0] || '';
+    if (q.length < 2) { toast.error('Saisissez d’abord le nom du fournisseur.'); return; }
+    setRechSage(true);
+    try { setComptes((await commandesAPI.chercherFournisseurSage(q)).data.comptes); } catch (e) { toast.error(errMsg(e)); } finally { setRechSage(false); }
+  };
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <p style={{ ...small, margin: 0 }}>La liste des fournisseurs est commune à tous les services : un fournisseur ajouté ici est proposé à tout le monde.</p>
@@ -128,6 +195,21 @@ function Fournisseurs({ fournisseurs, ecriture, onChange }) {
           {[['nom', 'Nom *'], ['contact', 'Contact'], ['telephone', 'Téléphone'], ['email', 'E-mail'], ['delaiMoyen', 'Délai moyen (jours)'], ['sageCtNum', 'Compte Sage (ex. 4013206)']].map(([k, l]) => (
             <label key={k} style={label}>{l}<input style={input} value={edition[k] ?? ''} onChange={(e) => set(k, e.target.value)} /></label>
           ))}
+          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6 }}>
+            <button type="button" style={btn(false, rechSage)} disabled={rechSage} onClick={chercherSage} title="Chercher le compte du fournisseur dans Sage (par son nom)">
+              {rechSage ? <Loader size={13} className="animate-spin" /> : <Landmark size={13} />} Chercher dans Sage
+            </button>
+          </div>
+          {comptes && (
+            <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={small}>{comptes.length ? 'Comptes Sage trouvés :' : 'Aucun compte fournisseur trouvé dans Sage pour ce nom.'}</span>
+              {comptes.map((c) => (
+                <button key={c.ctNum} type="button" style={btn(edition.sageCtNum === c.ctNum)} onClick={() => { set('sageCtNum', c.ctNum); setComptes(null); }}>
+                  {c.ctNum} · {c.intitule}
+                </button>
+              ))}
+            </div>
+          )}
           <label style={{ ...label, gridColumn: '1 / -1' }}>Notes<input style={input} value={edition.notes ?? ''} onChange={(e) => set('notes', e.target.value)} /></label>
           {edition.id && (
             <label style={{ ...label, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -135,8 +217,8 @@ function Fournisseurs({ fournisseurs, ecriture, onChange }) {
             </label>
           )}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', gridColumn: '1 / -1' }}>
-            <button type="button" style={btn(false)} onClick={() => setEdition(null)}>Annuler</button>
-            <button type="button" style={btn(true)} onClick={enregistrer}>Enregistrer</button>
+            <button type="button" style={btn(false)} onClick={() => { setEdition(null); setComptes(null); }}>Annuler</button>
+            <button type="button" style={btn(true)} onClick={() => { setComptes(null); enregistrer(); }}>Enregistrer</button>
           </div>
         </div>
       )}
@@ -262,6 +344,7 @@ export default function SuiviCommandes() {
   const [chargement, setChargement] = useState(true);
   const [ouverte, setOuverte] = useState(null); // id, 'nouvelle' ou null
   const [importer, setImporter] = useState(false);
+  const [verifSage, setVerifSage] = useState(false);
   const [evenement, setEvenement] = useState(null);
   const [q, setQ] = useState('');
   const [filtreStatut, setFiltreStatut] = useState('');
@@ -318,7 +401,7 @@ export default function SuiviCommandes() {
     const mots = q.trim().toLowerCase();
     return liste.filter((c) => {
       if (filtreStatut === 'retard') { if (!(c.calc.retardLivraison > 0 || c.calc.facturesEnRetard > 0)) return false; } else if (filtreStatut && c.statut !== filtreStatut) return false;
-      if (filtrePaiement && c.calc.statutPaiement !== filtrePaiement) return false;
+      if (filtrePaiement === 'sage') { if (!sageCommande(c)?.aReporter) return false; } else if (filtrePaiement && c.calc.statutPaiement !== filtrePaiement) return false;
       if (!mots) return true;
       return [c.numero, c.refProforma, c.objet, c.fournisseur?.nom, c.categorie, ...(c.lignes || []).map((l) => l.designation), ...(c.factures || []).map((f) => f.numero), ...(c.receptions || []).map((r) => r.numeroBl)]
         .some((v) => String(v || '').toLowerCase().includes(mots));
@@ -343,6 +426,7 @@ export default function SuiviCommandes() {
           </select>
         )}
         {droits.services.length === 1 && <span style={{ ...badge('Confirmée'), fontSize: 12 }}>{service?.name}</span>}
+        {service && <button type="button" style={btn(false)} onClick={() => setVerifSage((x) => !x)} title="Retrouver les factures et leurs règlements dans la comptabilité"><Landmark size={14} /> Vérifier dans Sage</button>}
         {ecriture && <button type="button" style={btn(false)} onClick={() => setImporter((x) => !x)}><Upload size={14} /> Importer Excel</button>}
         {ecriture && <button type="button" style={btn(true)} onClick={() => setOuverte('nouvelle')}><Plus size={14} /> Nouvelle commande</button>}
       </div>
@@ -356,6 +440,7 @@ export default function SuiviCommandes() {
         </div>
       )}
 
+      {verifSage && service && <VerifSage key={service.id} service={service} ecriture={ecriture} onClose={() => setVerifSage(false)} onFait={() => charger(true)} />}
       {importer && service && <ImportExcel service={service} onClose={() => setImporter(false)} onFait={() => { charger(); chargerFournisseurs(); }} />}
 
       <div role="tablist" style={{ display: 'flex', gap: 2, borderBottom: '1px solid var(--border)', overflowX: 'auto' }}>
@@ -386,6 +471,7 @@ export default function SuiviCommandes() {
             <select style={{ ...input, width: 170 }} value={filtrePaiement} onChange={(e) => setFiltrePaiement(e.target.value)} aria-label="Paiement">
               <option value="">Tous les paiements</option>
               {['Non facturé', 'Non payé', 'Acompte versé', 'Payé'].map((s) => <option key={s}>{s}</option>)}
+              <option value="sage">💡 Paiement trouvé dans Sage, à reporter</option>
             </select>
             <button type="button" style={iconBtn} onClick={() => charger()} title="Actualiser" aria-label="Actualiser"><RefreshCw size={14} /></button>
             <span style={small}>{commandes.length} commande(s){donnees && commandes.length !== donnees.commandes.length ? ` sur ${donnees.commandes.length}` : ''} · toutes dates</span>
@@ -433,6 +519,7 @@ export default function SuiviCommandes() {
                         <td style={td}><span style={badge(c.statut)}>{c.statut}</span></td>
                         <td style={td}>
                           <span style={badge(k.statutPaiement)}>{k.statutPaiement}</span>
+                          {(() => { const sg = sageCommande(c); return sg && <div style={{ marginTop: 3 }}><span style={{ ...badge(sg.ton), fontSize: 10 }} title="Comptabilité Sage (détail dans l’onglet Factures)">{sg.texte}</span></div>; })()}
                           {k.facturesEnRetard > 0 && <div style={{ ...small, color: 'var(--danger)' }}>échéance dépassée</div>}
                         </td>
                         <td style={tdNum}>{k.resteAPayer ? fmtF(k.resteAPayer) : '—'}</td>

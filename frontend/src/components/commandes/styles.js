@@ -28,6 +28,8 @@ export const TON_STATUT = {
   'Payé': 'ok', 'Payée': 'ok', 'Acompte versé': 'attention', 'Partiellement payée': 'attention', 'Non payé': 'danger', 'À payer': 'attention',
   'En retard': 'danger', 'Non facturé': 'neutre', 'Soldée': 'ok', 'À justifier': 'attention', 'Reliquat à rendre': 'attention', 'Complément dû': 'danger',
   'Urgente': 'danger', 'Haute': 'attention', 'Normale': 'neutre', 'Basse': 'neutre',
+  // Comptabilité Sage (étape 3)
+  'Payée (à confirmer)': 'attention', 'Paiement non retrouvé': 'danger', 'Facture non retrouvée': 'neutre',
 };
 export const badge = (texte) => {
   const c = TON[TON_STATUT[texte] || 'neutre'];
