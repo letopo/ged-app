@@ -2003,6 +2003,15 @@ const RELEASE_NOTES = [
       'Chaque service ne voit que son propre suivi, et tous ses membres y travaillent en même temps : les changements d’un collègue s’affichent en direct.',
       'Chaque commande garde l’historique de qui a changé quoi. La retenue à la source (IR 5,5 %) n’est plus comptée comme un reste à payer.',
     ],
+  },  {
+    id: '2026-12-23-commandes-marges',
+    date: '2026-12-23',
+    target: '/commandes-fournisseurs',
+    access: (user) => !!user?.commandes?.acces,
+    title: 'Suivi des commandes : page plus aérée',
+    items: [
+      'La page n’est plus collée aux bords de l’écran : le contenu a maintenant une marge et reste centré sur les grands écrans.',
+    ],
   },
 ];
 

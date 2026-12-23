@@ -456,7 +456,8 @@ export default function SuiviCommandes() {
   const ecriture = !!service?.ecriture;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    // La zone principale de la GED n'a pas de marge : chaque page met la sienne.
+    <div className="animate-pageFade" style={{ display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 1400, width: '100%', margin: '0 auto', padding: '20px clamp(14px, 3vw, 32px) 40px', boxSizing: 'border-box' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <div style={{ flex: 1, minWidth: 220 }}>
           <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Suivi des commandes fournisseurs</h1>
