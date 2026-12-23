@@ -168,7 +168,7 @@ function Effectif({ effectif }) {
   const max = Math.max(1, ...effectif.parService.map((s) => s.n));
   return (
     <Section titre="Personnel" sousTitre={`${effectif.actifs} agent${effectif.actifs > 1 ? 's' : ''} actif${effectif.actifs > 1 ? 's' : ''}${effectif.ajoutesCeMois ? ` · ${effectif.ajoutesCeMois} ajouté(s) ce mois-ci` : ''}`}
-      droite={<Link to="/employees" style={{ ...btn(false), height: 28, fontSize: 12, textDecoration: 'none' }}><Users size={13} /> Fiches du personnel</Link>}>
+      droite={<Link to="/rh/personnel" style={{ ...btn(false), height: 28, fontSize: 12, textDecoration: 'none' }}><Users size={13} /> Fiches du personnel</Link>}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {effectif.parService.map((s) => (
           <div key={s.service} style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, 190px) 1fr 34px', gap: 10, alignItems: 'center', fontSize: 13 }}>
@@ -265,7 +265,7 @@ export default function EspaceRH() {
 
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             {rh && <Raccourci to="/my-tasks" icone={CheckSquare} libelle="Mes tâches" detail="Signer ou refuser les demandes" />}
-            <Raccourci to="/employees" icone={Users} libelle="Personnel" detail="Fiches, import et export" />
+            <Raccourci to="/rh/personnel" icone={Users} libelle="Personnel" detail="Liste et fiches des agents" />
             {planning && <Raccourci to="/schedules" icone={Calendar} libelle="Plannings" detail="Gardes, week-ends, médecins" />}
             {rh && <Raccourci to="/create-from-template" icone={FilePlus} libelle="Créer un document" detail="Attestation, explication, BPC…" />}
           </div>
