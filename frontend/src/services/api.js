@@ -811,6 +811,9 @@ export const journalSystemeAPI = {
 // Module RH : Espace RH (tableau de bord du RH)
 export const espaceRHAPI = {
   espace: () => api.get('/rh/espace'),
+  personnel: (params) => api.get('/rh/personnel', { params }),
+  fiche: (id) => api.get(`/rh/personnel/${id}`),
+  modifier: (id, data) => api.put(`/rh/personnel/${id}`, data),
 };
 
 // Suivi des commandes fournisseurs (par service)

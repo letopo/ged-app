@@ -2025,6 +2025,19 @@ const RELEASE_NOTES = [
       'Un rappel part chaque matin au signataire les 2 derniers jours avant l’expiration d’une demande RH.',
     ],
   },
+  {
+    id: '2026-12-24-dossier-personnel',
+    date: '2026-12-24',
+    target: 'app',
+    access: (user) => isAdmin(user) || (user?.postes || []).some((p) => ['rh', 'employes_saisie', 'cds'].includes(p)),
+    title: 'Nouveau : la fiche de chaque agent',
+    items: [
+      'Ressources humaines › Personnel : la liste des agents, avec recherche et filtres par service et par type (employé, stagiaire, interne…).',
+      'Un clic sur un agent ouvre sa fiche : identité, poste et carrière, contrat et paie, absences, documents et historique des modifications.',
+      'Les points d’attention s’affichent en haut de la fiche : CNI expirée, fin de contrat ou de période d’essai, pièces manquantes au dossier.',
+      'Le coordonnateur des soins voit la liste du personnel et le type de chaque agent, sans ouvrir les fiches.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

@@ -3,6 +3,7 @@ import Employee from '../models/Employee.js';
 import Service from '../models/Service.js';
 import { Op } from 'sequelize';
 import { Parser } from 'json2csv';
+import { RUBRIQUES } from '../utils/dossierPersonnel.js';
 import { Readable } from 'stream';
 import { userHasPoste } from '../utils/posteResolver.js';
 
@@ -17,6 +18,10 @@ const isRHOrAdmin = async (user) => {
 const canEditEmployees = async (user) => {
   return (await isRHOrAdmin(user)) || await userHasPoste(user.id, 'employes_saisie');
 };
+
+// Dossier du personnel (24/12/2026) : contrat, paie et dossier administratif
+// réservés au RH et aux administrateurs ; la saisie ne les reçoit pas.
+const attributsVisibles = async (user) => ((await isRHOrAdmin(user)) ? undefined : { exclude: [...RUBRIQUES.contrat, 'dossier'] });
 
 // @desc    Récupérer tous les employés (avec pagination et filtres)
 // @route   GET /api/employees
@@ -45,6 +50,7 @@ export const getEmployees = async (req, res, next) => {
     }
 
     const { count, rows: employees } = await Employee.findAndCountAll({
+      attributes: await attributsVisibles(req.user),
       where: whereClause,
       include: [{
         model: Service,
@@ -78,6 +84,7 @@ export const getEmployeeById = async (req, res, next) => {
     }
 
     const employee = await Employee.findByPk(req.params.id, {
+      attributes: await attributsVisibles(req.user),
       include: [{
         model: Service,
         as: 'service',
@@ -166,6 +173,7 @@ export const createEmployee = async (req, res, next) => {
     });
 
     const employeeWithService = await Employee.findByPk(employee.id, {
+      attributes: await attributsVisibles(req.user),
       include: [{
         model: Service,
         as: 'service',
@@ -264,6 +272,7 @@ export const updateEmployee = async (req, res, next) => {
     await employee.save();
 
     const updatedEmployee = await Employee.findByPk(employee.id, {
+      attributes: await attributsVisibles(req.user),
       include: [{
         model: Service,
         as: 'service',
@@ -314,6 +323,7 @@ export const getEmployeesByService = async (req, res, next) => {
     }
 
     const employees = await Employee.findAll({
+      attributes: await attributsVisibles(req.user),
       where: { 
         serviceId: req.params.serviceId,
         isActive: true 
@@ -431,8 +441,11 @@ export const getMissionCandidates = async (req, res, next) => {
 // @access  Private
 export const getAllEmployees = async (req, res, next) => {
   try {
+    // Ouvert à tout compte connecté (plannings) : le nom, le service et le poste
+    // seulement, jamais les données personnelles du dossier
     const employees = await Employee.findAll({
       where: { isActive: true },
+      attributes: ['id', 'firstName', 'lastName', 'matricule', 'categorie', 'serviceId', 'fonction', 'typeAgent', 'isActive'],
       include: [{
         model: Service,
         as: 'service',

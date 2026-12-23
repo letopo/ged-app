@@ -11,7 +11,7 @@ import {
   ShoppingCart, Wrench, Stethoscope, Pill, Shield, Archive, Scissors,
   Search, Sun, Moon, GitBranch, Menu, MoreHorizontal,
   Activity, X, ChevronRight, ClipboardList, Briefcase, Calculator,
-  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen, Glasses, ScrollText, PackageCheck, UserCog,
+  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen, Glasses, ScrollText, PackageCheck, UserCog, IdCard,
 } from 'lucide-react';
 import { workflowAPI, tenantBrandingAPI, usersAPI, authAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -122,6 +122,7 @@ const makeCanAccess = (user) => (item) => {
   if (item.adminOnly && !isAdmin) return false;
   if (item.kanbanOnly)      return isAdmin || (user.postes || []).includes('kanban');
   if (item.rhOrAdminOnly)   return isAdmin || (user.postes || []).includes('rh');
+  if (item.personnelAccess) return isAdmin || (user.postes || []).some(p => ['rh', 'employes_saisie', 'cds'].includes(p));
   if (item.employeesAccess) return isAdmin || (user.postes || []).some(p => ['rh', 'employes_saisie'].includes(p));
   if (item.gardienOnly)     return isAdmin || user.role === 'gardien';
   if (item.accueilOnly)     return isAdmin || ['agent_accueil_php','agent_accueil_normal'].includes(user.role);
@@ -167,6 +168,7 @@ const buildOrgGroups = (t, user) => {
     ]},
     { id: 'rh', color: '#0D9488', icon: Users, label: t('Ressources humaines'), items: [
       { path: '/rh',                 icon: UserCog,     label: t('Espace RH'),          employeesAccess: true, module: 'personnel' },
+      { path: '/rh/personnel',       icon: IdCard,      label: t('Personnel'),          personnelAccess: true, module: 'personnel' },
       { path: '/employees',          icon: Users,       label: t('Employés'),           employeesAccess: true, module: 'personnel' },
       { path: '/schedules',          icon: Calendar,    label: t('Plannings'),          planningOnly: true, module: 'plannings' },
     ]},
@@ -288,9 +290,12 @@ const Sidebar = ({ user, onLogout, pendingCount, chatUnread }) => {
 
   const orgGroups = buildOrgGroups(t, user);
 
-  // /php est un préfixe de /php/factures et /php/pharmacie : on ne surligne que l'entrée la plus précise
+  // /php est un préfixe de /php/factures et /php/pharmacie, /rh de /rh/personnel :
+  // on ne surligne que l'entrée la plus précise
   const isActiveItem = (path) =>
-    isActive(path) && !(path === '/php' && /^\/php\/(factures|pharmacie)/.test(location.pathname));
+    isActive(path)
+    && !(path === '/php' && /^\/php\/(factures|pharmacie)/.test(location.pathname))
+    && !(path === '/rh' && location.pathname.startsWith('/rh/personnel'));
 
   const superAdminItems = [
     { path: '/super-admin', icon: Shield, label: t('Clients SaaS'), superAdminOnly: true },
@@ -453,6 +458,7 @@ const ROUTE_CRUMBS = {
   '/schedules':           ['Organisation', 'Plannings'],
   '/bloc-operatoire':     ['Bloc opératoire', 'Programme opératoire'],
   '/employees':           ['Organisation', 'Employés'],
+  '/rh/personnel':        ['Ressources humaines', 'Personnel'],
   '/services':            ['Organisation', 'Services'],
   '/audit-log':           ['Organisation', "Journal d'audit"],
   '/admin/droits-acces':  ['Administration', "Droits d'accès"],
