@@ -5,6 +5,7 @@ import { DataTypes } from 'sequelize';
 import sequelize from '../config/database.js';
 import User from './User.js';
 import Service from './Service.js';
+import Document from './Document.js';
 
 const { UUID, UUIDV4, STRING, TEXT, DATEONLY, INTEGER, DECIMAL, BOOLEAN, JSONB, DATE } = DataTypes;
 const id = { type: UUID, defaultValue: UUIDV4, primaryKey: true };
@@ -111,6 +112,16 @@ export const CfHistorique = sequelize.define('CfHistorique', {
   createdAt: { type: DATE, field: 'created_at' },
 }, opts('cf_historique', { updatedAt: false }));
 
+// Étape 2 : documents de la GED liés (migration 20261223180000). Le lien ne
+// donne aucun droit de lecture sur le document.
+export const CfDocument = sequelize.define('CfDocument', {
+  id, tenantId, commandeId,
+  documentId: { type: UUID, allowNull: false, field: 'document_id' },
+  role: { type: STRING(40), allowNull: false, defaultValue: 'Autre' },
+  caisseId: { type: UUID, field: 'caisse_id' },
+  ajoutePar: { type: UUID, field: 'ajoute_par' },
+}, opts('cf_documents'));
+
 CfCommande.belongsTo(CfFournisseur, { as: 'fournisseur', foreignKey: 'fournisseurId' });
 CfCommande.belongsTo(Service, { as: 'service', foreignKey: 'serviceId' });
 CfCommande.belongsTo(User, { as: 'auteur', foreignKey: 'createdBy' });
@@ -120,4 +131,7 @@ CfCommande.hasMany(CfReception, { as: 'receptions', foreignKey: 'commandeId' });
 CfCommande.hasMany(CfFacture, { as: 'factures', foreignKey: 'commandeId' });
 CfCommande.hasMany(CfCaisse, { as: 'caisse', foreignKey: 'commandeId' });
 CfCommande.hasMany(CfHistorique, { as: 'historique', foreignKey: 'commandeId' });
+CfCommande.hasMany(CfDocument, { as: 'documents', foreignKey: 'commandeId' });
+CfDocument.belongsTo(Document, { as: 'document', foreignKey: 'documentId' });
+CfDocument.belongsTo(User, { as: 'ajouteParUser', foreignKey: 'ajoutePar' });
 CfAccesService.belongsTo(Service, { as: 'service', foreignKey: 'serviceId' });

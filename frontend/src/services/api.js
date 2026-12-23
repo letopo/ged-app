@@ -824,6 +824,9 @@ export const commandesAPI = {
   enregistrerFournisseur: (data) => (data.id ? api.put(`${CF}/fournisseurs/${data.id}`, data) : api.post(`${CF}/fournisseurs`, data)),
   acces:         () => api.get(`${CF}/acces`),
   setAcces:      (serviceId, data) => api.put(`${CF}/acces/${serviceId}`, data),
+  lierDocument:        (id, body) => api.post(`${CF}/commandes/${id}/documents`, body),
+  retirerDocument:     (id, lienId) => api.delete(`${CF}/commandes/${id}/documents/${lienId}`),
+  suggestionsDocuments: (id) => api.get(`${CF}/commandes/${id}/documents/suggestions`),
   importer:      (serviceId, fichier, apercu) => {
     const fd = new FormData(); fd.append('fichier', fichier);
     // Content-Type explicite : sinon l'en-tête JSON par défaut fait convertir le FormData en JSON (fichier perdu)

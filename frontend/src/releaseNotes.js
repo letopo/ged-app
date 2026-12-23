@@ -1954,6 +1954,19 @@ const RELEASE_NOTES = [
       'Tous les membres du Biomédical peuvent créer la fiche de suivi d’équipements, et tous ceux des Moyens Généraux la demande de besoin.',
     ],
   },  {
+    id: '2026-12-23-commandes-documents',
+    date: '2026-12-23',
+    target: 'app',
+    access: (user) => !!user?.commandes?.acces,
+    title: 'Suivi des commandes : les documents de la GED',
+    items: [
+      'Nouvel onglet « Documents » dans chaque commande : liez la proforma, le bon de livraison, la facture ou la pièce de caisse déjà dans la GED, ou déposez directement le fichier scanné.',
+      'Une pièce de caisse liée remplit toute seule la ligne de l’onglet Caisse (n°, bénéficiaire, montant).',
+      'La GED propose les documents qui semblent liés : n° de proforma, de commande, de facture ou de BL dans le titre, n° de pièce de caisse.',
+      'Lier un document ne donne aucun droit : un collègue qui ne peut pas le lire le voit « réservé ».',
+    ],
+  },
+  {
     id: '2026-12-23-suivi-commandes',
     date: '2026-12-23',
     target: 'app',

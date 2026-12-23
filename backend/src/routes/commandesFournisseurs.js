@@ -5,7 +5,7 @@ import { protect } from '../middleware/auth.js';
 import {
   getDroits, getCommandes, getCommande, creerCommande, modifierCommande, supprimerCommande,
   ajouterElement, modifierElement, supprimerElement, getFournisseurs, enregistrerFournisseur,
-  getAcces, setAcces, importerExcel,
+  getAcces, setAcces, importerExcel, lierDocument, retirerDocument, suggestionsDocuments,
 } from '../controllers/commandesFournisseursController.js';
 
 const router = express.Router();
@@ -24,6 +24,10 @@ router.post('/services/:serviceId/import', upload.single('fichier'), importerExc
 router.get('/commandes/:id', getCommande);
 router.put('/commandes/:id', modifierCommande);
 router.delete('/commandes/:id', supprimerCommande);
+// Documents de la GED liés (avant les routes génériques /:type)
+router.get('/commandes/:id/documents/suggestions', suggestionsDocuments);
+router.post('/commandes/:id/documents', lierDocument);
+router.delete('/commandes/:id/documents/:lienId', retirerDocument);
 router.post('/commandes/:id/:type', ajouterElement);
 router.put('/commandes/:id/:type/:elementId', modifierElement);
 router.delete('/commandes/:id/:type/:elementId', supprimerElement);
