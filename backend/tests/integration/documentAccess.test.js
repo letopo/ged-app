@@ -41,7 +41,8 @@ before(async () => {
   await f.validator(d.rhToSign, director);
   await f.transmit(d.rhTransmitted, rhAgent, director);
 });
-after(() => sequelize.close());
+// Codes de poste uniques dans toute la base : on retire « rh » pour les fichiers suivants
+after(async () => { await f.dropPostes(); await sequelize.close(); });
 
 // Réponse attendue : qui lit quoi
 const EXPECTED = {

@@ -12,6 +12,7 @@ import PendingVehicleChecks from './vehicles/PendingVehicleChecks';
 import { useFestive, festiveGreeting } from './Festive';
 import { hasModule } from '../utils/modules';
 import { CampaignBanner } from './Campaign';
+import { arriveSurEspaceRH, espaceRHDejaOuvert } from '../utils/espaceRH';
 import {
   Clock, CheckCircle, FileText, TrendingDown, TrendingUp,
   Upload, BarChart3, ChevronRight, ArrowRight, RefreshCw, Loader, Hourglass,
@@ -679,6 +680,8 @@ const Dashboard = () => {
     if (user.role === 'gardien') { navigate('/portail', { replace: true }); return; }
     if (['agent_accueil_php','agent_accueil_normal'].includes(user.role)) { navigate('/accueil', { replace: true }); return; }
     if (user.role === 'caissier') { navigate('/caisse', { replace: true }); return; }
+    // Titulaire du poste RH : l'Espace RH à l'ouverture de l'application (une fois par session)
+    if (arriveSurEspaceRH(user) && !espaceRHDejaOuvert()) { navigate('/rh', { replace: true }); return; }
     loadData();
   }, [user, lateDays]); // lateDays : l’indicateur « urgent » en dépend
 

@@ -68,6 +68,7 @@ import brouillardCaisseRoutes from './routes/brouillardCaisse.js'; // Brouillard
 import caisseFolioRoutes from './routes/caisseFolio.js'; // Folio de caisse journalier (caissière → DG)
 import ventesOptiqueRoutes from './routes/ventesOptique.js'; // Ventes d'optique (lunettes) lues dans Sage
 import commandesFournisseursRoutes from './routes/commandesFournisseurs.js'; // Suivi des commandes fournisseurs (par service)
+import espaceRHRoutes from './routes/espaceRH.js'; // Module RH : Espace RH
 import sageBonsCommandeRoutes from './routes/sageBonsCommande.js'; // Bons de commande fournisseurs (lecture Sage → signature)
 import remboursementsRoutes from './routes/remboursements.js'; // Demandes de remboursement des patients (factures négatives Sage)
 import caissePharmacieRoutes from './routes/caissePharmacie.js'; // État de la caisse de vente pharmacie (lecture Sage)
@@ -83,6 +84,7 @@ import signaturePublicRoutes from './routes/signaturePublic.js';
 import vehicleRoutes from './routes/vehicles.js';
 import { startVehicleAlertsScheduler } from './utils/vehicleAlerts.js';
 import { startCommandesAlertesScheduler } from './utils/commandesAlertes.js';
+import { startRappelsRHScheduler } from './utils/espaceRH.js';
 import { startServerHealthScheduler } from './utils/serverHealth.js';
 import onlyofficeRoutes from './routes/onlyoffice.js';
 import formRoutes from './routes/forms.js'; // ✅ Form Builder
@@ -296,6 +298,7 @@ app.use('/api/brouillard-caisse', requireModule('sage'), brouillardCaisseRoutes)
 app.use('/api/caisse-folio', requireModule('sage'), caisseFolioRoutes); // Folio de caisse journalier
 app.use('/api/ventes-optique', requireModule('sage'), ventesOptiqueRoutes); // Ventes d'optique (DG)
 app.use('/api/commandes-fournisseurs', requireModule('commandes'), commandesFournisseursRoutes); // Suivi des commandes fournisseurs
+app.use('/api/rh', requireModule('personnel'), espaceRHRoutes); // Module RH : Espace RH
 app.use('/api/sage-bons-commande', requireModule('sage'), sageBonsCommandeRoutes);
 app.use('/api/remboursements', requireModule('sage'), remboursementsRoutes);
 app.use('/api/sage-pieces-caisse', requireModule('sage'), pieceCaisseSageRoutes); // Suivi des pièces de caisse (lecture Sage)
@@ -1027,6 +1030,7 @@ const startServer = async () => {
     startWorkflowExpireScheduler();
     startVehicleAlertsScheduler();
     startCommandesAlertesScheduler();
+    startRappelsRHScheduler();
     // Disque et sauvegardes : alertes e-mail aux superadministrateurs + mesure quotidienne
     startServerHealthScheduler();
 

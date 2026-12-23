@@ -808,6 +808,11 @@ export const journalSystemeAPI = {
   securite: (params) => api.get('/journal-systeme/securite', { params }),
 };
 
+// Module RH : Espace RH (tableau de bord du RH)
+export const espaceRHAPI = {
+  espace: () => api.get('/rh/espace'),
+};
+
 // Suivi des commandes fournisseurs (par service)
 const CF = '/commandes-fournisseurs';
 export const commandesAPI = {
