@@ -1954,6 +1954,18 @@ const RELEASE_NOTES = [
       'Tous les membres du Biomédical peuvent créer la fiche de suivi d’équipements, et tous ceux des Moyens Généraux la demande de besoin.',
     ],
   },  {
+    id: '2026-12-23-commandes-alertes-export',
+    date: '2026-12-23',
+    target: 'app',
+    access: (user) => !!user?.commandes?.acces,
+    title: 'Suivi des commandes : « À traiter » et export Excel',
+    items: [
+      'En haut de la liste, « À traiter » regroupe les livraisons en retard, les factures échues ou à payer dans les 7 jours, les avances de caisse non justifiées après 15 jours, les reliquats à rendre et les paiements trouvés dans Sage.',
+      'Chaque matin à 7 h, les membres du service reçoivent les nouveaux points (notification et e-mail), une seule fois chacun.',
+      'Bouton « Exporter Excel » : tout le suivi du service dans un classeur au même format que celui de l’Informatique (il se réimporte tel quel), avec le tableau de bord.',
+    ],
+  },
+  {
     id: '2026-12-23-commandes-sage',
     date: '2026-12-23',
     target: 'app',

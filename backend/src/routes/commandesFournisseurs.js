@@ -6,7 +6,7 @@ import {
   getDroits, getCommandes, getCommande, creerCommande, modifierCommande, supprimerCommande,
   ajouterElement, modifierElement, supprimerElement, getFournisseurs, enregistrerFournisseur,
   getAcces, setAcces, importerExcel, lierDocument, retirerDocument, suggestionsDocuments,
-  verifierSageService, verifierSageCommande, chercherFournisseurSage,
+  verifierSageService, verifierSageCommande, chercherFournisseurSage, exporterExcel,
 } from '../controllers/commandesFournisseursController.js';
 
 const router = express.Router();
@@ -23,6 +23,7 @@ router.put('/acces/:serviceId', setAcces);
 router.get('/services/:serviceId/commandes', getCommandes);
 router.post('/services/:serviceId/commandes', creerCommande);
 router.post('/services/:serviceId/sage/verifier', verifierSageService);
+router.get('/services/:serviceId/export', exporterExcel);
 router.post('/services/:serviceId/import', upload.single('fichier'), importerExcel);
 router.get('/commandes/:id', getCommande);
 router.put('/commandes/:id', modifierCommande);

@@ -20,8 +20,9 @@ import { decryptSecret } from '../utils/secretBox.js';
 import { ecrituresTiers, chercherFournisseursSage, rapprocher, motsCommande, STATUTS_SAGE } from '../utils/commandesSage.js';
 import {
   LISTES, droitsCommandes, exigerService, destinatairesService, calculerCommande, statutDapresReceptions,
-  prochainNumero, tableauDeBord, httpError, today,
+  prochainNumero, tableauDeBord, httpError, today, alertesCommandes,
 } from '../utils/commandesFournisseurs.js';
+import { exporterClasseur } from '../utils/commandesFournisseursExport.js';
 import { getIO } from '../utils/socketManager.js';
 import { personName } from '../utils/documentChatEvents.js';
 
@@ -115,9 +116,29 @@ export const getCommandes = async (req, res) => {
     res.json({
       success: true, service, commandes,
       tableau: tableauDeBord(commandes, { du, au }),
+      alertes: alertesCommandes(commandes),
       tvaDefaut: acces?.tvaDefaut ?? 0,
       prochainNumero: prochainNumero(commandes.map((c) => c.numero), new Date().getFullYear()),
     });
+  } catch (err) { repondre(res, err); }
+};
+
+// Export Excel du suivi (mêmes onglets que le classeur : se réimporte tel quel)
+export const exporterExcel = async (req, res) => {
+  try {
+    const { service } = await exigerService(req.user, req.params.serviceId);
+    const du = date(req.query.du); const au = date(req.query.au);
+    const rows = await CfCommande.findAll({ where: { serviceId: service.id }, include: INCLUDE_DETAIL, order: [['dateCommande', 'ASC'], ['numero', 'ASC']] });
+    const toutes = rows.map(versJson);
+    const commandes = toutes.filter((c) => (!du || (c.dateCommande && c.dateCommande >= du)) && (!au || (c.dateCommande && c.dateCommande <= au)));
+    const fournisseurs = (await CfFournisseur.findAll({ order: [['nom', 'ASC']] })).map((f) => f.toJSON());
+    const buffer = await exporterClasseur({
+      service, commandes, tableau: tableauDeBord(toutes, { du, au }), fournisseurs, du, au, auteur: personName(req.user),
+    });
+    const nom = `Suivi commandes ${service.name} ${today()}.xlsx`.replace(/[^\w .-]/g, '_');
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${nom}"; filename*=UTF-8''${encodeURIComponent(`Suivi commandes ${service.name} ${today()}.xlsx`)}`);
+    res.send(Buffer.from(buffer));
   } catch (err) { repondre(res, err); }
 };
 

@@ -33,6 +33,7 @@ export const CfAccesService = sequelize.define('CfAccesService', {
   serviceId: { type: UUID, allowNull: false, field: 'service_id' },
   tvaDefaut: nombre('tva_defaut', [5, 2], false),
   activePar: { type: UUID, field: 'active_par' },
+  alertes: JSONB, // étape 4 : alertes déjà envoyées (migration 20261223210000)
 }, opts('cf_acces_services'));
 
 export const CfCommande = sequelize.define('CfCommande', {

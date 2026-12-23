@@ -5,7 +5,7 @@
 // les retenues à la source et les fournisseurs communs à l'établissement.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
-import { Loader, Plus, Upload, Search, ShoppingCart, BarChart3, Truck, Settings, RefreshCw, AlertTriangle, Pencil, Landmark } from 'lucide-react';
+import { Loader, Plus, Upload, Search, ShoppingCart, BarChart3, Truck, Settings, RefreshCw, AlertTriangle, Pencil, Landmark, Download, Bell } from 'lucide-react';
 import { commandesAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import FicheCommande from '../components/commandes/FicheCommande';
@@ -23,6 +23,35 @@ export function sageCommande(c) {
   if (fs.some((f) => f.sageStatut === 'Paiement non retrouvé' && Number(f.montantPaye) > 0)) return { texte: 'Sage : paiement non retrouvé', ton: 'Paiement non retrouvé' };
   if (fs.every((f) => f.sageStatut === 'Payée')) return { texte: '✓ Payée dans Sage', ton: 'Payée' };
   return { texte: `Sage : ${fs[0].sageStatut.toLowerCase()}`, ton: fs[0].sageStatut };
+}
+
+// ── À traiter : alertes du service (étape 4) ────────────────────────────────
+const TON_ALERTE = { danger: 'var(--danger)', attention: 'var(--warning)', info: 'var(--brand)' };
+function ATraiter({ alertes, onOuvrir }) {
+  const [ouvert, setOuvert] = useState(false);
+  if (!alertes?.length) return null;
+  const nb = (niv) => alertes.filter((a) => a.niveau === niv).length;
+  const visibles = ouvert ? alertes : alertes.slice(0, 4);
+  return (
+    <div style={{ ...carte, display: 'flex', flexDirection: 'column', gap: 6, borderLeft: `3px solid ${TON_ALERTE[alertes[0].niveau]}` }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <Bell size={15} style={{ color: TON_ALERTE[alertes[0].niveau] }} />
+        <strong style={{ fontSize: 13, flex: 1 }}>À traiter : {alertes.length} point{alertes.length > 1 ? 's' : ''}</strong>
+        <span style={small}>{[nb('danger') && `${nb('danger')} urgent(s)`, nb('attention') && `${nb('attention')} à surveiller`, nb('info') && `${nb('info')} pour info`].filter(Boolean).join(' · ')}</span>
+      </div>
+      {visibles.map((a) => (
+        <button key={a.cle} type="button" onClick={() => onOuvrir(a.commandeId)}
+          style={{ display: 'flex', gap: 8, alignItems: 'baseline', background: 'none', border: 'none', padding: '2px 0', cursor: 'pointer', textAlign: 'left', fontSize: 13, color: 'var(--fg)' }}>
+          <span style={{ width: 8, height: 8, borderRadius: 4, background: TON_ALERTE[a.niveau], flexShrink: 0, transform: 'translateY(-1px)' }} />
+          <span><strong>{a.numero}</strong>{a.fournisseur ? ` · ${a.fournisseur}` : ''} — {a.texte}</span>
+        </button>
+      ))}
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        {alertes.length > 4 && <button type="button" style={btn(false)} onClick={() => setOuvert((x) => !x)}>{ouvert ? 'Réduire' : `Voir les ${alertes.length}`}</button>}
+        <span style={small}>Les membres du service reçoivent chaque matin les nouveaux points (notification et e-mail).</span>
+      </div>
+    </div>
+  );
 }
 
 // ── Vérification des paiements dans Sage (tout le service) ───────────────────
@@ -368,6 +397,19 @@ export default function SuiviCommandes() {
   const chargerFournisseurs = useCallback(() => commandesAPI.fournisseurs().then(({ data }) => setFournisseurs(data.fournisseurs)).catch(() => {}), []);
   useEffect(() => { chargerFournisseurs(); }, [chargerFournisseurs]);
 
+  const [exportEnCours, setExportEnCours] = useState(false);
+  const exporter = async () => {
+    setExportEnCours(true);
+    try {
+      const { data } = await commandesAPI.exporter(serviceId, onglet === 'tableau' ? { du: du || undefined, au: au || undefined } : {});
+      const url = URL.createObjectURL(data);
+      const a = document.createElement('a');
+      a.href = url; a.download = `Suivi commandes ${service?.name || ''} ${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (e) { toast.error(errMsg(e)); } finally { setExportEnCours(false); }
+  };
+
   const charger = useCallback(async (silencieux = false) => {
     if (!serviceId) return;
     if (!silencieux) setChargement(true);
@@ -427,6 +469,7 @@ export default function SuiviCommandes() {
         )}
         {droits.services.length === 1 && <span style={{ ...badge('Confirmée'), fontSize: 12 }}>{service?.name}</span>}
         {service && <button type="button" style={btn(false)} onClick={() => setVerifSage((x) => !x)} title="Retrouver les factures et leurs règlements dans la comptabilité"><Landmark size={14} /> Vérifier dans Sage</button>}
+        {service && <button type="button" style={btn(false, exportEnCours)} disabled={exportEnCours} onClick={exporter} title="Toutes les commandes du service, sur le modèle du classeur (se réimporte tel quel)">{exportEnCours ? <Loader size={14} className="animate-spin" /> : <Download size={14} />} Exporter Excel</button>}
         {ecriture && <button type="button" style={btn(false)} onClick={() => setImporter((x) => !x)}><Upload size={14} /> Importer Excel</button>}
         {ecriture && <button type="button" style={btn(true)} onClick={() => setOuverte('nouvelle')}><Plus size={14} /> Nouvelle commande</button>}
       </div>
@@ -458,6 +501,7 @@ export default function SuiviCommandes() {
 
       {onglet === 'commandes' && service && (
         <>
+          <ATraiter alertes={donnees?.alertes} onOuvrir={(id) => setOuverte(id)} />
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: 360 }}>
               <Search size={14} style={{ position: 'absolute', left: 9, top: 9, color: 'var(--fg-subtle)' }} />

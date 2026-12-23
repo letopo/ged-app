@@ -827,6 +827,7 @@ export const commandesAPI = {
   verifierSageService:  (serviceId, reporter = false) => api.post(`${CF}/services/${serviceId}/sage/verifier`, { reporter }, { timeout: 180000 }),
   verifierSageCommande: (id) => api.post(`${CF}/commandes/${id}/sage/verifier`, {}, { timeout: 120000 }),
   chercherFournisseurSage: (q) => api.get(`${CF}/fournisseurs/sage`, { params: { q }, timeout: 60000 }),
+  exporter:      (serviceId, params) => api.get(`${CF}/services/${serviceId}/export`, { params, responseType: 'blob', timeout: 120000 }),
   lierDocument:        (id, body) => api.post(`${CF}/commandes/${id}/documents`, body),
   retirerDocument:     (id, lienId) => api.delete(`${CF}/commandes/${id}/documents/${lienId}`),
   suggestionsDocuments: (id) => api.get(`${CF}/commandes/${id}/documents/suggestions`),
