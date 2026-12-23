@@ -11,6 +11,7 @@ import { commandesAPI } from '../../services/api';
 import { useConfirm } from '../ConfirmModal';
 import TableElements from './TableElements';
 import DocumentsCommande from './DocumentsCommande';
+import ComptaSage from './ComptaSage';
 import { input, textarea, btn, iconBtn, label, small, carte, badge, fmt, fmtF, fmtDate, fmtQuand, pct, errMsg, todayIso } from './styles';
 
 const ENTETE = ['numero', 'refProforma', 'dateCommande', 'fournisseurId', 'categorie', 'objet', 'tvaPct', 'modeLivraison', 'datePrevue', 'statut', 'priorite', 'commentaires'];
@@ -340,6 +341,13 @@ export default function FicheCommande({ commandeId, service, listes, fournisseur
                   )}
 
                   {onglet === 'factures' && (
+                    <>
+                    <ComptaSage commande={commande} factures={calc.factures} ecriture={ecriture}
+                      onVerifie={(data) => { if (data.commande) apresMaj(data); }}
+                      onReporter={(f, d) => element('factures').onModifier({
+                        ...f, montantPaye: d.montantPaye, datePaiement: d.datePaiement, modePaiement: d.modePaiement, refPaiement: d.refPaiement,
+                        retenue: f.retenue || d.retenue || null,
+                      })} />
                     <TableElements
                       ecriture={ecriture} {...element('factures')}
                       lignes={calc.factures}
@@ -358,6 +366,7 @@ export default function FicheCommande({ commandeId, service, listes, fournisseur
                         { key: 'refPaiement', label: 'Réf. paiement / n° PC', width: 140 },
                         { key: 'resteAPayer', label: 'Reste', nombre: true, calc: (f) => f.resteAPayer },
                         { key: 'statut', label: 'Statut', badge: true, calc: (f) => f.statut },
+                        { key: 'sageStatut', label: 'Sage', badge: true, calc: (f) => f.sageStatut },
                       ]}
                       actions={{
                         edition: (b, setB) => (
@@ -368,6 +377,7 @@ export default function FicheCommande({ commandeId, service, listes, fournisseur
                         ),
                       }}
                     />
+                    </>
                   )}
 
                   {onglet === 'caisse' && (

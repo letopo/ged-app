@@ -221,3 +221,37 @@ export function tableauDeBord(commandes, { du, au } = {}) {
     parCategorie: [...categories.values()].map((c) => ({ ...c, montant: arrondi(c.montant) })).sort((a, b) => b.montant - a.montant),
   };
 }
+
+// ── Alertes (étape 4) ────────────────────────────────────────────────────────
+// Ce qui demande une action, commande par commande. `cle` est stable : elle sert
+// à ne notifier qu'une fois chaque nouvelle alerte (cf. utils/commandesAlertes.js).
+export const DELAI_JUSTIFICATION = 15; // jours pour justifier une avance de caisse
+export const ECHEANCE_PROCHE = 7; // jours avant l'échéance d'une facture
+
+const F = (v) => `${Math.round(Number(v) || 0).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} F`;
+
+export function alertesCommandes(commandes) {
+  const ref = today();
+  const out = [];
+  const ajoute = (c, cle, niveau, texte) => out.push({ cle, niveau, commandeId: c.id, numero: c.numero, fournisseur: c.fournisseur?.nom || null, texte });
+  for (const c of commandes) {
+    if (c.statut === 'Annulée') continue;
+    const k = c.calc;
+    if (k.retardLivraison > 0) ajoute(c, `livraison:${c.id}`, 'danger', `Livraison en retard de ${k.retardLivraison} j (prévue le ${c.datePrevue.split('-').reverse().join('/')})`);
+    else if (c.datePrevue && k.resteARecevoir > 0 && jours(ref, c.datePrevue) >= 0 && jours(ref, c.datePrevue) <= 2) ajoute(c, `livraison-proche:${c.id}`, 'info', `Livraison attendue le ${c.datePrevue.split('-').reverse().join('/')}`);
+    for (const f of k.factures) {
+      if (f.statut === 'En retard') ajoute(c, `facture-retard:${f.id}`, 'danger', `Facture ${f.numero || ''} échue depuis ${f.retardJours} j : reste ${F(f.resteAPayer)}`.replace('  ', ' '));
+      else if (f.resteAPayer > 0 && f.dateEcheance && jours(ref, f.dateEcheance) >= 0 && jours(ref, f.dateEcheance) <= ECHEANCE_PROCHE) ajoute(c, `facture-echeance:${f.id}`, 'attention', `Facture ${f.numero || ''} à payer avant le ${f.dateEcheance.split('-').reverse().join('/')} : ${F(f.resteAPayer)}`.replace('  ', ' '));
+      const sg = f.sageDetails;
+      if (['Payée', 'Payée (à confirmer)'].includes(f.sageStatut) && sg?.montantPaye && n(f.montantPaye) + 1 < sg.montantPaye) {
+        ajoute(c, `sage:${f.id}`, 'info', `Paiement trouvé dans Sage pour la facture ${f.numero || ''} (${F(sg.montantPaye)} le ${String(sg.datePaiement || '').split('-').reverse().join('/')}) : à reporter dans le suivi`.replace('  ', ' '));
+      }
+    }
+    for (const p of k.caisse) {
+      if (p.statut === 'À justifier' && p.dateRemise && jours(p.dateRemise, ref) > DELAI_JUSTIFICATION) ajoute(c, `caisse:${p.id}`, 'attention', `Avance de caisse ${p.numeroPc || ''} (${p.beneficiaire || '—'}) à justifier depuis ${jours(p.dateRemise, ref)} j`.replace('  ', ' '));
+      if (p.statut === 'Reliquat à rendre') ajoute(c, `reliquat:${p.id}`, 'attention', `Reliquat de ${F(p.solde)} à rendre à la caisse (${p.beneficiaire || p.numeroPc || 'avance'})`);
+    }
+  }
+  const ordre = { danger: 0, attention: 1, info: 2 };
+  return out.sort((a, b) => ordre[a.niveau] - ordre[b.niveau] || String(b.numero).localeCompare(String(a.numero)));
+}

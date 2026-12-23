@@ -82,6 +82,7 @@ import verificationRoutes from './routes/verificationRoutes.js';
 import signaturePublicRoutes from './routes/signaturePublic.js';
 import vehicleRoutes from './routes/vehicles.js';
 import { startVehicleAlertsScheduler } from './utils/vehicleAlerts.js';
+import { startCommandesAlertesScheduler } from './utils/commandesAlertes.js';
 import { startServerHealthScheduler } from './utils/serverHealth.js';
 import onlyofficeRoutes from './routes/onlyoffice.js';
 import formRoutes from './routes/forms.js'; // ✅ Form Builder
@@ -1025,6 +1026,7 @@ const startServer = async () => {
     await expireOverdueWorkflows();
     startWorkflowExpireScheduler();
     startVehicleAlertsScheduler();
+    startCommandesAlertesScheduler();
     // Disque et sauvegardes : alertes e-mail aux superadministrateurs + mesure quotidienne
     startServerHealthScheduler();
 
