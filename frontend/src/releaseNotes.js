@@ -1942,6 +1942,18 @@ const RELEASE_NOTES = [
       'La console du navigateur et les journaux Docker n’affichent plus les données de la GED (e-mails, contenus, jetons) : tout se consulte ici. Conservation 90 jours.',
     ],
   },
+  {
+    id: '2026-12-23-dt-prise-en-charge',
+    date: '2026-12-23',
+    target: '/my-tasks',
+    title: 'Demandes de travaux du service : qui s’en occupe',
+    items: [
+      'Une demande adressée à votre service (Biomédical, Moyens Généraux, Informatique) se prend avec « Je la prends », même quand elle vous est proposée par défaut.',
+      'Dès qu’un collègue l’a prise, vous voyez « En cours chez … depuis le … » : il la mène jusqu’au bout, plus de travail en double.',
+      'Si ce collègue est absent ou en permission, le bouton « Reprendre » vous permet de la continuer.',
+      'Tous les membres du Biomédical peuvent créer la fiche de suivi d’équipements, et tous ceux des Moyens Généraux la demande de besoin.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
