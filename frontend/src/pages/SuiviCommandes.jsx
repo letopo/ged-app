@@ -217,10 +217,11 @@ function ImportExcel({ service, onClose, onFait }) {
   const [fichier, setFichier] = useState(null);
   const [apercu, setApercu] = useState(null);
   const [enCours, setEnCours] = useState(false);
-  const lancer = async (ecrire) => {
+  const lancer = async (ecrire, f = fichier) => {
+    if (!f) return;
     setEnCours(true);
     try {
-      const { data } = await commandesAPI.importer(service.id, fichier, !ecrire);
+      const { data } = await commandesAPI.importer(service.id, f, !ecrire);
       if (ecrire) { toast.success(`${data.rapport.commandes} commande(s) importée(s).`); onFait(); onClose(); } else setApercu(data.rapport);
     } catch (e) { toast.error(errMsg(e)); } finally { setEnCours(false); }
   };
@@ -228,18 +229,20 @@ function ImportExcel({ service, onClose, onFait }) {
     <div style={{ ...carte, display: 'flex', flexDirection: 'column', gap: 10, borderColor: 'var(--brand)' }}>
       <div style={{ fontWeight: 700 }}>Importer un classeur Excel dans le suivi « {service.name} »</div>
       <p style={{ ...small, margin: 0 }}>Classeur sur le modèle « Suivi des commandes fournisseurs » (onglets Suivi des commandes, Lignes de commande, Réceptions, Factures, Caisse, Paramètres). Une commande dont le n° existe déjà est laissée de côté : vous pouvez réimporter sans créer de doublons.</p>
-      <input type="file" accept=".xlsx" onChange={(e) => { setFichier(e.target.files?.[0] || null); setApercu(null); }} />
+      <input type="file" accept=".xlsx" onChange={(e) => { const f = e.target.files?.[0] || null; setFichier(f); setApercu(null); if (f) lancer(false, f); }} />
+      {enCours && !apercu && <div style={small}><Loader size={12} className="animate-spin" /> Lecture du classeur…</div>}
+      {fichier && !apercu && !enCours && <div style={small}>Cliquez sur « Aperçu » pour vérifier le contenu : « Importer » devient cliquable ensuite.</div>}
       {apercu && (
         <div style={{ fontSize: 13, lineHeight: 1.6 }}>
           <div><strong>{apercu.commandes}</strong> commande(s), {apercu.articles} article(s), {apercu.receptions} réception(s), {apercu.factures} facture(s), {apercu.caisse} avance(s) de caisse.</div>
           {apercu.fournisseursCrees.length > 0 && <div>Nouveaux fournisseurs : {apercu.fournisseursCrees.join(', ')}</div>}
-          {apercu.ignorees.length > 0 && <div style={small}>Déjà dans le suivi (laissées de côté) : {apercu.ignorees.join(', ')}</div>}
+          {apercu.ignorees.length > 0 && <div style={small}>Laissées de côté : {apercu.ignorees.join(', ')}</div>}
           {apercu.avertissements.map((a) => <div key={a} style={{ color: 'var(--warning)' }}>⚠ {a}</div>)}
         </div>
       )}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
         <button type="button" style={btn(false)} onClick={onClose}>Annuler</button>
-        <button type="button" style={btn(false, !fichier || enCours)} disabled={!fichier || enCours} onClick={() => lancer(false)}>Aperçu</button>
+        <button type="button" style={btn(false, !fichier || enCours)} disabled={!fichier || enCours} onClick={() => lancer(false)}>{apercu ? 'Relire' : 'Aperçu'}</button>
         <button type="button" style={btn(true, !apercu || !apercu.commandes || enCours)} disabled={!apercu || !apercu.commandes || enCours} onClick={() => lancer(true)}>
           {enCours && <Loader size={14} className="animate-spin" />} Importer
         </button>

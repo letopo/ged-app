@@ -826,7 +826,8 @@ export const commandesAPI = {
   setAcces:      (serviceId, data) => api.put(`${CF}/acces/${serviceId}`, data),
   importer:      (serviceId, fichier, apercu) => {
     const fd = new FormData(); fd.append('fichier', fichier);
-    return api.post(`${CF}/services/${serviceId}/import`, fd, { params: apercu ? { apercu: 1 } : {}, timeout: 120000 });
+    // Content-Type explicite : sinon l'en-tête JSON par défaut fait convertir le FormData en JSON (fichier perdu)
+    return api.post(`${CF}/services/${serviceId}/import`, fd, { params: apercu ? { apercu: 1 } : {}, timeout: 120000, headers: { 'Content-Type': 'multipart/form-data' } });
   },
 };
 
