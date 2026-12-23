@@ -141,6 +141,12 @@ export const MODULES = [
     postes: ['remboursement_patient', 'comptable'],
   },
   {
+    id: 'suivi_commandes', category: 'Applications', label: 'Suivi des commandes fournisseurs',
+    path: '/commandes-fournisseurs', description: 'Commandes, articles, réceptions, factures et avances de caisse de son service ; activé par service (onglet Accès de la page) ou par poste individuel',
+    roles: ['superadmin'],
+    postes: ['suivi_commandes', 'suivi_commandes_lecture'],
+  },
+  {
     id: 'suivi_pieces_caisse', category: 'Applications', label: 'Suivi des pièces de caisse',
     path: '/suivi-pieces-caisse', description: 'Pièces de caisse de la GED retrouvées dans le journal de caisse de Sage (lecture seule) : fiches GED et Sage, PDF, liens à confirmer',
     roles: ['superadmin'],

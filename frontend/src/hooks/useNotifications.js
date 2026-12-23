@@ -185,6 +185,9 @@ const useNotifications = () => {
         }
       };
       socket.on('chat:mention', handleMention);
+      // Suivi des commandes fournisseurs : relayé en événement de fenêtre (la page
+      // ne dépend pas de l'instance du socket, recréée quand le profil change)
+      socket.on('commandes:changed', (data) => window.dispatchEvent(new CustomEvent('commandesChanged', { detail: data })));
     }
 
     // ✅ Tout le monde peut initialiser Push

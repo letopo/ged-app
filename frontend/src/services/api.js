@@ -808,4 +808,26 @@ export const journalSystemeAPI = {
   securite: (params) => api.get('/journal-systeme/securite', { params }),
 };
 
+// Suivi des commandes fournisseurs (par service)
+const CF = '/commandes-fournisseurs';
+export const commandesAPI = {
+  droits:        () => api.get(`${CF}/droits`),
+  liste:         (serviceId, params) => api.get(`${CF}/services/${serviceId}/commandes`, { params }),
+  detail:        (id) => api.get(`${CF}/commandes/${id}`),
+  creer:         (serviceId, data) => api.post(`${CF}/services/${serviceId}/commandes`, data),
+  modifier:      (id, data) => api.put(`${CF}/commandes/${id}`, data),
+  supprimer:     (id) => api.delete(`${CF}/commandes/${id}`),
+  ajouter:       (id, type, data) => api.post(`${CF}/commandes/${id}/${type}`, data),
+  modifierElt:   (id, type, eltId, data) => api.put(`${CF}/commandes/${id}/${type}/${eltId}`, data),
+  supprimerElt:  (id, type, eltId) => api.delete(`${CF}/commandes/${id}/${type}/${eltId}`),
+  fournisseurs:  () => api.get(`${CF}/fournisseurs`),
+  enregistrerFournisseur: (data) => (data.id ? api.put(`${CF}/fournisseurs/${data.id}`, data) : api.post(`${CF}/fournisseurs`, data)),
+  acces:         () => api.get(`${CF}/acces`),
+  setAcces:      (serviceId, data) => api.put(`${CF}/acces/${serviceId}`, data),
+  importer:      (serviceId, fichier, apercu) => {
+    const fd = new FormData(); fd.append('fichier', fichier);
+    return api.post(`${CF}/services/${serviceId}/import`, fd, { params: apercu ? { apercu: 1 } : {}, timeout: 120000 });
+  },
+};
+
 export default api;
