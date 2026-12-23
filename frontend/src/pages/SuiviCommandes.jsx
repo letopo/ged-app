@@ -1,0 +1,465 @@
+// frontend/src/pages/SuiviCommandes.jsx — Suivi des commandes fournisseurs (23/12/2026)
+// Chaque service a son propre suivi ; ses membres y travaillent ensemble, en
+// direct. Repris du classeur Excel de l'Informatique (commandes, articles,
+// réceptions, factures, caisse, tableau de bord), avec en plus l'historique,
+// les retenues à la source et les fournisseurs communs à l'établissement.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
+import { Loader, Plus, Upload, Search, ShoppingCart, BarChart3, Truck, Settings, RefreshCw, AlertTriangle, Pencil } from 'lucide-react';
+import { commandesAPI } from '../services/api';
+import { useAuth } from '../contexts/AuthContext';
+import FicheCommande from '../components/commandes/FicheCommande';
+import { input, btn, iconBtn, label, th, td, tdNum, small, carte, badge, fmt, fmtF, fmtDate, pct, errMsg } from '../components/commandes/styles';
+
+const annee = new Date().getFullYear();
+const ONGLETS = [
+  { id: 'commandes', label: 'Commandes', icon: ShoppingCart },
+  { id: 'tableau', label: 'Tableau de bord', icon: BarChart3 },
+  { id: 'fournisseurs', label: 'Fournisseurs', icon: Truck },
+];
+
+// ── Tableau de bord ──────────────────────────────────────────────────────────
+function Tuile({ titre, valeur, sous, alerte }) {
+  return (
+    <div style={{ ...carte, padding: 12 }}>
+      <div style={small}>{titre}</div>
+      <div style={{ fontSize: 19, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: alerte ? 'var(--danger)' : 'var(--fg)' }}>{valeur}</div>
+      {sous && <div style={small}>{sous}</div>}
+    </div>
+  );
+}
+
+function PetitTableau({ titre, colonnes, lignes }) {
+  return (
+    <div style={{ ...carte, minWidth: 0 }}>
+      <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8 }}>{titre}</div>
+      <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+        <thead><tr>{colonnes.map((c, i) => <th key={c} style={{ ...th, position: 'static', ...(i ? { textAlign: 'right' } : {}) }}>{c}</th>)}</tr></thead>
+        <tbody>
+          {lignes.length === 0 && <tr><td colSpan={colonnes.length} style={{ ...td, ...small }}>—</td></tr>}
+          {lignes.map((l, i) => <tr key={i}>{l.map((v, j) => <td key={j} style={j ? { ...tdNum, whiteSpace: 'nowrap' } : td}>{v}</td>)}</tr>)}
+        </tbody>
+      </table>
+      </div>
+    </div>
+  );
+}
+
+function TableauDeBord({ t, du, au, setDu, setAu }) {
+  if (!t) return null;
+  const c = t.commandes; const f = t.factures; const k = t.caisse;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+        <label style={label}>Du<input type="date" style={{ ...input, width: 150 }} value={du} onChange={(e) => setDu(e.target.value)} /></label>
+        <label style={label}>Au<input type="date" style={{ ...input, width: 150 }} value={au} onChange={(e) => setAu(e.target.value)} /></label>
+        {[annee - 1, annee].map((a) => (
+          <button key={a} type="button" style={btn(du === `${a}-01-01` && au === `${a}-12-31`)} onClick={() => { setDu(`${a}-01-01`); setAu(`${a}-12-31`); }}>{a}</button>
+        ))}
+        <button type="button" style={btn(!du && !au)} onClick={() => { setDu(''); setAu(''); }}>Tout</button>
+        <span style={small}>Période sur la date de commande.</span>
+      </div>
+
+      <div style={{ fontWeight: 700, fontSize: 13 }}>Commandes et réceptions</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+        <Tuile titre="Commandes" valeur={fmt(c.nb)} sous={`${fmt(c.articles)} article(s)`} />
+        <Tuile titre="Montant TTC" valeur={fmtF(c.montantTtc)} sous={`HT ${fmtF(c.montantHt)} · moyenne ${fmtF(c.moyenneTtc)}`} />
+        <Tuile titre="Reçues entièrement" valeur={fmt(c.recues)} sous={`taux de réception ${pct(c.tauxReception)}`} />
+        <Tuile titre="Partiellement reçues" valeur={fmt(c.partielles)} sous={`${fmt(c.nonRecues)} non reçue(s)`} />
+        <Tuile titre="Livraisons en retard" valeur={fmt(c.enRetard)} alerte={c.enRetard > 0} sous="date prévue dépassée" />
+      </div>
+
+      <div style={{ fontWeight: 700, fontSize: 13 }}>Factures et paiements</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+        <Tuile titre="Facturé" valeur={fmtF(f.montantFacture)} sous={`${fmt(f.nb)} facture(s)`} />
+        <Tuile titre="Payé" valeur={fmtF(f.montantPaye)} sous={f.retenues ? `+ ${fmtF(f.retenues)} de retenues` : ''} />
+        <Tuile titre="Reste à payer" valeur={fmtF(f.resteAPayer)} alerte={f.resteAPayer > 0} sous={`taux de règlement ${pct(f.tauxReglement)}`} />
+        <Tuile titre="Factures en retard" valeur={fmt(f.enRetard)} alerte={f.enRetard > 0} sous="échéance dépassée" />
+        <Tuile titre="Commandes non facturées" valeur={fmt(f.nonFacturees)} />
+      </div>
+
+      <div style={{ fontWeight: 700, fontSize: 13 }}>Caisse</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+        <Tuile titre="Pièces de caisse" valeur={fmt(k.nb)} />
+        <Tuile titre="Total avancé" valeur={fmtF(k.avance)} />
+        <Tuile titre="Total justifié" valeur={fmtF(k.justifie)} />
+        <Tuile titre="À justifier" valeur={fmt(k.aJustifier)} alerte={k.aJustifier > 0} />
+        <Tuile titre="Reliquats à rendre" valeur={fmtF(k.reliquats)} alerte={k.reliquats > 0} />
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 12 }}>
+        <PetitTableau titre="Statut des commandes" colonnes={['Statut', 'Nb', 'Montant TTC']}
+          lignes={t.parStatut.filter((s) => s.nb).map((s) => [<span style={badge(s.statut)}>{s.statut}</span>, fmt(s.nb), fmtF(s.montant)])} />
+        <PetitTableau titre="Statut des factures" colonnes={['Statut', 'Nb', 'Montant TTC']}
+          lignes={f.parStatut.filter((s) => s.nb).map((s) => [<span style={badge(s.statut)}>{s.statut}</span>, fmt(s.nb), fmtF(s.montant)])} />
+        <PetitTableau titre="Par fournisseur" colonnes={['Fournisseur', 'Cmd', 'TTC', 'Payé', 'Reste']}
+          lignes={t.parFournisseur.map((x) => [x.fournisseur, fmt(x.nb), fmtF(x.montant), fmtF(x.paye), fmtF(x.reste)])} />
+        <PetitTableau titre="Par catégorie" colonnes={['Catégorie', 'Cmd', 'TTC']}
+          lignes={t.parCategorie.map((x) => [x.categorie, fmt(x.nb), fmtF(x.montant)])} />
+      </div>
+    </div>
+  );
+}
+
+// ── Fournisseurs ─────────────────────────────────────────────────────────────
+function Fournisseurs({ fournisseurs, ecriture, onChange }) {
+  const [edition, setEdition] = useState(null);
+  const [q, setQ] = useState('');
+  const enregistrer = async () => {
+    try {
+      await commandesAPI.enregistrerFournisseur(edition);
+      toast.success('Fournisseur enregistré.');
+      setEdition(null);
+      onChange();
+    } catch (e) { toast.error(errMsg(e)); }
+  };
+  const liste = fournisseurs.filter((f) => !q || [f.nom, f.contact, f.telephone, f.email].some((v) => String(v || '').toLowerCase().includes(q.toLowerCase())));
+  const set = (k, v) => setEdition((e) => ({ ...e, [k]: v }));
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <p style={{ ...small, margin: 0 }}>La liste des fournisseurs est commune à tous les services : un fournisseur ajouté ici est proposé à tout le monde.</p>
+      <div style={{ display: 'flex', gap: 8 }}>
+        <input style={{ ...input, maxWidth: 280 }} placeholder="Rechercher un fournisseur…" value={q} onChange={(e) => setQ(e.target.value)} />
+        {ecriture && <button type="button" style={btn(true)} onClick={() => setEdition({ nom: '', actif: true })}><Plus size={14} /> Nouveau fournisseur</button>}
+      </div>
+      {edition && (
+        <div style={{ ...carte, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+          {[['nom', 'Nom *'], ['contact', 'Contact'], ['telephone', 'Téléphone'], ['email', 'E-mail'], ['delaiMoyen', 'Délai moyen (jours)'], ['sageCtNum', 'Compte Sage (ex. 4013206)']].map(([k, l]) => (
+            <label key={k} style={label}>{l}<input style={input} value={edition[k] ?? ''} onChange={(e) => set(k, e.target.value)} /></label>
+          ))}
+          <label style={{ ...label, gridColumn: '1 / -1' }}>Notes<input style={input} value={edition.notes ?? ''} onChange={(e) => set('notes', e.target.value)} /></label>
+          {edition.id && (
+            <label style={{ ...label, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <input type="checkbox" checked={edition.actif !== false} onChange={(e) => set('actif', e.target.checked)} /> Actif (proposé dans les commandes)
+            </label>
+          )}
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', gridColumn: '1 / -1' }}>
+            <button type="button" style={btn(false)} onClick={() => setEdition(null)}>Annuler</button>
+            <button type="button" style={btn(true)} onClick={enregistrer}>Enregistrer</button>
+          </div>
+        </div>
+      )}
+      <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius-2)' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>{['Fournisseur', 'Contact', 'Téléphone', 'E-mail', 'Délai moyen', 'Compte Sage', 'Notes', ''].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
+          <tbody>
+            {liste.length === 0 && <tr><td colSpan={8} style={{ ...td, ...small, textAlign: 'center' }}>Aucun fournisseur.</td></tr>}
+            {liste.map((f) => (
+              <tr key={f.id} style={{ opacity: f.actif ? 1 : 0.55 }}>
+                <td style={td}><strong>{f.nom}</strong>{!f.actif && <span style={{ ...small, marginLeft: 6 }}>(inactif)</span>}</td>
+                <td style={td}>{f.contact || '—'}</td><td style={td}>{f.telephone || '—'}</td><td style={td}>{f.email || '—'}</td>
+                <td style={tdNum}>{f.delaiMoyen != null ? `${f.delaiMoyen} j` : '—'}</td>
+                <td style={td}>{f.sageCtNum || '—'}</td><td style={td}>{f.notes || '—'}</td>
+                <td style={td}>{ecriture && <button type="button" style={iconBtn} onClick={() => setEdition({ ...f })} aria-label="Modifier" title="Modifier"><Pencil size={13} /></button>}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ── Accès (administrateurs) ──────────────────────────────────────────────────
+function Acces({ onChange }) {
+  const [services, setServices] = useState(null);
+  const charger = useCallback(() => commandesAPI.acces().then(({ data }) => setServices(data.services)).catch((e) => toast.error(errMsg(e))), []);
+  useEffect(() => { charger(); }, [charger]);
+  const basculer = async (s, active) => {
+    try {
+      const { data } = await commandesAPI.setAcces(s.id, { active, tvaDefaut: s.tvaDefaut });
+      toast.success(data.message);
+      charger(); onChange();
+    } catch (e) { toast.error(errMsg(e)); }
+  };
+  if (!services) return <Loader className="animate-spin" />;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ ...carte, fontSize: 13, lineHeight: 1.5 }}>
+        <strong>Deux façons de donner l’accès :</strong>
+        <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+          <li><strong>À un service entier</strong> : activez-le ci-dessous. Tous ses membres voient et modifient le même suivi, et seulement le leur.</li>
+          <li><strong>À une personne</strong> : Administration › Postes & Fonctions › « Suivi des commandes fournisseurs ». Elle accède au suivi de ses propres services.</li>
+          <li><strong>En lecture, tous services</strong> (Direction, comptable…) : poste « Suivi des commandes (lecture, tous services) ».</li>
+        </ul>
+      </div>
+      <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius-2)' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr>{['Service', 'Suivi des commandes', 'TVA proposée par défaut'].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
+          <tbody>
+            {services.map((s) => (
+              <tr key={s.id}>
+                <td style={td}>{s.name}</td>
+                <td style={td}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={s.active} onChange={(e) => basculer(s, e.target.checked)} /> {s.active ? 'Activé' : 'Non activé'}
+                  </label>
+                </td>
+                <td style={td}>
+                  {s.active ? (
+                    <select style={{ ...input, width: 120 }} value={String(Number(s.tvaDefaut))} onChange={(e) => basculer({ ...s, tvaDefaut: e.target.value }, true)}>
+                      <option value="0">0 %</option><option value="19.25">19,25 %</option>
+                    </select>
+                  ) : <span style={small}>—</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ── Import Excel ─────────────────────────────────────────────────────────────
+function ImportExcel({ service, onClose, onFait }) {
+  const [fichier, setFichier] = useState(null);
+  const [apercu, setApercu] = useState(null);
+  const [enCours, setEnCours] = useState(false);
+  const lancer = async (ecrire) => {
+    setEnCours(true);
+    try {
+      const { data } = await commandesAPI.importer(service.id, fichier, !ecrire);
+      if (ecrire) { toast.success(`${data.rapport.commandes} commande(s) importée(s).`); onFait(); onClose(); } else setApercu(data.rapport);
+    } catch (e) { toast.error(errMsg(e)); } finally { setEnCours(false); }
+  };
+  return (
+    <div style={{ ...carte, display: 'flex', flexDirection: 'column', gap: 10, borderColor: 'var(--brand)' }}>
+      <div style={{ fontWeight: 700 }}>Importer un classeur Excel dans le suivi « {service.name} »</div>
+      <p style={{ ...small, margin: 0 }}>Classeur sur le modèle « Suivi des commandes fournisseurs » (onglets Suivi des commandes, Lignes de commande, Réceptions, Factures, Caisse, Paramètres). Une commande dont le n° existe déjà est laissée de côté : vous pouvez réimporter sans créer de doublons.</p>
+      <input type="file" accept=".xlsx" onChange={(e) => { setFichier(e.target.files?.[0] || null); setApercu(null); }} />
+      {apercu && (
+        <div style={{ fontSize: 13, lineHeight: 1.6 }}>
+          <div><strong>{apercu.commandes}</strong> commande(s), {apercu.articles} article(s), {apercu.receptions} réception(s), {apercu.factures} facture(s), {apercu.caisse} avance(s) de caisse.</div>
+          {apercu.fournisseursCrees.length > 0 && <div>Nouveaux fournisseurs : {apercu.fournisseursCrees.join(', ')}</div>}
+          {apercu.ignorees.length > 0 && <div style={small}>Déjà dans le suivi (laissées de côté) : {apercu.ignorees.join(', ')}</div>}
+          {apercu.avertissements.map((a) => <div key={a} style={{ color: 'var(--warning)' }}>⚠ {a}</div>)}
+        </div>
+      )}
+      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+        <button type="button" style={btn(false)} onClick={onClose}>Annuler</button>
+        <button type="button" style={btn(false, !fichier || enCours)} disabled={!fichier || enCours} onClick={() => lancer(false)}>Aperçu</button>
+        <button type="button" style={btn(true, !apercu || !apercu.commandes || enCours)} disabled={!apercu || !apercu.commandes || enCours} onClick={() => lancer(true)}>
+          {enCours && <Loader size={14} className="animate-spin" />} Importer
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ── Page ─────────────────────────────────────────────────────────────────────
+export default function SuiviCommandes() {
+  const { user } = useAuth();
+  const [droits, setDroits] = useState(null);
+  const [serviceId, setServiceId] = useState(() => localStorage.getItem('ged.commandes.service') || '');
+  const [donnees, setDonnees] = useState(null);
+  const [fournisseurs, setFournisseurs] = useState([]);
+  const [onglet, setOnglet] = useState('commandes');
+  const [chargement, setChargement] = useState(true);
+  const [ouverte, setOuverte] = useState(null); // id, 'nouvelle' ou null
+  const [importer, setImporter] = useState(false);
+  const [evenement, setEvenement] = useState(null);
+  const [q, setQ] = useState('');
+  const [filtreStatut, setFiltreStatut] = useState('');
+  const [filtrePaiement, setFiltrePaiement] = useState('');
+  const [du, setDu] = useState(`${annee}-01-01`);
+  const [au, setAu] = useState(`${annee}-12-31`);
+  const serviceRef = useRef(serviceId);
+
+  const service = droits?.services.find((s) => s.id === serviceId) || null;
+  const isAdmin = ['admin', 'superadmin'].includes(user?.role);
+
+  useEffect(() => {
+    commandesAPI.droits().then(({ data }) => {
+      setDroits(data);
+      const choix = data.services.find((s) => s.id === serviceId) ? serviceId : data.services[0]?.id || '';
+      setServiceId(choix);
+      if (!data.services.length) setChargement(false);
+    }).catch((e) => { toast.error(errMsg(e)); setChargement(false); });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const chargerFournisseurs = useCallback(() => commandesAPI.fournisseurs().then(({ data }) => setFournisseurs(data.fournisseurs)).catch(() => {}), []);
+  useEffect(() => { chargerFournisseurs(); }, [chargerFournisseurs]);
+
+  const charger = useCallback(async (silencieux = false) => {
+    if (!serviceId) return;
+    if (!silencieux) setChargement(true);
+    try {
+      const { data } = await commandesAPI.liste(serviceId, { du: du || undefined, au: au || undefined });
+      if (serviceRef.current === serviceId) setDonnees(data);
+    } catch (e) { toast.error(errMsg(e)); } finally { setChargement(false); }
+  }, [serviceId, du, au]);
+
+  useEffect(() => {
+    serviceRef.current = serviceId;
+    if (serviceId) localStorage.setItem('ged.commandes.service', serviceId);
+    charger();
+  }, [charger, serviceId]);
+
+  // En direct : un collègue a modifié le suivi de ce service
+  useEffect(() => {
+    const surChangement = (e) => {
+      const evt = e.detail;
+      if (evt?.serviceId !== serviceRef.current) return;
+      setEvenement({ ...evt, recu: Date.now() });
+      charger(true);
+      if (evt.quoi === 'import' && evt.par !== user?.id) toast(`${evt.parNom} a importé des commandes.`, { icon: '📥' });
+    };
+    window.addEventListener('commandesChanged', surChangement);
+    return () => window.removeEventListener('commandesChanged', surChangement);
+  }, [charger, user?.id]);
+
+  const commandes = useMemo(() => {
+    const liste = donnees?.commandes || [];
+    const mots = q.trim().toLowerCase();
+    return liste.filter((c) => {
+      if (filtreStatut === 'retard') { if (!(c.calc.retardLivraison > 0 || c.calc.facturesEnRetard > 0)) return false; } else if (filtreStatut && c.statut !== filtreStatut) return false;
+      if (filtrePaiement && c.calc.statutPaiement !== filtrePaiement) return false;
+      if (!mots) return true;
+      return [c.numero, c.refProforma, c.objet, c.fournisseur?.nom, c.categorie, ...(c.lignes || []).map((l) => l.designation), ...(c.factures || []).map((f) => f.numero), ...(c.receptions || []).map((r) => r.numeroBl)]
+        .some((v) => String(v || '').toLowerCase().includes(mots));
+    });
+  }, [donnees, q, filtreStatut, filtrePaiement]);
+
+  if (!droits) return <div style={{ padding: 40, textAlign: 'center' }}><Loader className="animate-spin" /></div>;
+
+  const onglets = [...ONGLETS, ...(isAdmin ? [{ id: 'acces', label: 'Accès', icon: Settings }] : [])];
+  const ecriture = !!service?.ecriture;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>Suivi des commandes fournisseurs</h1>
+          <div style={small}>Commandes, articles, réceptions, factures et avances de caisse du service. Vos collègues voient vos changements en direct.</div>
+        </div>
+        {droits.services.length > 1 && (
+          <select style={{ ...input, width: 220 }} value={serviceId} onChange={(e) => { setServiceId(e.target.value); setDonnees(null); }} aria-label="Service">
+            {droits.services.map((s) => <option key={s.id} value={s.id}>{s.name}{s.ecriture ? '' : ' (lecture)'}</option>)}
+          </select>
+        )}
+        {droits.services.length === 1 && <span style={{ ...badge('Confirmée'), fontSize: 12 }}>{service?.name}</span>}
+        {ecriture && <button type="button" style={btn(false)} onClick={() => setImporter((x) => !x)}><Upload size={14} /> Importer Excel</button>}
+        {ecriture && <button type="button" style={btn(true)} onClick={() => setOuverte('nouvelle')}><Plus size={14} /> Nouvelle commande</button>}
+      </div>
+
+      {!droits.services.length && onglet !== 'acces' && (
+        <div style={{ ...carte, display: 'flex', gap: 10, alignItems: 'center' }}>
+          <AlertTriangle size={16} style={{ color: 'var(--warning)' }} />
+          <span style={{ fontSize: 13 }}>
+            {isAdmin ? 'Aucun service n’a encore le suivi des commandes : activez-en un dans l’onglet Accès.' : 'Vous n’êtes membre d’aucun service qui utilise le suivi des commandes. Demandez à un administrateur de vous ajouter au service ou de vous donner le poste.'}
+          </span>
+        </div>
+      )}
+
+      {importer && service && <ImportExcel service={service} onClose={() => setImporter(false)} onFait={() => { charger(); chargerFournisseurs(); }} />}
+
+      <div role="tablist" style={{ display: 'flex', gap: 2, borderBottom: '1px solid var(--border)', overflowX: 'auto' }}>
+        {onglets.map((o) => (
+          <button key={o.id} type="button" role="tab" aria-selected={onglet === o.id} onClick={() => setOnglet(o.id)}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 12px', fontSize: 13, fontWeight: 600, background: 'none', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap', color: onglet === o.id ? 'var(--brand)' : 'var(--fg-muted)', borderBottom: `2px solid ${onglet === o.id ? 'var(--brand)' : 'transparent'}`, marginBottom: -1 }}>
+            <o.icon size={14} /> {o.label}
+          </button>
+        ))}
+      </div>
+
+      {onglet === 'acces' && isAdmin && <Acces onChange={() => commandesAPI.droits().then(({ data }) => { setDroits(data); if (!serviceId && data.services[0]) setServiceId(data.services[0].id); })} />}
+      {onglet === 'fournisseurs' && <Fournisseurs fournisseurs={fournisseurs} ecriture={droits.admin || droits.services.some((s) => s.ecriture)} onChange={chargerFournisseurs} />}
+      {onglet === 'tableau' && service && (chargement && !donnees ? <Loader className="animate-spin" /> : <TableauDeBord t={donnees?.tableau} du={du} au={au} setDu={setDu} setAu={setAu} />)}
+
+      {onglet === 'commandes' && service && (
+        <>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: 360 }}>
+              <Search size={14} style={{ position: 'absolute', left: 9, top: 9, color: 'var(--fg-subtle)' }} />
+              <input style={{ ...input, paddingLeft: 28 }} placeholder="N°, proforma, article, fournisseur, BL, facture…" value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            <select style={{ ...input, width: 190 }} value={filtreStatut} onChange={(e) => setFiltreStatut(e.target.value)} aria-label="Statut">
+              <option value="">Tous les statuts</option>
+              <option value="retard">⚠ En retard (livraison ou paiement)</option>
+              {droits.listes.statuts.map((s) => <option key={s}>{s}</option>)}
+            </select>
+            <select style={{ ...input, width: 170 }} value={filtrePaiement} onChange={(e) => setFiltrePaiement(e.target.value)} aria-label="Paiement">
+              <option value="">Tous les paiements</option>
+              {['Non facturé', 'Non payé', 'Acompte versé', 'Payé'].map((s) => <option key={s}>{s}</option>)}
+            </select>
+            <button type="button" style={iconBtn} onClick={() => charger()} title="Actualiser" aria-label="Actualiser"><RefreshCw size={14} /></button>
+            <span style={small}>{commandes.length} commande(s){donnees && commandes.length !== donnees.commandes.length ? ` sur ${donnees.commandes.length}` : ''} · toutes dates</span>
+          </div>
+
+          {chargement && !donnees ? <div style={{ textAlign: 'center', padding: 30 }}><Loader className="animate-spin" /></div> : (
+            <div style={{ overflowX: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--radius-2)', maxHeight: '68vh' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr>
+                    {['N°', 'Date', 'Fournisseur', 'Objet', 'Montant TTC', 'Réception', 'Statut', 'Paiement', 'Reste à payer', 'Modifiée par'].map((h, i) => (
+                      <th key={h} style={{ ...th, ...([4, 8].includes(i) ? { textAlign: 'right' } : {}) }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {commandes.length === 0 && (
+                    <tr><td colSpan={10} style={{ ...td, textAlign: 'center', color: 'var(--fg-subtle)', padding: 24 }}>
+                      {donnees?.commandes.length ? 'Aucune commande ne correspond aux filtres.' : 'Aucune commande pour l’instant : créez-en une ou importez votre classeur Excel.'}
+                    </td></tr>
+                  )}
+                  {commandes.map((c) => {
+                    const k = c.calc;
+                    const recent = evenement && evenement.commandeId === c.id && evenement.par !== user?.id && Date.now() - evenement.recu < 8000;
+                    return (
+                      <tr key={c.id} onClick={() => setOuverte(c.id)} onKeyDown={(e) => { if (e.key === 'Enter') setOuverte(c.id); }} tabIndex={0}
+                        style={{ cursor: 'pointer', background: recent ? 'var(--warning-soft)' : undefined, transition: 'background 0.6s' }}>
+                        <td style={{ ...td, whiteSpace: 'nowrap', fontWeight: 600 }}>
+                          {c.numero}
+                          {c.priorite !== 'Normale' && <div><span style={badge(c.priorite)}>{c.priorite}</span></div>}
+                        </td>
+                        <td style={{ ...td, whiteSpace: 'nowrap' }}>{fmtDate(c.dateCommande)}</td>
+                        <td style={td}>{c.fournisseur?.nom || '—'}</td>
+                        <td style={{ ...td, maxWidth: 300 }}>
+                          {c.objet || '—'}
+                          <div style={small}>{k.nbArticles} article(s){c.refProforma ? ` · ${c.refProforma}` : ''}</div>
+                        </td>
+                        <td style={tdNum}>{fmtF(k.montantTtc)}</td>
+                        <td style={{ ...td, minWidth: 110 }}>
+                          <div style={{ height: 6, borderRadius: 3, background: 'var(--surface-2, var(--border))', overflow: 'hidden' }} aria-hidden>
+                            <div style={{ width: pct(k.pctRecu).replace(' ', ''), height: '100%', background: k.pctRecu >= 1 ? 'var(--success)' : 'var(--warning)' }} />
+                          </div>
+                          <div style={small}>{fmt(k.qteRecue)} / {fmt(k.qteTotale)}{k.retardLivraison ? <span style={{ color: 'var(--danger)' }}> · {k.retardLivraison} j de retard</span> : ''}</div>
+                        </td>
+                        <td style={td}><span style={badge(c.statut)}>{c.statut}</span></td>
+                        <td style={td}>
+                          <span style={badge(k.statutPaiement)}>{k.statutPaiement}</span>
+                          {k.facturesEnRetard > 0 && <div style={{ ...small, color: 'var(--danger)' }}>échéance dépassée</div>}
+                        </td>
+                        <td style={tdNum}>{k.resteAPayer ? fmtF(k.resteAPayer) : '—'}</td>
+                        <td style={{ ...td, ...small }}>{c.modifiePar ? `${c.modifiePar.firstName} ${c.modifiePar.lastName?.[0] || ''}.` : '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+
+      {ouverte && service && (
+        <FicheCommande
+          key={ouverte}
+          commandeId={ouverte === 'nouvelle' ? null : ouverte}
+          service={service}
+          listes={droits.listes}
+          fournisseurs={fournisseurs}
+          ecriture={ecriture}
+          prochainNumero={donnees?.prochainNumero}
+          tvaDefaut={donnees?.tvaDefaut}
+          moi={user?.id}
+          evenement={evenement}
+          onClose={() => setOuverte(null)}
+          onChange={(nouvelId) => { charger(true); if (nouvelId) setOuverte(nouvelId); }}
+        />
+      )}
+    </div>
+  );
+}

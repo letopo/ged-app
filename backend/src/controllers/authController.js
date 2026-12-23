@@ -19,6 +19,14 @@ import { getActiveModuleKeys } from '../utils/tenantModules.js';
 // Modules actifs du tenant (menus) ; illisibles → null : le menu reste tel quel,
 // le serveur continue de couper les routes (middleware/requireModule.js)
 const modulesSafe = (tenantId) => getActiveModuleKeys(tenantId).catch(() => null);
+// Suivi des commandes fournisseurs : accès + services visibles (menu)
+const commandesSafe = async (user) => {
+  try {
+    const { droitsCommandes } = await import('../utils/commandesFournisseurs.js');
+    const d = await droitsCommandes(user);
+    return { acces: d.acces, lectureTout: d.lectureTout };
+  } catch { return { acces: false }; }
+};
 import { sendEmailOtp, EmailOtpError, maskEmail } from '../utils/emailOtp.js';
 import { signSessionToken, revokeSessions, recordDeviceSession, revokeDeviceSession } from '../utils/sessionTokens.js';
 import { describeDevice } from '../utils/deviceLabel.js';
@@ -164,6 +172,7 @@ export async function completeLogin(req, res, user, { remember = false, method =
   userResult.canSeeCaissePharmacie = await canSeeCaisseSafe(userResult, req.tenantId);
   userResult.fleet = await fleetFlagsSafe(user);
   userResult.modules = await modulesSafe(req.tenantId);
+  userResult.commandes = await commandesSafe(userResult);
 
   // Audit login
   const { AuditLog } = await import('../models/index.js');
@@ -183,6 +192,7 @@ export const getProfile = async (req, res, next) => {
       userObj.canSeeCaissePharmacie = await canSeeCaisseSafe(userObj, req.tenantId);
       userObj.fleet = await fleetFlagsSafe(req.user);
       userObj.modules = await modulesSafe(req.tenantId);
+      userObj.commandes = await commandesSafe(userObj);
       res.json({ success: true, user: userObj });
     } catch (error) {
       next(error);

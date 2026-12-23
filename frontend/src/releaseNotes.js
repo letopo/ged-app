@@ -1953,6 +1953,18 @@ const RELEASE_NOTES = [
       'Si ce collègue est absent ou en permission, le bouton « Reprendre » vous permet de la continuer.',
       'Tous les membres du Biomédical peuvent créer la fiche de suivi d’équipements, et tous ceux des Moyens Généraux la demande de besoin.',
     ],
+  },  {
+    id: '2026-12-23-suivi-commandes',
+    date: '2026-12-23',
+    target: 'app',
+    access: (user) => !!user?.commandes?.acces,
+    title: 'Suivi des commandes fournisseurs',
+    items: [
+      'Nouvelle page Finances › Suivi des commandes : le classeur Excel de suivi des commandes, dans la GED.',
+      'Commandes, articles de la proforma, réceptions partielles article par article, factures et avances de caisse ; le tableau de bord se calcule tout seul.',
+      'Chaque service ne voit que son propre suivi, et tous ses membres y travaillent en même temps : les changements d’un collègue s’affichent en direct.',
+      'Chaque commande garde l’historique de qui a changé quoi. La retenue à la source (IR 5,5 %) n’est plus comptée comme un reste à payer.',
+    ],
   },
 ];
 

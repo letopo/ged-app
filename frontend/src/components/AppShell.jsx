@@ -11,7 +11,7 @@ import {
   ShoppingCart, Wrench, Stethoscope, Pill, Shield, Archive, Scissors,
   Search, Sun, Moon, GitBranch, Menu, MoreHorizontal,
   Activity, X, ChevronRight, ClipboardList, Briefcase, Calculator,
-  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen, Glasses, ScrollText,
+  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen, Glasses, ScrollText, PackageCheck,
 } from 'lucide-react';
 import { workflowAPI, tenantBrandingAPI, usersAPI, authAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -136,6 +136,8 @@ const makeCanAccess = (user) => (item) => {
   // Même règle que le serveur (routes/sageFactures.js) : admins + poste Finances + postes BL
   if (item.sageFacturesOnly) return isAdmin || !!user.canSeeSageBl;
   if (item.caissePharmacieOnly) return user.role === 'superadmin' || !!user.canSeeCaissePharmacie;
+  // Même règle que le serveur (utils/commandesFournisseurs.js) : service activé, poste, lecture tous services
+  if (item.commandesOnly) return user.role === 'superadmin' || isAdmin || !!user.commandes?.acces;
   if (item.bonsCommandeOnly) return isAdmin || (user.postes || []).includes('bons_commande');
   // Même règle que le serveur : secrétaires (poste dédié), comptables, administrateurs
   if (item.remboursementOnly) return isAdmin || (user.postes || []).some(p => ['remboursement_patient', 'comptable'].includes(p));
@@ -179,6 +181,7 @@ const buildOrgGroups = (t, user) => {
     ]},
     { id: 'finances', color: '#059669', icon: Calculator, label: t('Finances'), items: [
       { path: '/demandes-achat',     icon: ShoppingCart,    label: t("Demandes d'achat"),    demandeAchatOnly: true, module: 'achats' },
+      { path: '/commandes-fournisseurs', icon: PackageCheck, label: t('Suivi des commandes'), commandesOnly: true, module: 'commandes' },
       { path: '/compta',             icon: Calculator,      label: t('Comptabilité'),        comptaOnly: true, module: 'compta' },
       { path: '/invoices',           icon: Receipt,         label: t('Factures'),            managementOnly: true },
       { path: '/sage-factures-php',  icon: FileSpreadsheet, label: t('Factures PHP (Sage)'), sageFacturesOnly: true, module: 'sage' },
@@ -471,6 +474,7 @@ const ROUTE_CRUMBS = {
   '/sage-bl-php':         ['Finances', 'BL PHP en attente'],
   '/controle-sage':       ['Finances', 'Contrôle Sage'],
   '/ventes-optique':      ['Finances', 'Ventes d’optique'],
+  '/commandes-fournisseurs': ['Finances', 'Suivi des commandes'],
   '/suivi-pieces-caisse': ['Finances', 'Suivi des pièces de caisse'],
   '/brouillard-caisse':  ['Finances', 'Brouillard de caisse'],
   '/folio-caisse':       ['Finances', 'Folio de caisse'],
