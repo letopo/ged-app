@@ -10,7 +10,7 @@ let keyContent = '';
 try {
   // On lit le fichier brut pour garder le formatage exact
   keyContent = fs.readFileSync(keyPath, 'utf8');
-  console.log("✅ Clé publique chargée depuis :", keyPath);
+  console.info("✅ Clé publique chargée depuis :", keyPath); // niveau info : vérifié par le script de déploiement
 } catch (error) {
   console.error("❌ ERREUR CRITIQUE : Impossible de lire public_key.pem !");
   console.error("Assurez-vous que le fichier 'public_key.pem' est bien à la racine du dossier 'backend'.");
