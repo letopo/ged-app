@@ -421,7 +421,7 @@ export default function SuiviCommandes() {
                         <td style={td}>{c.fournisseur?.nom || '—'}</td>
                         <td style={{ ...td, maxWidth: 300 }}>
                           {c.objet || '—'}
-                          <div style={small}>{k.nbArticles} article(s){c.refProforma ? ` · ${c.refProforma}` : ''}</div>
+                          <div style={small}>{k.nbArticles} article(s){k.nbDocuments ? ` · ${k.nbDocuments} document(s)` : ''}{c.refProforma ? ` · ${c.refProforma}` : ''}</div>
                         </td>
                         <td style={tdNum}>{fmtF(k.montantTtc)}</td>
                         <td style={{ ...td, minWidth: 110 }}>

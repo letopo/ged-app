@@ -17,6 +17,8 @@ export const LISTES = {
   modesPaiement: ['Espèces (caisse)', 'Virement bancaire', 'Chèque', 'Mobile Money (MTN)', 'Mobile Money (Orange)', 'Traite / Effet', 'Compensation'],
   conformites: ['Conforme', 'Quantité manquante', 'Article non conforme', 'Article endommagé', 'En attente de contrôle'],
   unites: ['U', 'Pair', 'Paquet', 'Boîte', 'Carton', 'Lot', 'Jeu', 'Rouleau', 'Mètre', 'Kg', 'Litre', 'Forfait'],
+  // Rôle d'un document de la GED lié à une commande (étape 2)
+  rolesDocuments: ['Proforma', 'Bon de commande', 'Bon de livraison', 'Facture', 'Pièce de caisse', 'Garantie / notice', 'Autre'],
 };
 // Statuts que la GED met à jour toute seule d'après les réceptions
 const STATUTS_AUTO = new Set(['Commande envoyée', 'Confirmée', 'En cours de livraison', 'Partiellement reçue', 'Reçue']);

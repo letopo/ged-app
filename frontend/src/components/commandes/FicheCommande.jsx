@@ -10,6 +10,7 @@ import { X, Loader, Save, Trash2, PackageCheck, History, AlertTriangle, RefreshC
 import { commandesAPI } from '../../services/api';
 import { useConfirm } from '../ConfirmModal';
 import TableElements from './TableElements';
+import DocumentsCommande from './DocumentsCommande';
 import { input, textarea, btn, iconBtn, label, small, carte, badge, fmt, fmtF, fmtDate, fmtQuand, pct, errMsg, todayIso } from './styles';
 
 const ENTETE = ['numero', 'refProforma', 'dateCommande', 'fournisseurId', 'categorie', 'objet', 'tvaPct', 'modeLivraison', 'datePrevue', 'statut', 'priorite', 'commentaires'];
@@ -19,6 +20,7 @@ const ONGLETS = [
   { id: 'receptions', label: 'Réceptions' },
   { id: 'factures', label: 'Factures' },
   { id: 'caisse', label: 'Caisse' },
+  { id: 'documents', label: 'Documents' },
   { id: 'historique', label: 'Historique' },
 ];
 
@@ -26,6 +28,7 @@ export default function FicheCommande({ commandeId, service, listes, fournisseur
   const nouvelle = !commandeId;
   const [commande, setCommande] = useState(null);
   const [historique, setHistorique] = useState([]);
+  const [documents, setDocuments] = useState([]);
   const [form, setForm] = useState(() => versFormulaire({ numero: prochainNumero, dateCommande: todayIso(), statut: 'À commander', priorite: 'Normale', tvaPct: tvaDefaut ?? 0 }));
   const [chargement, setChargement] = useState(!nouvelle);
   const [enregistrement, setEnregistrement] = useState(false);
@@ -56,6 +59,7 @@ export default function FicheCommande({ commandeId, service, listes, fournisseur
     try {
       const { data } = await commandesAPI.detail(commandeId);
       appliquer(data.commande, data.historique);
+      setDocuments(data.documents || []);
     } catch (e) {
       toast.error(errMsg(e));
       fermerRef.current?.();
@@ -76,7 +80,7 @@ export default function FicheCommande({ commandeId, service, listes, fournisseur
 
   const apresMaj = (data) => {
     appliquer(data.commande);
-    commandesAPI.detail(data.commande.id).then(({ data: d }) => setHistorique(d.historique)).catch(() => {});
+    commandesAPI.detail(data.commande.id).then(({ data: d }) => { setHistorique(d.historique); setDocuments(d.documents || []); }).catch(() => {});
     onChange?.();
   };
   // Version du collègue + les champs que j'avais changés : rien n'est perdu,
@@ -89,7 +93,7 @@ export default function FicheCommande({ commandeId, service, listes, fournisseur
     setCommande(serveur);
     setForm(suivant);
     setChangementDistant(null);
-    commandesAPI.detail(serveur.id).then(({ data: d }) => setHistorique(d.historique)).catch(() => {});
+    commandesAPI.detail(serveur.id).then(({ data: d }) => { setHistorique(d.historique); setDocuments(d.documents || []); }).catch(() => {});
     return miens.length;
   };
   const mettreAJourEnGardant = async () => {
@@ -278,7 +282,7 @@ export default function FicheCommande({ commandeId, service, listes, fournisseur
                 <div>
                   <div role="tablist" style={{ display: 'flex', gap: 2, borderBottom: '1px solid var(--border)', marginBottom: 10, overflowX: 'auto' }}>
                     {ONGLETS.map((o) => {
-                      const n = o.id === 'historique' ? historique.length : (commande[o.id] || []).length;
+                      const n = o.id === 'historique' ? historique.length : o.id === 'documents' ? documents.length : (commande[o.id] || []).length;
                       return (
                         <button key={o.id} type="button" role="tab" aria-selected={onglet === o.id} onClick={() => setOnglet(o.id)}
                           style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '8px 12px', fontSize: 13, fontWeight: 600, background: 'none', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap', color: onglet === o.id ? 'var(--brand)' : 'var(--fg-muted)', borderBottom: `2px solid ${onglet === o.id ? 'var(--brand)' : 'transparent'}`, marginBottom: -1 }}>
@@ -385,6 +389,16 @@ export default function FicheCommande({ commandeId, service, listes, fournisseur
                         { key: 'solde', label: 'Solde', nombre: true, calc: (p) => p.solde },
                         { key: 'statut', label: 'Statut', badge: true, calc: (p) => p.statut },
                       ]}
+                    />
+                  )}
+
+                  {onglet === 'documents' && (
+                    <DocumentsCommande
+                      commande={commande}
+                      documents={documents}
+                      ecriture={ecriture}
+                      roles={listes.rolesDocuments || ['Proforma', 'Bon de commande', 'Bon de livraison', 'Facture', 'Pièce de caisse', 'Autre']}
+                      onMaj={(data) => { if (data.documents) setDocuments(data.documents); apresMaj(data); }}
                     />
                   )}
 

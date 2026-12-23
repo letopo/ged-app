@@ -8,8 +8,11 @@
 import { Op } from 'sequelize';
 import { Service, User } from '../models/index.js';
 import {
-  CfFournisseur, CfAccesService, CfCommande, CfLigne, CfReception, CfFacture, CfCaisse, CfHistorique,
+  CfFournisseur, CfAccesService, CfCommande, CfLigne, CfReception, CfFacture, CfCaisse, CfHistorique, CfDocument,
 } from '../models/CommandesFournisseurs.js';
+import Document from '../models/Document.js';
+import { hasDocumentReadAccess, readableWhere } from '../utils/documentVisibility.js';
+import sequelize from '../config/database.js';
 import {
   LISTES, droitsCommandes, exigerService, destinatairesService, calculerCommande, statutDapresReceptions,
   prochainNumero, tableauDeBord, httpError, today,
@@ -33,6 +36,7 @@ const INCLUDE_DETAIL = [
   { model: CfReception, as: 'receptions' },
   { model: CfFacture, as: 'factures' },
   { model: CfCaisse, as: 'caisse' },
+  { model: CfDocument, as: 'documents', attributes: ['id', 'role'] },
 ];
 
 /** Commande JSON + calculs ; articles triés par n°. */
@@ -43,6 +47,9 @@ function versJson(c) {
   j.factures = (j.factures || []).sort((a, b) => String(a.dateFacture || '').localeCompare(String(b.dateFacture || '')));
   j.caisse = (j.caisse || []).sort((a, b) => String(a.dateRemise || '').localeCompare(String(b.dateRemise || '')));
   j.calc = calculerCommande(j);
+  j.calc.nbDocuments = (j.documents || []).length;
+  j.calc.rolesDocuments = [...new Set((j.documents || []).map((d) => d.role))];
+  delete j.documents; // le détail (avec les droits de lecture) vient de documentsDeCommande
   return j;
 }
 
@@ -113,8 +120,11 @@ export const getCommande = async (req, res) => {
   try {
     const c = await chargerCommande(req.params.id);
     const { service } = await exigerService(req.user, c.serviceId);
-    const historique = await CfHistorique.findAll({ where: { commandeId: c.id }, order: [['createdAt', 'DESC']], limit: 200 });
-    res.json({ success: true, service, commande: versJson(c), historique });
+    const [historique, documents] = await Promise.all([
+      CfHistorique.findAll({ where: { commandeId: c.id }, order: [['createdAt', 'DESC']], limit: 200 }),
+      documentsDeCommande(c.id, req.user),
+    ]);
+    res.json({ success: true, service, commande: versJson(c), historique, documents });
   } catch (err) { repondre(res, err); }
 };
 
@@ -401,4 +411,130 @@ export const importerExcel = async (req, res) => {
     }
     res.json({ success: true, apercu: !ecrire, rapport });
   } catch (err) { repondre(res, err.message?.includes('zip') ? httpError(400, 'Fichier illisible : choisissez un classeur Excel .xlsx.') : err); }
+};
+
+// ── Documents de la GED liés (étape 2) ───────────────────────────────────────
+// Le lien ne donne AUCUN droit : un document que l'utilisateur ne peut pas lire
+// apparaît « réservé », sans titre ni catégorie.
+const ROLES_DOCUMENT = LISTES.rolesDocuments;
+const ROLE_PAR_CATEGORIE = { 'Proforma': 'Proforma', 'Factures': 'Facture', 'Facture': 'Facture', 'Bon de commande': 'Bon de commande', 'Bon de commande interne': 'Bon de commande', 'Bon de livraison': 'Bon de livraison', 'Pièce de caisse': 'Pièce de caisse' };
+const ATTRS_DOC = { exclude: ['extractedText'] };
+
+function versDocJson(lien, doc, accessible) {
+  const auteur = lien.ajouteParUser ? personName(lien.ajouteParUser) : null;
+  const base = { lienId: lien.id, documentId: lien.documentId, role: lien.role, caisseId: lien.caisseId, ajoutePar: auteur, ajouteLe: lien.createdAt, accessible };
+  if (!doc) return { ...base, accessible: false, supprime: true };
+  if (!accessible) return base;
+  return {
+    ...base, title: doc.title, category: doc.category, status: doc.status, fileType: doc.fileType,
+    originalName: doc.originalName, createdAt: doc.createdAt, numero: doc.metadata?.numero || null,
+  };
+}
+
+async function documentsDeCommande(commandeId, user) {
+  const liens = await CfDocument.findAll({
+    where: { commandeId },
+    include: [{ model: Document, as: 'document', attributes: ATTRS_DOC }, { model: User, as: 'ajouteParUser', attributes: ['id', 'firstName', 'lastName'] }],
+    order: [['createdAt', 'ASC']],
+  });
+  const out = [];
+  for (const l of liens) {
+    const ok = l.document ? await hasDocumentReadAccess(l.document, user).catch(() => false) : false;
+    out.push(versDocJson(l, l.document, ok));
+  }
+  return out;
+}
+
+// « 09/12/2026 » ou « 2026-12-09 » → « 2026-12-09 »
+const dateDoc = (v) => {
+  const s = String(v || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
+};
+const totalPc = (meta) => (Array.isArray(meta?.lines) ? meta.lines.reduce((t, l) => t + (nombre(l.sorties) || 0), 0) : 0);
+
+/** Pièce de caisse de la GED → ligne de l'onglet Caisse (créée si absente). */
+async function rattacherPieceDeCaisse(commande, doc) {
+  const numero = txt(doc.metadata?.numero, 60);
+  if (numero) {
+    const existante = commande.caisse.find((k) => String(k.numeroPc || '').trim().toUpperCase() === numero.toUpperCase());
+    if (existante) return { caisse: existante, creee: false };
+  }
+  const montant = totalPc(doc.metadata);
+  if (!(montant > 0)) return { caisse: null, creee: false };
+  const caisse = await CfCaisse.create({
+    commandeId: commande.id, numeroPc: numero, dateRemise: dateDoc(doc.metadata?.date) || dateDoc(doc.createdAt?.toISOString?.()),
+    beneficiaire: txt(doc.metadata?.nom, 150), montantAvance: montant, justificatif: 'Pièce de caisse de la GED',
+    commentaires: txt(doc.metadata?.concerne),
+  });
+  return { caisse, creee: true };
+}
+
+export const lierDocument = async (req, res) => {
+  try {
+    const c = await chargerCommande(req.params.id);
+    const { service } = await exigerService(req.user, c.serviceId, { ecriture: true });
+    const doc = await Document.findByPk(txt(req.body.documentId, 40), { attributes: ATTRS_DOC });
+    // On ne lie que ce qu'on peut soi-même lire (sinon on apprendrait son existence)
+    if (!doc || !(await hasDocumentReadAccess(doc, req.user))) throw httpError(404, 'Document introuvable ou non accessible.');
+    if (await CfDocument.findOne({ where: { commandeId: c.id, documentId: doc.id }, attributes: ['id'] })) throw httpError(409, 'Ce document est déjà lié à la commande.');
+    const role = ROLES_DOCUMENT.includes(req.body.role) ? req.body.role : (ROLE_PAR_CATEGORIE[doc.category] || 'Autre');
+
+    // Fichier qu'on vient de déposer depuis la fiche : il appartient au suivi du
+    // service (visible par les collègues), pas seulement à celui qui l'a scanné.
+    if (req.body.depose && doc.userId === req.user.id && Date.now() - new Date(doc.createdAt).getTime() < 60 * 60 * 1000
+      && (doc.visibility !== 'service' || doc.serviceId !== service.id)) {
+      await doc.update({ visibility: 'service', serviceId: service.id });
+    }
+
+    let caisseId = null; let caisseCreee = false;
+    if (role === 'Pièce de caisse' && doc.category === 'Pièce de caisse') {
+      const r = await rattacherPieceDeCaisse(c, doc);
+      caisseId = r.caisse?.id || null; caisseCreee = r.creee;
+    }
+    await CfDocument.create({ commandeId: c.id, documentId: doc.id, role, caisseId, ajoutePar: req.user.id });
+    await noter(req, c.id, `Document lié (${role}) : ${String(doc.title || '').slice(0, 120)}`, { documentId: doc.id });
+    if (caisseCreee) await noter(req, c.id, `Avance de caisse ajoutée depuis la pièce de caisse ${doc.metadata?.numero || ''}`.trim());
+    const commande = await apresChangement(req, c);
+    res.status(201).json({ success: true, commande, documents: await documentsDeCommande(c.id, req.user), caisseCreee });
+  } catch (err) { repondre(res, err); }
+};
+
+export const retirerDocument = async (req, res) => {
+  try {
+    const c = await chargerCommande(req.params.id);
+    await exigerService(req.user, c.serviceId, { ecriture: true });
+    const lien = await CfDocument.findOne({ where: { id: req.params.lienId, commandeId: c.id }, include: [{ model: Document, as: 'document', attributes: ['id', 'title'] }] });
+    if (lien) {
+      await lien.destroy();
+      await noter(req, c.id, `Document retiré (${lien.role}) : ${String(lien.document?.title || 'document').slice(0, 120)}`, { documentId: lien.documentId });
+    }
+    const commande = lien ? await apresChangement(req, c) : versJson(c);
+    res.json({ success: true, commande, documents: await documentsDeCommande(c.id, req.user) });
+  } catch (err) { repondre(res, err); }
+};
+
+/** Documents lisibles par l'utilisateur qui semblent liés : n° de proforma,
+ *  n° de commande, n° de facture ou de BL dans le titre, n° de pièce de caisse. */
+export const suggestionsDocuments = async (req, res) => {
+  try {
+    const c = await chargerCommande(req.params.id);
+    await exigerService(req.user, c.serviceId);
+    const termes = [c.refProforma, c.numero, ...c.factures.map((f) => f.numero), ...c.receptions.map((r) => r.numeroBl)]
+      .map((t) => String(t || '').trim()).filter((t) => t.length >= 4);
+    const numerosPc = c.caisse.map((k) => String(k.numeroPc || '').trim()).filter(Boolean);
+    const ou = [
+      ...[...new Set(termes)].map((t) => ({ title: { [Op.iLike]: `%${t.replace(/[%_\\]/g, (x) => `\\${x}`)}%` } })),
+      ...(numerosPc.length ? [sequelize.where(sequelize.json('metadata.numero'), { [Op.in]: numerosPc })] : []),
+    ];
+    if (!ou.length) return res.json({ success: true, suggestions: [] });
+    const deja = (await CfDocument.findAll({ where: { commandeId: c.id }, attributes: ['documentId'] })).map((d) => d.documentId);
+    const where = await readableWhere(req.user, { [Op.or]: ou, ...(deja.length ? { id: { [Op.notIn]: deja } } : {}) });
+    const docs = await Document.findAll({ where, attributes: ['id', 'title', 'category', 'status', 'createdAt', 'metadata'], order: [['createdAt', 'DESC']], limit: 10 });
+    res.json({
+      success: true,
+      suggestions: docs.map((d) => ({ documentId: d.id, title: d.title, category: d.category, status: d.status, createdAt: d.createdAt, numero: d.metadata?.numero || null, role: ROLE_PAR_CATEGORIE[d.category] || 'Autre' })),
+    });
+  } catch (err) { repondre(res, err); }
 };
