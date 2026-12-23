@@ -1,4 +1,5 @@
 import rateLimit from 'express-rate-limit';
+import { noterBlocage } from '../utils/journalSysteme.js';
 
 // ── Login : 5 tentatives / 15 min par IP ─────────────────────────────────────
 export const loginLimiter = rateLimit({
@@ -13,7 +14,7 @@ export const loginLimiter = rateLimit({
     retryAfter: 15
   },
   handler: (req, res, next, options) => {
-    console.warn(`[RATE LIMIT] Login bloqué — IP: ${req.ip} | ${new Date().toISOString()}`);
+    noterBlocage(req, 'connexion');
     res.status(429).json(options.message);
   }
 });
@@ -31,7 +32,7 @@ export const twoFALimiter = rateLimit({
     retryAfter: 15
   },
   handler: (req, res, next, options) => {
-    console.warn(`[RATE LIMIT] 2FA bloqué — IP: ${req.ip} | ${new Date().toISOString()}`);
+    noterBlocage(req, 'code 2FA');
     res.status(429).json(options.message);
   }
 });

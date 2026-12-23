@@ -31,6 +31,8 @@ import notificationRoutes from './routes/notifications.js';
 import calendarRoutes from './routes/calendar.js';
 import healthRouter from './routes/health.js';
 import systemRouter from './routes/system.js'; // État des sauvegardes et du serveur
+import journalSystemeRouter from './routes/journalSysteme.js';
+import { demarrerJournalSysteme, noterRefus } from './utils/journalSysteme.js';
 import mailSettingsRouter from './routes/mailSettings.js'; // Paramètres › Messagerie (SMTP par tenant)
 import tenantSettingsRouter from './routes/tenantSettings.js'; // Paramètres › Délais et session
 import integrationsRouter from './routes/integrations.js'; // Paramètres › IA · OCR et › Intégrations (Sage)
@@ -239,6 +241,8 @@ app.use('/api', globalLimiter);
 // MIDDLEWARE MULTI-TENANT
 // ============================================
 app.use('/api', resolveTenant);
+// Accès refusés (403) → journal système du super-admin
+app.use('/api', noterRefus);
 
 // ============================================
 // ROUTES API EXISTANTES
@@ -251,6 +255,7 @@ app.use('/api/notifications', notificationRoutes);
 app.use('/api/calendar', requireModule('calendrier'), calendarRoutes);
 app.use('/api', healthRouter);
 app.use('/api', systemRouter);
+app.use('/api/journal-systeme', journalSystemeRouter);
 app.use('/api', mailSettingsRouter);
 app.use('/api', tenantSettingsRouter);
 app.use('/api', integrationsRouter);
@@ -364,6 +369,7 @@ const startServer = async () => {
     // 1️⃣ Connexion à la base de données
     await sequelize.authenticate();
     console.info('✅ Base de données connectée.');
+    demarrerJournalSysteme();
     
     // 2️⃣ ❌ DÉSACTIVER SYNC ALTER - Utiliser uniquement les migrations
     // await sequelize.sync({ alter: true });

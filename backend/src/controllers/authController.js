@@ -1,5 +1,6 @@
 ﻿// backend/src/controllers/authController.js
 import jwt from 'jsonwebtoken';
+import { noterSecurite, identifiantMasque } from '../utils/journalSysteme.js';
 import { canAccessSageBl } from './sageBlController.js';
 import { Op } from 'sequelize';
 import User from '../models/User.js';
@@ -94,10 +95,15 @@ export const login = async (req, res, next) => {
 
     // Utilisation de la méthode comparePassword() du modèle
     if (!user || !(await user.comparePassword(password))) {
+      // Journal système : compte visé (s'il existe), sinon l'identifiant masqué
+      noterSecurite(req, 'LOGIN_FAILED', user
+        ? { user, details: { motif: 'mot de passe incorrect' } }
+        : { details: { motif: 'identifiant inconnu', identifiant: identifiantMasque(username) } });
       return res.status(401).json({ success: false, error: 'Identifiants invalides' });
     }
 
     if (!user.isActive) {
+      noterSecurite(req, 'LOGIN_BLOCKED', { user, details: { motif: 'compte désactivé' } });
       return res.status(403).json({ success: false, error: 'Ce compte a été désactivé' });
     }
 

@@ -1930,6 +1930,18 @@ const RELEASE_NOTES = [
       'Le folio et le relevé portent le nom de la caissière qui travaille sur le folio, puis celui de la personne qui l’envoie au DG. Un administrateur qui consulte le folio ne remplace plus ce nom.',
     ],
   },
+  {
+    id: '2026-12-23-journal-systeme',
+    date: '2026-12-23',
+    target: 'app',
+    access: (user) => user?.role === 'superadmin',
+    title: 'Journal système',
+    items: [
+      'Nouvelle page Super Admin › Journal système : erreurs du serveur, connexions réussies et échouées, blocages après trop de tentatives, accès refusés et changements de compte, avec filtres et recherche.',
+      'Les adresses avec au moins 5 connexions échouées en 24 h sont signalées en haut de la page.',
+      'La console du navigateur et les journaux Docker n’affichent plus les données de la GED (e-mails, contenus, jetons) : tout se consulte ici. Conservation 90 jours.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

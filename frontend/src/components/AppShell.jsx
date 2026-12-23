@@ -11,7 +11,7 @@ import {
   ShoppingCart, Wrench, Stethoscope, Pill, Shield, Archive, Scissors,
   Search, Sun, Moon, GitBranch, Menu, MoreHorizontal,
   Activity, X, ChevronRight, ClipboardList, Briefcase, Calculator,
-  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen, Glasses,
+  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen, Glasses, ScrollText,
 } from 'lucide-react';
 import { workflowAPI, tenantBrandingAPI, usersAPI, authAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -291,6 +291,7 @@ const Sidebar = ({ user, onLogout, pendingCount, chatUnread }) => {
   const superAdminItems = [
     { path: '/super-admin', icon: Shield, label: t('Clients SaaS'), superAdminOnly: true },
     { path: '/etat-serveur', icon: HardDrive, label: t('État du serveur'), superAdminOnly: true },
+    { path: '/journal-systeme', icon: ScrollText, label: t('Journal système'), superAdminOnly: true },
   ].filter(canAccess);
 
   const initials = ((user?.firstName?.[0] || user?.username?.[0] || '?') + (user?.lastName?.[0] || '')).toUpperCase();
@@ -452,6 +453,7 @@ const ROUTE_CRUMBS = {
   '/audit-log':           ['Organisation', "Journal d'audit"],
   '/admin/droits-acces':  ['Administration', "Droits d'accès"],
   '/etat-serveur':        ['Super Admin', 'État du serveur'],
+  '/journal-systeme':     ['Super Admin', 'Journal système'],
   '/workflow-templates':  ['Organisation', 'Modèles workflow'],
   '/forms':               ['Organisation', 'Formulaires'],
   '/portail':             ['Applications', 'Portail'],

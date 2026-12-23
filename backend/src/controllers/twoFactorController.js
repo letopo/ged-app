@@ -1,4 +1,5 @@
 import speakeasy from 'speakeasy';
+import { noterSecurite } from '../utils/journalSysteme.js';
 import QRCode from 'qrcode';
 import jwt from 'jsonwebtoken';
 import { generateToken } from './authController.js';
@@ -131,7 +132,10 @@ export const verifyLogin2FA = async (req, res, next) => {
     if (user.emailOtpEnabled) {
       // Code reçu par e-mail (erreurs 400 : ne déconnectent pas la page)
       try { await verifyEmailOtp(user, code); } catch (e) {
-        if (e instanceof EmailOtpError) return res.status(e.status).json({ success: false, error: e.message });
+        if (e instanceof EmailOtpError) {
+          noterSecurite(req, 'LOGIN_2FA_FAILED', { user, details: { methode: 'e-mail', motif: e.message } });
+          return res.status(e.status).json({ success: false, error: e.message });
+        }
         throw e;
       }
     } else {
@@ -143,6 +147,7 @@ export const verifyLogin2FA = async (req, res, next) => {
       });
 
       if (!valid) {
+        noterSecurite(req, 'LOGIN_2FA_FAILED', { user, details: { methode: 'application' } });
         return res.status(401).json({ success: false, error: 'Code incorrect ou expiré' });
       }
     }
