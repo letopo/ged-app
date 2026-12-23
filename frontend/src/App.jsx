@@ -28,6 +28,7 @@ import BrouillardCaisse from './pages/BrouillardCaisse';
 import FolioCaisse from './pages/FolioCaisse';
 import VentesOptique from './pages/VentesOptique';
 import SuiviCommandes from './pages/SuiviCommandes';
+import EspaceRH from './pages/rh/EspaceRH';
 import PostesManagement from './pages/PostesManagement';
 import CreateFromTemplate from './pages/CreateFromTemplate';
 import CreateWorkRequest from './pages/CreateWorkRequest';
@@ -416,6 +417,7 @@ function App() {
           <Route path="/audit-log"       element={<AdminRoute><PageWrapper><AuditLogPage /></PageWrapper></AdminRoute>} />
           <Route path="/statistiques"    element={<ModuleRoute module="statistiques"><AdminRoute><PageWrapper><StatistiquesPage /></PageWrapper></AdminRoute></ModuleRoute>} />
           <Route path="/workflow-templates" element={<AdminRoute><PageWrapper><WorkflowTemplatesPage /></PageWrapper></AdminRoute>} />
+          <Route path="/rh"              element={<ModuleRoute module="personnel"><EmployeesRoute><PageWrapper><EspaceRH /></PageWrapper></EmployeesRoute></ModuleRoute>} />
           <Route path="/employees"       element={<ModuleRoute module="personnel"><EmployeesRoute><PageWrapper><EmployeeManagement /></PageWrapper></EmployeesRoute></ModuleRoute>} />
           <Route path="/vehicules"       element={<ModuleRoute module="vehicules"><PageWrapper><ParcVehicules /></PageWrapper></ModuleRoute>} />
           <Route path="/bloc-operatoire" element={<ModuleRoute module="bloc"><PageWrapper><ProgrammeOperatoire /></PageWrapper></ModuleRoute>} />

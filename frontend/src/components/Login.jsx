@@ -9,6 +9,7 @@ import { passkeySupport, loginWithPasskey, isCancelled } from '../utils/passkeys
 import TwoFactorVerify from './TwoFactorVerify';
 import { isAndroidApp, changerServeurGed } from '../utils/androidApp';
 import GedMark from './brand/GedMark';
+import { arriveSurEspaceRH, noterEspaceRHOuvert } from '../utils/espaceRH';
 
 const REMEMBER_KEY = 'ged-remember-device';
 
@@ -28,7 +29,8 @@ export default function Login({ onLogin }) {
 
   const handleChange = (e) => setFormData({ ...formData, [e.target.name]: e.target.value });
 
-  const redirectByRole = (role) => {
+  const redirectByRole = (role, connecte) => {
+    if (arriveSurEspaceRH(connecte)) { noterEspaceRHOuvert(); navigate('/rh'); return; }
     if (role === 'gardien') navigate('/portail');
     else if (role === 'agent_accueil_php' || role === 'agent_accueil_normal') navigate('/accueil');
     else if (role === 'caissier') navigate('/caisse');
@@ -54,7 +56,7 @@ export default function Login({ onLogin }) {
       }
 
       if (onLogin) onLogin(data.token, data.user);
-      redirectByRole(data.user.role);
+      redirectByRole(data.user.role, data.user);
     } catch (err) {
       setError(err.response?.data?.error || t('Erreur lors de la connexion'));
     } finally {
@@ -73,7 +75,7 @@ export default function Login({ onLogin }) {
       setPasskeyLoading(true);
       const data = await loginWithPasskey({ remember });
       if (onLogin) onLogin(data.token, data.user);
-      redirectByRole(data.user.role);
+      redirectByRole(data.user.role, data.user);
     } catch (err) {
       if (!isCancelled(err)) setError(err.response?.data?.error || t('Connexion par empreinte ou code PIN impossible. Utilisez votre mot de passe.'));
     } finally {
@@ -83,7 +85,7 @@ export default function Login({ onLogin }) {
 
   const handle2FASuccess = (data) => {
     if (onLogin) onLogin(data.token, data.user);
-    redirectByRole(data.user.role);
+    redirectByRole(data.user.role, data.user);
   };
 
   if (show2FA) {

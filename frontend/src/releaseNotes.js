@@ -2012,6 +2012,18 @@ const RELEASE_NOTES = [
     items: [
       'La page n’est plus collée aux bords de l’écran : le contenu a maintenant une marge et reste centré sur les grands écrans.',
     ],
+  },  {
+    id: '2026-12-24-espace-rh',
+    date: '2026-12-24',
+    target: 'app',
+    access: (user) => isAdmin(user) || (user?.postes || []).some((p) => ['rh', 'employes_saisie'].includes(p)),
+    title: 'Nouveau : l’Espace RH',
+    items: [
+      'Ressources humaines › Espace RH : un tableau de bord rien que pour le RH. Le titulaire du poste RH y arrive directement en se connectant.',
+      'Toutes les demandes RH en cours (permissions, permutations, explications, congés, BPC, certificats) : chez qui elles attendent, depuis quand, et quand elles expirent.',
+      'Les demandes annulées faute de réponse dans les 30 derniers jours, et le personnel actif par service.',
+      'Un rappel part chaque matin au signataire les 2 derniers jours avant l’expiration d’une demande RH.',
+    ],
   },
 ];
 
