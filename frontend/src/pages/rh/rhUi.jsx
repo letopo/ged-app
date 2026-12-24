@@ -55,3 +55,26 @@ export const anciennete = (a) => {
 };
 
 export const initiales = (prenom, nom) => `${(prenom || '').trim()[0] || ''}${(nom || '').trim()[0] || ''}`.toUpperCase() || '?';
+
+/** Fenêtre modale simple (formulaire) : Échap ou clic à côté pour fermer. */
+export function Fenetre({ titre, onClose, onSubmit, children, pied, largeur = 480 }) {
+  React.useEffect(() => {
+    const esc = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [onClose]);
+  return (
+    <div role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,.45)', zIndex: 1000, display: 'grid', placeItems: 'center', padding: 16 }}>
+      <form role="dialog" aria-modal="true" aria-label={titre} onSubmit={(e) => { e.preventDefault(); onSubmit(); }}
+        style={{ background: 'var(--surface)', color: 'var(--fg)', borderRadius: 'var(--radius-3)', width: `min(${largeur}px, 100%)`, maxHeight: '92vh', overflowY: 'auto', boxShadow: '0 20px 50px rgba(0,0,0,.25)', display: 'flex', flexDirection: 'column' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '16px 18px', borderBottom: '1px solid var(--border)' }}>
+          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 800, flex: 1 }}>{titre}</h2>
+          <button type="button" onClick={onClose} aria-label="Fermer" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--fg-muted)', padding: 6, fontSize: 18, lineHeight: 1 }}>×</button>
+        </div>
+        <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>{children}</div>
+        <div style={{ display: 'flex', gap: 8, padding: '14px 18px', borderTop: '1px solid var(--border)', justifyContent: 'flex-end', flexWrap: 'wrap' }}>{pied}</div>
+      </form>
+    </div>
+  );
+}

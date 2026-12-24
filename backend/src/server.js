@@ -85,6 +85,7 @@ import vehicleRoutes from './routes/vehicles.js';
 import { startVehicleAlertsScheduler } from './utils/vehicleAlerts.js';
 import { startCommandesAlertesScheduler } from './utils/commandesAlertes.js';
 import { startRappelsRHScheduler } from './utils/espaceRH.js';
+import { startRecapEcheancesScheduler } from './utils/echeances.js';
 import { startServerHealthScheduler } from './utils/serverHealth.js';
 import onlyofficeRoutes from './routes/onlyoffice.js';
 import formRoutes from './routes/forms.js'; // ✅ Form Builder
@@ -1031,6 +1032,7 @@ const startServer = async () => {
     startVehicleAlertsScheduler();
     startCommandesAlertesScheduler();
     startRappelsRHScheduler();
+    startRecapEcheancesScheduler();
     // Disque et sauvegardes : alertes e-mail aux superadministrateurs + mesure quotidienne
     startServerHealthScheduler();
 

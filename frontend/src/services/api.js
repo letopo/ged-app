@@ -822,6 +822,12 @@ export const espaceRHAPI = {
   soldes: (params) => api.get('/rh/conges', { params }),
   regles: () => api.get('/rh/conges/regles'),
   modifierRegles: (data) => api.put('/rh/conges/regles', data),
+  echeances: (params) => api.get('/rh/echeances', { params }),
+  reglesEcheances: () => api.get('/rh/echeances/regles'),
+  modifierReglesEcheances: (data) => api.put('/rh/echeances/regles', data),
+  renouvelerContrat: (id, data) => api.post(`/rh/echeances/contrat/${id}`, data),
+  decisionEssai: (id, data) => api.post(`/rh/echeances/essai/${id}`, data),
+  envoyerRecap: () => api.post('/rh/echeances/recap'),
 };
 
 // Suivi des commandes fournisseurs (par service)

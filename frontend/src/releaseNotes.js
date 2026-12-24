@@ -2051,6 +2051,19 @@ const RELEASE_NOTES = [
       'Dans la fiche agent, l’onglet « Absences et congés » montre son solde et toutes ses absences.',
     ],
   },
+  {
+    id: '2026-12-26-contrats-echeances',
+    date: '2026-12-26',
+    target: 'app',
+    access: (user) => isAdmin(user) || (user?.postes || []).includes('rh'),
+    title: 'Nouveau : contrats et échéances',
+    items: [
+      'Ressources humaines › Contrats et échéances : toutes les dates à surveiller au même endroit — fins de contrat et de période d’essai, CNI, visites médicales, départs à la retraite.',
+      'La prochaine visite médicale se calcule à partir du dernier certificat d’aptitude signé dans la GED.',
+      'Renouveler un contrat ou décider d’une fin de période d’essai se fait en un clic, depuis la liste ou depuis la fiche de l’agent. L’ancien contrat reste dans l’historique.',
+      'Chaque lundi matin, le RH reçoit un récapitulatif des échéances dépassées et des prochaines semaines.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
