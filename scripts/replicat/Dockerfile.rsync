@@ -1,0 +1,5 @@
+# Petite image rsync pour le réplicat de secours (lecture/écriture des volumes
+# Docker sans droits d'administrateur sur l'hôte).
+#   docker build -t ged-rsync:1 -f scripts/replicat/Dockerfile.rsync scripts/replicat
+FROM alpine:3.20
+RUN apk add --no-cache rsync openssh-client
