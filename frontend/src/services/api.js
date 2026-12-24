@@ -814,6 +814,14 @@ export const espaceRHAPI = {
   personnel: (params) => api.get('/rh/personnel', { params }),
   fiche: (id) => api.get(`/rh/personnel/${id}`),
   modifier: (id, data) => api.put(`/rh/personnel/${id}`, data),
+  absences: (params) => api.get('/rh/absences', { params }),
+  compterJours: (du, au) => api.get('/rh/absences/jours', { params: { du, au } }),
+  creerAbsence: (data) => api.post('/rh/absences', data),
+  modifierAbsence: (id, data) => api.put(`/rh/absences/${id}`, data),
+  supprimerAbsence: (id) => api.delete(`/rh/absences/${id}`),
+  soldes: (params) => api.get('/rh/conges', { params }),
+  regles: () => api.get('/rh/conges/regles'),
+  modifierRegles: (data) => api.put('/rh/conges/regles', data),
 };
 
 // Suivi des commandes fournisseurs (par service)

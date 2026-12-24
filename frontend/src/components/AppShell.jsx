@@ -11,7 +11,7 @@ import {
   ShoppingCart, Wrench, Stethoscope, Pill, Shield, Archive, Scissors,
   Search, Sun, Moon, GitBranch, Menu, MoreHorizontal,
   Activity, X, ChevronRight, ClipboardList, Briefcase, Calculator,
-  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen, Glasses, ScrollText, PackageCheck, UserCog, IdCard,
+  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen, Glasses, ScrollText, PackageCheck, UserCog, IdCard, CalendarDays,
 } from 'lucide-react';
 import { workflowAPI, tenantBrandingAPI, usersAPI, authAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -169,6 +169,7 @@ const buildOrgGroups = (t, user) => {
     { id: 'rh', color: '#0D9488', icon: Users, label: t('Ressources humaines'), items: [
       { path: '/rh',                 icon: UserCog,     label: t('Espace RH'),          employeesAccess: true, module: 'personnel' },
       { path: '/rh/personnel',       icon: IdCard,      label: t('Personnel'),          personnelAccess: true, module: 'personnel' },
+      { path: '/rh/absences',        icon: CalendarDays, label: t('Absences et congés'), rhOrAdminOnly: true, module: 'personnel' },
       { path: '/employees',          icon: Users,       label: t('Employés'),           employeesAccess: true, module: 'personnel' },
       { path: '/schedules',          icon: Calendar,    label: t('Plannings'),          planningOnly: true, module: 'plannings' },
     ]},
@@ -295,7 +296,7 @@ const Sidebar = ({ user, onLogout, pendingCount, chatUnread }) => {
   const isActiveItem = (path) =>
     isActive(path)
     && !(path === '/php' && /^\/php\/(factures|pharmacie)/.test(location.pathname))
-    && !(path === '/rh' && location.pathname.startsWith('/rh/personnel'));
+    && !(path === '/rh' && /^\/rh\/(personnel|absences)/.test(location.pathname));
 
   const superAdminItems = [
     { path: '/super-admin', icon: Shield, label: t('Clients SaaS'), superAdminOnly: true },
@@ -459,6 +460,7 @@ const ROUTE_CRUMBS = {
   '/bloc-operatoire':     ['Bloc opératoire', 'Programme opératoire'],
   '/employees':           ['Organisation', 'Employés'],
   '/rh/personnel':        ['Ressources humaines', 'Personnel'],
+  '/rh/absences':         ['Ressources humaines', 'Absences et congés'],
   '/services':            ['Organisation', 'Services'],
   '/audit-log':           ['Organisation', "Journal d'audit"],
   '/admin/droits-acces':  ['Administration', "Droits d'accès"],
