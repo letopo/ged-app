@@ -10,6 +10,7 @@ import { espaceRHAPI } from '../../services/api';
 import { input, btn, iconBtn, label, th, td, small, fmtDate } from '../../components/commandes/styles';
 import { COULEUR_RH, errMsg, pageStyle, Carte, Chip, FilAriane, anciennete, initiales } from './rhUi';
 import AbsenceModal from './AbsenceModal';
+import { RenouvelerContrat, DecisionEssai } from './EcheanceModals';
 
 const fmtJ = (n) => (Number.isInteger(Number(n)) ? String(n) : String(n).replace('.', ','));
 
@@ -86,7 +87,12 @@ const ONGLETS = [
 
 const STATUTS = { approved: ['Signé', 'ok'], rejected: ['Refusé', 'danger'], pending: ['En cours', 'attention'], in_progress: ['En cours', 'attention'], draft: ['Brouillon', null] };
 const ABSENCES = ['Demande de permutation', 'Attestation de départ en congé annuel'];
-const ACTIONS = { absence_ajoutee: 'a enregistré une absence', absence_modifiee: 'a modifié une absence', absence_supprimee: 'a supprimé une absence' };
+const ACTIONS = {
+  absence_ajoutee: 'a enregistré une absence', absence_modifiee: 'a modifié une absence', absence_supprimee: 'a supprimé une absence',
+  contrat_renouvele: 'a enregistré un nouveau contrat', essai_confirme: 'a confirmé l’agent', essai_prolonge: 'a prolongé la période d’essai',
+};
+const LIBELLES_ECHEANCE = { contrat: 'Fin de contrat', essai: 'Fin de période d’essai', cni: 'Expiration de la CNI', visite: 'Prochaine visite médicale', retraite: 'Départ à la retraite' };
+const quand = (j) => (j < 0 ? `dépassée de ${-j} j` : j === 0 ? 'aujourd’hui' : `dans ${j} j`);
 
 const valeurAffichee = (c, v, refs) => {
   if (v == null || v === '') return <span style={{ color: 'var(--fg-subtle)' }}>—</span>;
@@ -227,6 +233,7 @@ export default function FicheAgent() {
   const [brouillon, setBrouillon] = useState({});
   const [enCours, setEnCours] = useState(false);
   const [modalAbsence, setModalAbsence] = useState(null);
+  const [modalEcheance, setModalEcheance] = useState(null);
 
   const charger = useCallback(async () => {
     try {
@@ -276,7 +283,15 @@ export default function FicheAgent() {
   if (!fiche) return <div style={{ padding: 60, textAlign: 'center' }}><Loader className="animate-spin" /></div>;
 
   const nom = `${fiche.lastName} ${fiche.firstName}`;
-  const alertes = fiche.alertes || [];
+  const echeances = data.echeances?.liste || [];
+  const alertes = [
+    ...(fiche.alertes || []),
+    ...echeances.filter((e) => e.type === 'visite' && e.statut !== 'a_venir')
+      .map((e) => ({ niveau: e.statut === 'depassee' ? 'danger' : 'attention', cle: 'visite', texte: `Visite médicale ${e.statut === 'depassee' ? 'à faire' : 'à prévoir'} : ${e.detail ? `${e.detail.toLowerCase()}, ` : ''}prochaine prévue le ${fmtDate(e.date)}.` })),
+    ...echeances.filter((e) => e.type === 'retraite' && e.statut !== 'a_venir')
+      .map((e) => ({ niveau: 'attention', cle: 'retraite', texte: `Départ à la retraite le ${fmtDate(e.date)} (${quand(e.joursRestants)}).` })),
+    ...(data.echeances?.sansVisite ? [{ niveau: 'info', cle: 'sans-visite', texte: 'Aucune visite médicale enregistrée : pas de certificat d’aptitude signé à son nom dans la GED.' }] : []),
+  ];
   const pieces = fiche.piecesDossier || [];
   const nbPieces = pieces.filter((p) => p.fournie).length;
 
@@ -356,6 +371,20 @@ export default function FicheAgent() {
           <Groupe g={{ titre: 'Identité', champs: [GROUPES.identite[0].champs[3], GROUPES.identite[0].champs[6], GROUPES.identite[0].champs[7], GROUPES.identite[2].champs[0]] }} fiche={fiche} refs={refs} />
           <Groupe g={{ titre: 'Poste', champs: [GROUPES.poste[0].champs[2], GROUPES.poste[0].champs[1], GROUPES.poste[0].champs[6], GROUPES.poste[0].champs[8]] }} fiche={fiche} refs={refs} />
           <Groupe g={GROUPES.identite[3]} fiche={fiche} refs={refs} />
+          {droits.complet && (
+            <Carte titre="Prochaines échéances" droite={<Link to="/rh/echeances" style={{ ...small, color: 'var(--brand)' }}>Toutes les échéances</Link>}>
+              {!echeances.length ? <div style={{ ...small, fontSize: 13 }}>Aucune date à surveiller (contrat, essai, CNI, visite, retraite).</div> : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13.5 }}>
+                  {echeances.slice(0, 6).map((e) => (
+                    <div key={e.id} style={{ display: 'flex', gap: 10, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                      <span>{LIBELLES_ECHEANCE[e.type]}</span>
+                      <span style={{ fontWeight: 600, color: e.statut === 'depassee' ? 'var(--danger)' : e.statut === 'proche' ? 'var(--warning)' : 'var(--fg)' }}>{fmtDate(e.date)} · {quand(e.joursRestants)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Carte>
+          )}
           {droits.complet && <Pieces fiche={fiche} />}
           {droits.complet && (
             <Carte titre="Dernières demandes">
@@ -371,7 +400,13 @@ export default function FicheAgent() {
           {(LISTES[courant.id] || []).map((l) => (
             <Liste key={l.k} def={l} lignes={edition ? (brouillon[l.k] || []) : (fiche[l.k] || [])} edition={edition} onChange={(v) => setVal(l.k, v)} />
           ))}
-          {courant.id === 'contrat' && !edition && <div style={{ ...small, gridColumn: '1 / -1' }}>Le salaire n’est pas affiché : à décider avec le RH et la Direction.</div>}
+          {courant.id === 'contrat' && !edition && (
+            <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <button type="button" style={{ ...btn(false), height: 36 }} onClick={() => setModalEcheance('contrat')}>{fiche.contratType ? 'Nouveau contrat ou renouvellement' : 'Enregistrer un contrat'}</button>
+              {fiche.periodeEssaiFin && <button type="button" style={{ ...btn(false), height: 36 }} onClick={() => setModalEcheance('essai')}>Décider de la période d’essai</button>}
+              <span style={{ ...small, flex: 1, minWidth: 220 }}>Le salaire n’est pas affiché : à décider avec le RH et la Direction.</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -453,6 +488,14 @@ export default function FicheAgent() {
         </Carte>
       )}
 
+      {modalEcheance === 'contrat' && (
+        <RenouvelerContrat contrats={refs?.contrats} agent={{ id: fiche.id, nom, contratType: fiche.contratType, contratFin: fiche.contratFin }}
+          onClose={() => setModalEcheance(null)} onSaved={() => { setModalEcheance(null); charger(); }} />
+      )}
+      {modalEcheance === 'essai' && (
+        <DecisionEssai agent={{ id: fiche.id, nom, periodeEssaiFin: fiche.periodeEssaiFin }}
+          onClose={() => setModalEcheance(null)} onSaved={() => { setModalEcheance(null); charger(); }} />
+      )}
       {modalAbsence && data.conges && (
         <AbsenceModal types={data.conges.types} agentFixe={{ id: fiche.id, nom: nom }} absence={modalAbsence.absence}
           onClose={() => setModalAbsence(null)} onSaved={() => { setModalAbsence(null); charger(); }} />

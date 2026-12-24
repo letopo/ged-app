@@ -7,6 +7,7 @@ import {
   alertesAgent, duree, TYPES_AGENT, TYPES_CONTRAT, PIECES,
 } from '../utils/dossierPersonnel.js';
 import { absencesPeriode, soldesConges, anneeCourante, TYPES_ABSENCE } from '../utils/absences.js';
+import { listeEcheances } from '../utils/echeances.js';
 
 const erreur = (res, err, quoi) => {
   console.error(`[Dossier du personnel] ${quoi} :`, err.message);
@@ -67,6 +68,8 @@ export const getFiche = async (req, res) => {
         absencesPeriode(req.tenantId, { du: `${annee - 1}-01-01`, au: `${annee + 1}-12-31`, employeeId: employee.id }),
       ]);
       out.conges = { annee, regles: solde.regles, solde: solde.agents[0] || null, types: TYPES_ABSENCE };
+      const ech = await listeEcheances(req.tenantId, { horizon: 3650, employeeId: employee.id });
+      out.echeances = { liste: ech.echeances, sansVisite: ech.sansVisite.length > 0, regles: ech.regles };
     }
     const services = await Service.findAll({ attributes: ['id', 'name'], order: [['name', 'ASC']] });
     out.references = { services, types: TYPES_AGENT, contrats: TYPES_CONTRAT, pieces: PIECES.map(({ code, libelle }) => ({ code, libelle })) };

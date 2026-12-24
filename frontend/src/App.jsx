@@ -32,6 +32,7 @@ import EspaceRH from './pages/rh/EspaceRH';
 import Personnel from './pages/rh/Personnel';
 import FicheAgent from './pages/rh/FicheAgent';
 import Absences from './pages/rh/Absences';
+import Echeances from './pages/rh/Echeances';
 import PostesManagement from './pages/PostesManagement';
 import CreateFromTemplate from './pages/CreateFromTemplate';
 import CreateWorkRequest from './pages/CreateWorkRequest';
@@ -438,6 +439,7 @@ function App() {
           <Route path="/statistiques"    element={<ModuleRoute module="statistiques"><AdminRoute><PageWrapper><StatistiquesPage /></PageWrapper></AdminRoute></ModuleRoute>} />
           <Route path="/workflow-templates" element={<AdminRoute><PageWrapper><WorkflowTemplatesPage /></PageWrapper></AdminRoute>} />
           <Route path="/rh"              element={<ModuleRoute module="personnel"><EmployeesRoute><PageWrapper><EspaceRH /></PageWrapper></EmployeesRoute></ModuleRoute>} />
+          <Route path="/rh/echeances"    element={<ModuleRoute module="personnel"><RHRoute><PageWrapper><Echeances /></PageWrapper></RHRoute></ModuleRoute>} />
           <Route path="/rh/absences"     element={<ModuleRoute module="personnel"><RHRoute><PageWrapper><Absences /></PageWrapper></RHRoute></ModuleRoute>} />
           <Route path="/rh/personnel"    element={<ModuleRoute module="personnel"><PersonnelRoute><PageWrapper><Personnel /></PageWrapper></PersonnelRoute></ModuleRoute>} />
           <Route path="/rh/personnel/:id" element={<ModuleRoute module="personnel"><EmployeesRoute><PageWrapper><FicheAgent /></PageWrapper></EmployeesRoute></ModuleRoute>} />

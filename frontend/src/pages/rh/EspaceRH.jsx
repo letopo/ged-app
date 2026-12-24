@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
-  Loader, RefreshCw, Users, CheckSquare, Calendar, FilePlus, AlertTriangle, Clock, Inbox, UserCog, ChevronRight, CalendarDays,
+  Loader, RefreshCw, Users, CheckSquare, Calendar, FilePlus, AlertTriangle, Clock, Inbox, UserCog, ChevronRight, CalendarDays, CalendarClock,
 } from 'lucide-react';
 import { espaceRHAPI } from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
@@ -267,6 +267,7 @@ export default function EspaceRH() {
             {rh && <Raccourci to="/my-tasks" icone={CheckSquare} libelle="Mes tâches" detail="Signer ou refuser les demandes" />}
             <Raccourci to="/rh/personnel" icone={Users} libelle="Personnel" detail="Liste et fiches des agents" />
             {rh && <Raccourci to="/rh/absences" icone={CalendarDays} libelle="Absences et congés" detail="Calendrier, soldes de congés" />}
+            {rh && <Raccourci to="/rh/echeances" icone={CalendarClock} libelle="Contrats et échéances" detail="Fins de contrat, essais, visites" />}
             {planning && <Raccourci to="/schedules" icone={Calendar} libelle="Plannings" detail="Gardes, week-ends, médecins" />}
             {rh && <Raccourci to="/create-from-template" icone={FilePlus} libelle="Créer un document" detail="Attestation, explication, BPC…" />}
           </div>

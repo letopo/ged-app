@@ -6,6 +6,9 @@ import { listePersonnel, getFiche, modifierFiche } from '../controllers/dossierP
 import {
   listeAbsences, listeSoldes, lireRegles, modifierRegles, compterJours, creerAbsence, modifierAbsence, supprimerAbsence,
 } from '../controllers/absencesController.js';
+import {
+  getEcheances, lireReglesEcheances, modifierReglesEcheances, renouvelerContrat, decisionEssai, recapMaintenant,
+} from '../controllers/echeancesController.js';
 
 const router = express.Router();
 router.get('/espace', protect, getEspace);
@@ -20,4 +23,10 @@ router.delete('/absences/:id', protect, supprimerAbsence);
 router.get('/conges', protect, listeSoldes);
 router.get('/conges/regles', protect, lireRegles);
 router.put('/conges/regles', protect, modifierRegles);
+router.get('/echeances', protect, getEcheances);
+router.get('/echeances/regles', protect, lireReglesEcheances);
+router.put('/echeances/regles', protect, modifierReglesEcheances);
+router.post('/echeances/recap', protect, recapMaintenant);
+router.post('/echeances/contrat/:id', protect, renouvelerContrat);
+router.post('/echeances/essai/:id', protect, decisionEssai);
 export default router;

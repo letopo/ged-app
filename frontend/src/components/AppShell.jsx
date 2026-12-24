@@ -11,7 +11,7 @@ import {
   ShoppingCart, Wrench, Stethoscope, Pill, Shield, Archive, Scissors,
   Search, Sun, Moon, GitBranch, Menu, MoreHorizontal,
   Activity, X, ChevronRight, ClipboardList, Briefcase, Calculator,
-  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen, Glasses, ScrollText, PackageCheck, UserCog, IdCard, CalendarDays,
+  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen, Glasses, ScrollText, PackageCheck, UserCog, IdCard, CalendarDays, CalendarClock,
 } from 'lucide-react';
 import { workflowAPI, tenantBrandingAPI, usersAPI, authAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -170,6 +170,7 @@ const buildOrgGroups = (t, user) => {
       { path: '/rh',                 icon: UserCog,     label: t('Espace RH'),          employeesAccess: true, module: 'personnel' },
       { path: '/rh/personnel',       icon: IdCard,      label: t('Personnel'),          personnelAccess: true, module: 'personnel' },
       { path: '/rh/absences',        icon: CalendarDays, label: t('Absences et congés'), rhOrAdminOnly: true, module: 'personnel' },
+      { path: '/rh/echeances',       icon: CalendarClock, label: t('Contrats et échéances'), rhOrAdminOnly: true, module: 'personnel' },
       { path: '/employees',          icon: Users,       label: t('Employés'),           employeesAccess: true, module: 'personnel' },
       { path: '/schedules',          icon: Calendar,    label: t('Plannings'),          planningOnly: true, module: 'plannings' },
     ]},
@@ -296,7 +297,7 @@ const Sidebar = ({ user, onLogout, pendingCount, chatUnread }) => {
   const isActiveItem = (path) =>
     isActive(path)
     && !(path === '/php' && /^\/php\/(factures|pharmacie)/.test(location.pathname))
-    && !(path === '/rh' && /^\/rh\/(personnel|absences)/.test(location.pathname));
+    && !(path === '/rh' && /^\/rh\/(personnel|absences|echeances)/.test(location.pathname));
 
   const superAdminItems = [
     { path: '/super-admin', icon: Shield, label: t('Clients SaaS'), superAdminOnly: true },
@@ -461,6 +462,7 @@ const ROUTE_CRUMBS = {
   '/employees':           ['Organisation', 'Employés'],
   '/rh/personnel':        ['Ressources humaines', 'Personnel'],
   '/rh/absences':         ['Ressources humaines', 'Absences et congés'],
+  '/rh/echeances':        ['Ressources humaines', 'Contrats et échéances'],
   '/services':            ['Organisation', 'Services'],
   '/audit-log':           ['Organisation', "Journal d'audit"],
   '/admin/droits-acces':  ['Administration', "Droits d'accès"],
