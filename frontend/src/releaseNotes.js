@@ -2038,6 +2038,19 @@ const RELEASE_NOTES = [
       'Le coordonnateur des soins voit la liste du personnel et le type de chaque agent, sans ouvrir les fiches.',
     ],
   },
+  {
+    id: '2026-12-25-absences-conges',
+    date: '2026-12-25',
+    target: 'app',
+    access: (user) => isAdmin(user) || (user?.postes || []).includes('rh'),
+    title: 'Nouveau : absences et congés',
+    items: [
+      'Ressources humaines › Absences et congés : le calendrier du mois, service par service, avec la liste des absents du jour.',
+      'Les permissions signées dans la GED y apparaissent toutes seules ; le RH enregistre le reste (congé annuel, maladie, maternité, formation…).',
+      'Le solde de congés de chaque agent : jours de base + ancienneté, moins les congés pris. Les règles de calcul se règlent dans l’onglet « Règles de calcul ».',
+      'Dans la fiche agent, l’onglet « Absences et congés » montre son solde et toutes ses absences.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

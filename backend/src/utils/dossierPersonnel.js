@@ -10,6 +10,7 @@
 import { QueryTypes } from 'sequelize';
 import sequelize from '../config/database.js';
 import { userHasPoste } from './posteResolver.js';
+import { rattacheur, motsDuNom } from './nomsAgents.js';
 
 export const TYPES_AGENT = [
   'Employé', 'Stagiaire de perfectionnement', 'Stagiaire académique',
@@ -85,9 +86,14 @@ export function piecesDuDossier(e) {
   return PIECES.filter((p) => !p.si || p.si(e)).map((p) => ({ code: p.code, libelle: p.libelle, fournie: !!fournies[p.code] }));
 }
 
+// L'import de 10/2026 a rempli la date de naissance (obligatoire) avec la date
+// du jour : une date à moins de 15 ans n'est pas une vraie date de naissance.
+export const naissanceConnue = (e) => (duree(e.birthDate)?.ans ?? 0) >= 15;
+
 /** Points d'attention de la fiche. */
 export function alertesAgent(e) {
   const out = [];
+  if (!naissanceConnue(e)) out.push({ niveau: 'info', cle: 'naissance', texte: 'Date de naissance à renseigner (celle enregistrée est la date de l’import).' });
   const cni = joursAvant(e.cniExpiration);
   if (cni != null && cni < 0) out.push({ niveau: 'danger', cle: 'cni', texte: 'CNI expirée : demander la copie de la nouvelle carte.' });
   else if (cni != null && cni <= 30) out.push({ niveau: 'attention', cle: 'cni', texte: `CNI à renouveler : elle expire dans ${cni} jour(s).` });
@@ -107,7 +113,7 @@ export function ficheVisible(employee, droits) {
   const out = {
     id: e.id, firstName: e.firstName, lastName: e.lastName, isActive: e.isActive, userId: e.userId,
     service: e.service ? { id: e.service.id, name: e.service.name } : null,
-    age: duree(e.birthDate)?.ans ?? null,
+    age: naissanceConnue(e) ? duree(e.birthDate).ans : null,
     anciennete: duree(e.dateEntree),
   };
   for (const r of droits.rubriques) {
@@ -176,22 +182,29 @@ export async function historique(tenantId, employeeId) {
 /**
  * Documents RH qui concernent l'agent. Les titres portent son nom
  * (« Demande de permission - NOM Prénom »), même quand un major ou le
- * secrétariat les a créés avec son propre compte : on cherche donc le nom
- * de famille ET le premier prénom dans le titre, pas le compte créateur.
+ * secrétariat les a créés avec son propre compte, et souvent abrégé
+ * (« NYEMB Elise » pour « MAGNE Epse NYEMB Elise ») : on garde les documents
+ * dont le nom du titre désigne cet agent et lui seul (utils/nomsAgents.js).
  */
 export async function documentsAgent(tenantId, employee) {
-  const nom = String(employee.lastName || '').trim().toLowerCase();
-  const prenom = String(employee.firstName || '').trim().split(/\s+/)[0]?.toLowerCase() || '';
-  if (nom.length < 2) return [];
-  const motif = (v) => `%${v.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-  return sequelize.query(
+  const mots = motsDuNom(employee.lastName);
+  if (!mots.length) return [];
+  const rows = await sequelize.query(
     `SELECT d.id, d.title, d.category, d.status, d.created_at
        FROM documents d
       WHERE d.tenant_id = :t
         AND d.category IN ('Demande de permission', 'Demande de permutation', 'Attestation de départ en congé annuel',
                            'Bon de prise en charge', 'Certificat d''aptitude', 'Demande d''explication', 'RH')
-        AND lower(d.title) LIKE :nom AND lower(d.title) LIKE :prenom
-      ORDER BY d.created_at DESC LIMIT 100`,
-    { replacements: { t: tenantId, nom: motif(nom), prenom: motif(prenom) }, type: QueryTypes.SELECT },
-  ).then((rows) => rows.map((r) => ({ id: r.id, titre: r.title, categorie: r.category, statut: r.status, date: r.created_at })));
+        AND lower(d.title) LIKE ANY (ARRAY[:motifs])
+      ORDER BY d.created_at DESC LIMIT 1000`,
+    { replacements: { t: tenantId, motifs: mots.map((m) => `%${m}%`) }, type: QueryTypes.SELECT },
+  );
+  if (!rows.length) return [];
+  const employees = await sequelize.query('SELECT id, last_name, first_name FROM employees WHERE tenant_id = :t',
+    { replacements: { t: tenantId }, type: QueryTypes.SELECT });
+  const qui = rattacheur(employees);
+  // Le nom est après le premier « - » du titre (« Demande de permission - NOM Prénom »)
+  const nomDuTitre = (titre) => (titre.includes(' - ') ? titre.slice(titre.indexOf(' - ') + 3) : titre);
+  return rows.filter((r) => qui(nomDuTitre(r.title)) === employee.id).slice(0, 100)
+    .map((r) => ({ id: r.id, titre: r.title, categorie: r.category, statut: r.status, date: r.created_at }));
 }

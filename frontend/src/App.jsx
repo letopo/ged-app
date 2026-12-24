@@ -31,6 +31,7 @@ import SuiviCommandes from './pages/SuiviCommandes';
 import EspaceRH from './pages/rh/EspaceRH';
 import Personnel from './pages/rh/Personnel';
 import FicheAgent from './pages/rh/FicheAgent';
+import Absences from './pages/rh/Absences';
 import PostesManagement from './pages/PostesManagement';
 import CreateFromTemplate from './pages/CreateFromTemplate';
 import CreateWorkRequest from './pages/CreateWorkRequest';
@@ -151,6 +152,14 @@ const EmployeesRoute = ({ children }) => {
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   return (isAdminOrSuper(user?.role) || (user?.postes || []).some(p => ['rh', 'employes_saisie'].includes(p)))
     ? children : <Navigate to="/dashboard" replace />;
+};
+
+// Absences et congés : RH et administrateurs
+const RHRoute = ({ children }) => {
+  const { user, isAuthenticated, loading } = useAuth();
+  if (loading) return <RouteLoader />;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  return (isAdminOrSuper(user?.role) || (user?.postes || []).includes('rh')) ? children : <Navigate to="/dashboard" replace />;
 };
 
 // Liste du personnel : RH, saisie du personnel, coordonnateur des soins (cds), administrateurs
@@ -429,6 +438,7 @@ function App() {
           <Route path="/statistiques"    element={<ModuleRoute module="statistiques"><AdminRoute><PageWrapper><StatistiquesPage /></PageWrapper></AdminRoute></ModuleRoute>} />
           <Route path="/workflow-templates" element={<AdminRoute><PageWrapper><WorkflowTemplatesPage /></PageWrapper></AdminRoute>} />
           <Route path="/rh"              element={<ModuleRoute module="personnel"><EmployeesRoute><PageWrapper><EspaceRH /></PageWrapper></EmployeesRoute></ModuleRoute>} />
+          <Route path="/rh/absences"     element={<ModuleRoute module="personnel"><RHRoute><PageWrapper><Absences /></PageWrapper></RHRoute></ModuleRoute>} />
           <Route path="/rh/personnel"    element={<ModuleRoute module="personnel"><PersonnelRoute><PageWrapper><Personnel /></PageWrapper></PersonnelRoute></ModuleRoute>} />
           <Route path="/rh/personnel/:id" element={<ModuleRoute module="personnel"><EmployeesRoute><PageWrapper><FicheAgent /></PageWrapper></EmployeesRoute></ModuleRoute>} />
           <Route path="/employees"       element={<ModuleRoute module="personnel"><EmployeesRoute><PageWrapper><EmployeeManagement /></PageWrapper></EmployeesRoute></ModuleRoute>} />

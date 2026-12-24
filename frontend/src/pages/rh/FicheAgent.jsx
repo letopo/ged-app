@@ -9,6 +9,9 @@ import { Loader, Pencil, Printer, FilePlus, AlertTriangle, Plus, Trash2, Check, 
 import { espaceRHAPI } from '../../services/api';
 import { input, btn, iconBtn, label, th, td, small, fmtDate } from '../../components/commandes/styles';
 import { COULEUR_RH, errMsg, pageStyle, Carte, Chip, FilAriane, anciennete, initiales } from './rhUi';
+import AbsenceModal from './AbsenceModal';
+
+const fmtJ = (n) => (Number.isInteger(Number(n)) ? String(n) : String(n).replace('.', ','));
 
 const CATEGORIES = ['Agent de maîtrise', 'Cat V et VI', 'Cat I à IV', 'Autres cadres', 'Chefs de services', 'Directeurs', 'Directeur Général'];
 const SITUATIONS = ['Célibataire', 'Marié(e)', 'Divorcé(e)', 'Veuf(ve)'];
@@ -82,7 +85,8 @@ const ONGLETS = [
 ];
 
 const STATUTS = { approved: ['Signé', 'ok'], rejected: ['Refusé', 'danger'], pending: ['En cours', 'attention'], in_progress: ['En cours', 'attention'], draft: ['Brouillon', null] };
-const ABSENCES = ['Demande de permission', 'Demande de permutation', 'Attestation de départ en congé annuel'];
+const ABSENCES = ['Demande de permutation', 'Attestation de départ en congé annuel'];
+const ACTIONS = { absence_ajoutee: 'a enregistré une absence', absence_modifiee: 'a modifié une absence', absence_supprimee: 'a supprimé une absence' };
 
 const valeurAffichee = (c, v, refs) => {
   if (v == null || v === '') return <span style={{ color: 'var(--fg-subtle)' }}>—</span>;
@@ -222,6 +226,7 @@ export default function FicheAgent() {
   const [edition, setEdition] = useState(false);
   const [brouillon, setBrouillon] = useState({});
   const [enCours, setEnCours] = useState(false);
+  const [modalAbsence, setModalAbsence] = useState(null);
 
   const charger = useCallback(async () => {
     try {
@@ -312,7 +317,14 @@ export default function FicheAgent() {
           <div><div style={small}>Âge</div><div style={{ fontSize: 20, fontWeight: 800 }}>{fiche.age != null ? `${fiche.age} ans` : '—'}</div></div>
           <div><div style={small}>Ancienneté</div><div style={{ fontSize: 20, fontWeight: 800 }}>{anciennete(fiche.anciennete) || '—'}</div></div>
           {droits.complet && <div><div style={small}>Dossier administratif</div><div style={{ fontSize: 20, fontWeight: 800, color: nbPieces < pieces.length ? 'var(--warning)' : COULEUR_RH }}>{nbPieces}/{pieces.length} <span style={{ ...small, fontSize: 13 }}>pièces</span></div></div>}
-          {droits.complet && <div><div style={small}>Congés annuels</div><div style={{ fontSize: 13.5, fontWeight: 600, marginTop: 4 }}>Solde calculé à l’étape 3</div></div>}
+          {droits.complet && data.conges?.solde && (
+            <div>
+              <div style={small}>Congés {data.conges.annee} restants</div>
+              <div style={{ fontSize: 20, fontWeight: 800, color: data.conges.solde.reste < 0 ? 'var(--danger)' : COULEUR_RH }}>
+                {fmtJ(data.conges.solde.reste)} <span style={{ ...small, fontSize: 13 }}>/ {fmtJ(data.conges.solde.droit)} j{data.conges.regles.confirmees ? '' : ' · provisoire'}</span>
+              </div>
+            </div>
+          )}
         </div>
       </Carte>
 
@@ -364,10 +376,56 @@ export default function FicheAgent() {
       )}
 
       {courant.id === 'absences' && (
-        <Carte titre="Demandes d’absence dans la GED">
-          <DocsTable docs={absences} vide="Aucune demande de permission, de permutation ou de congé à son nom." />
-          <div style={small}>Le solde de congés (jours de base + ancienneté) sera calculé à l’étape suivante, d’après les règles du RH.</div>
-        </Carte>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: 16, alignItems: 'start' }}>
+          {data.conges?.solde && (
+            <Carte titre={`Congé annuel ${data.conges.annee}`} droite={<Link to="/rh/absences?onglet=regles" style={{ ...small, color: 'var(--brand)' }}>Règles{data.conges.regles.confirmees ? '' : ' (provisoires)'}</Link>}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, textAlign: 'center' }}>
+                {[['Droit', data.conges.solde.droit, 'var(--fg)'], ['Pris', data.conges.solde.pris, 'var(--fg)'], ['Reste', data.conges.solde.reste, data.conges.solde.reste < 0 ? 'var(--danger)' : COULEUR_RH]].map(([l, v, c]) => (
+                  <div key={l} style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius-2)', padding: '10px 6px' }}>
+                    <div style={small}>{l}</div><div style={{ fontSize: 22, fontWeight: 800, color: c }}>{fmtJ(v)}</div>
+                  </div>
+                ))}
+              </div>
+              <div style={small}>
+                {data.conges.solde.ancienneteInconnue ? 'Date d’entrée inconnue : droit de base, sans ancienneté.' : `Dont ${fmtJ(data.conges.solde.bonus)} jour(s) d’ancienneté.`}
+                {data.conges.solde.permissions ? ` ${fmtJ(data.conges.solde.permissions)} jour(s) de permission signés cette année, non déduits.` : ''}
+              </div>
+            </Carte>
+          )}
+          <Carte titre="Absences" style={{ gridColumn: '1 / -1' }}
+            droite={<button type="button" style={{ ...btn(true), height: 34, background: COULEUR_RH }} onClick={() => setModalAbsence({})}><Plus size={14} /> Enregistrer une absence</button>}>
+            {!(data.absences || []).length ? <div style={{ ...small, fontSize: 13 }}>Aucune absence enregistrée ni permission à son nom sur les deux dernières années.</div> : (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 600 }}>
+                  <thead><tr><th style={th}>Type</th><th style={th}>Période</th><th style={{ ...th, textAlign: 'right' }}>Jours</th><th style={th}>Détail</th><th style={th}><span className="sr-only">Action</span></th></tr></thead>
+                  <tbody>
+                    {[...data.absences].reverse().map((a) => {
+                      const t = (data.conges?.types || []).find((x) => x.code === a.type);
+                      return (
+                        <tr key={a.id}>
+                          <td style={td}><span style={{ display: 'inline-block', width: 10, height: 10, borderRadius: 3, background: t?.couleur || '#F59E0B', marginRight: 6 }} />{t?.libelle || 'Permission (GED)'}</td>
+                          <td style={{ ...td, whiteSpace: 'nowrap' }}>{fmtDate(a.dateDebut)} → {fmtDate(a.dateFin)}</td>
+                          <td style={{ ...td, textAlign: 'right' }}>{fmtJ(a.jours)}</td>
+                          <td style={{ ...td, maxWidth: 300 }}>
+                            {a.source === 'ged' ? <>{a.motif || 'Permission'}{a.enAttente && <span style={small}> · en attente de signature</span>}</> : <>{a.decompte ? `Déduit des congés ${a.exercice}` : ''}{a.note ? `${a.decompte ? ' · ' : ''}${a.note}` : ''}</>}
+                          </td>
+                          <td style={{ ...td, textAlign: 'right' }}>
+                            {a.source === 'ged'
+                              ? <Link to={`/documents/${a.documentId}`} style={{ color: 'var(--brand)', fontWeight: 600 }}>Ouvrir</Link>
+                              : <button type="button" style={{ ...btn(false), height: 28 }} onClick={() => setModalAbsence({ absence: a })}>Modifier</button>}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Carte>
+          <Carte titre="Permutations et attestations de congé dans la GED" style={{ gridColumn: '1 / -1' }}>
+            <DocsTable docs={absences} vide="Aucune permutation ni attestation de congé à son nom." />
+          </Carte>
+        </div>
       )}
 
       {courant.id === 'documents' && (
@@ -387,12 +445,17 @@ export default function FicheAgent() {
                 // eslint-disable-next-line react/no-array-index-key
                 <div key={i} style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 160px) 1fr', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--border)', fontSize: 13.5 }}>
                   <span style={{ color: 'var(--fg-muted)' }}>{new Date(h.date).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}</span>
-                  <span>{h.par || 'Quelqu’un'} a modifié : {(h.details?.champs || []).map((c) => LIBELLES[c] || c).join(', ')}</span>
+                  <span>{h.par || 'Quelqu’un'} {ACTIONS[h.action] ? `${ACTIONS[h.action]} : ${h.details?.texte || ''}` : `a modifié : ${(h.details?.champs || []).map((c) => LIBELLES[c] || c).join(', ')}`}</span>
                 </div>
               ))}
             </div>
           )}
         </Carte>
+      )}
+
+      {modalAbsence && data.conges && (
+        <AbsenceModal types={data.conges.types} agentFixe={{ id: fiche.id, nom: nom }} absence={modalAbsence.absence}
+          onClose={() => setModalAbsence(null)} onSaved={() => { setModalAbsence(null); charger(); }} />
       )}
     </div>
   );

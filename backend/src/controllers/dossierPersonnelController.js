@@ -6,6 +6,7 @@ import {
   droitsPersonnel, ficheVisible, changementsAutorises, noterHistorique, historique, documentsAgent,
   alertesAgent, duree, TYPES_AGENT, TYPES_CONTRAT, PIECES,
 } from '../utils/dossierPersonnel.js';
+import { absencesPeriode, soldesConges, anneeCourante, TYPES_ABSENCE } from '../utils/absences.js';
 
 const erreur = (res, err, quoi) => {
   console.error(`[Dossier du personnel] ${quoi} :`, err.message);
@@ -58,9 +59,14 @@ export const getFiche = async (req, res) => {
     if (!employee) return res.status(404).json({ success: false, message: 'Agent introuvable.' });
     const out = { success: true, droits, fiche: ficheVisible(employee, droits) };
     if (droits.complet) {
-      [out.documents, out.historique] = await Promise.all([
+      const annee = anneeCourante();
+      let solde;
+      [out.documents, out.historique, solde, out.absences] = await Promise.all([
         documentsAgent(req.tenantId, employee), historique(req.tenantId, employee.id),
+        soldesConges(req.tenantId, annee, { employeeId: employee.id }),
+        absencesPeriode(req.tenantId, { du: `${annee - 1}-01-01`, au: `${annee + 1}-12-31`, employeeId: employee.id }),
       ]);
+      out.conges = { annee, regles: solde.regles, solde: solde.agents[0] || null, types: TYPES_ABSENCE };
     }
     const services = await Service.findAll({ attributes: ['id', 'name'], order: [['name', 'ASC']] });
     out.references = { services, types: TYPES_AGENT, contrats: TYPES_CONTRAT, pieces: PIECES.map(({ code, libelle }) => ({ code, libelle })) };
