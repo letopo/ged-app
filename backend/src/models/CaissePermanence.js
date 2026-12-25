@@ -25,6 +25,9 @@ export const CaisseSeance = sequelize.define('CaisseSeance', {
   ecartCloture:    { type: DataTypes.DECIMAL(14, 0), allowNull: true },
   noteCloture:     { type: DataTypes.STRING(500), allowNull: true },
   clotureeAt:      { type: DataTypes.DATE, allowNull: true },
+  // Jours de fête en semaine : espèces gardées à la pharmacie (migration 20261226120000)
+  gardeEnCaisse:   { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+  motifGarde:      { type: DataTypes.STRING(300), allowNull: true },
 }, { tableName: 'caisse_permanence_seances', timestamps: true, underscored: true });
 
 export const CaisseMouvement = sequelize.define('CaisseMouvement', {

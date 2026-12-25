@@ -289,7 +289,8 @@ function Ouverture({ etat, onOpened, onTransmettre, t }) {
         <div style={{ padding: 10, borderRadius: 8, border: '1px solid var(--warning)', fontSize: 13, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
           <AlertTriangle size={15} color="var(--warning)" />
           <span style={{ flex: 1, minWidth: 220 }}>
-            {t('La séance précédente ({{n}}, {{s}}) n’a pas été transmise : envoyez-la en signature (Caissière ou DG) avant de prendre la caisse.', { n: p.precedente.caissiereNom, s: `${fmtShort(p.precedente.date)} ${t(PERIODES[p.precedente.periode].label).toLowerCase()}` })}
+            {t('La séance précédente ({{n}}, {{s}}) n’a pas été transmise : envoyez-la en signature (Caissière ou DG) avant de prendre la caisse.', { n: p.precedente.caissiereNom, s: `${fmtShort(p.precedente.date)} ${t(PERIODES[p.precedente.periode].label).toLowerCase()}` })}{' '}
+            {t('Jour de fête, Caissière principale absente ? Ouvrez la séance précédente et choisissez « Garder en caisse ».')}
           </span>
           <button type="button" onClick={() => onTransmettre(p.precedente.id)} style={btn(true)}><Send size={14} /> {t('Transmettre la séance précédente')}</button>
         </div>
@@ -309,7 +310,13 @@ function Ouverture({ etat, onOpened, onTransmettre, t }) {
         </div>
       ) : (
         <div style={{ fontSize: 13.5 }}>
-          {p.cumul && <span style={{ color: 'var(--fg-muted)' }}>{t('Week-end : les espèces se cumulent jusqu’au lundi.')} </span>}
+          {p.cumul && (
+            <span style={{ color: 'var(--fg-muted)' }}>
+              {p.motifCumul === 'garde' ? t('Espèces gardées en caisse ({{m}}) : elles se cumulent jusqu’au retour de la Caissière.', { m: p.motifGarde })
+                : p.motifCumul === 'ferie' ? t('Jour férié ({{f}}) : les espèces se cumulent jusqu’au retour de la Caissière.', { f: p.ferie })
+                  : t('Week-end : les espèces se cumulent jusqu’au lundi.')}{' '}
+            </span>
+          )}
           {t('Solde transmis par {{n}} ({{s}}) :', { n: p.precedente.caissiereNom, s: `${fmtShort(p.precedente.date)} ${t(PERIODES[p.precedente.periode].label).toLowerCase()}` })} <strong>{fmtF(p.soldeOuverture)}</strong>
           {p.resteDg > 0 && <span style={{ color: 'var(--fg-muted)' }}> ({t('dont {{m}} laissés par la DG', { m: fmtF(p.resteDg) })})</span>}
         </div>
@@ -363,6 +370,8 @@ function SeanceDetail({ id, onClose, onChanged, t }) {
   const [reste, setReste] = useState('');
   const [sending, setSending] = useState(false);
   const [suppr, setSuppr] = useState(false);
+  const [motifGarde, setMotifGarde] = useState('');
+  const [gardeBusy, setGardeBusy] = useState(false);
   const load = () => caissePharmacieAPI.permanenceSeance(id).then((r) => {
     setData(r.data);
     if (r.data.resteParDefaut) setReste(String(r.data.resteParDefaut));
@@ -385,6 +394,15 @@ function SeanceDetail({ id, onClose, onChanged, t }) {
       await load(); onChanged?.();
     } catch (e) { toast.error(errMsg(e, t)); } finally { setSending(false); }
   };
+  const garder = async (oui) => {
+    setGardeBusy(true);
+    try {
+      const r = await caissePharmacieAPI.permanenceGarder(detail.id, oui, motifGarde.trim());
+      toast.success(t(r.data.message));
+      setMotifGarde('');
+      await load(); onChanged?.();
+    } catch (e) { toast.error(errMsg(e, t)); } finally { setGardeBusy(false); }
+  };
   return (
     <Modal title={`${fmtDate(detail.date)} · ${t(PERIODES[detail.periode].label)} · ${detail.caissiereNom}`} onClose={onClose} width={860}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
@@ -397,7 +415,27 @@ function SeanceDetail({ id, onClose, onChanged, t }) {
         <span style={{ flex: 1 }} />
         {data.canDelete && <button type="button" onClick={() => setSuppr(true)} style={btn(false)}><Trash2 size={14} color="var(--danger)" /> {t('Supprimer la séance')}</button>}
       </div>
-      {data.canSubmit && (
+      {data.canGarder && detail.gardeEnCaisse && (
+        <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--warning)', marginBottom: 12, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', fontSize: 13 }}>
+          <span style={{ flex: 1, minWidth: 240 }}>
+            {t('Espèces gardées en caisse ({{m}}) : elles passent à la séance suivante, sans envoi en signature.', { m: detail.motifGarde })}
+          </span>
+          <button type="button" onClick={() => garder(false)} disabled={gardeBusy} style={btn(false, gardeBusy)}>{t('Annuler : envoyer en signature')}</button>
+        </div>
+      )}
+      {data.canGarder && !detail.gardeEnCaisse && (
+        <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--border)', marginBottom: 12, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
+          <strong style={{ fontSize: 14 }}>{t('Jour de fête : garder en caisse')}</strong>
+          <span style={{ color: 'var(--fg-muted)' }}>{t('Caissière principale absente (24 ou 31 décembre, fermeture exceptionnelle) : les espèces restent à la pharmacie et se cumulent avec la séance suivante, comme le week-end. Les jours fériés officiels cumulent d’office.')}</span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+            <label style={label}>{t('Motif')} *
+              <input value={motifGarde} onChange={(e) => setMotifGarde(e.target.value)} placeholder={t('ex. Réveillon de Noël, Caissière absente')} style={{ ...input, width: 320 }} />
+            </label>
+            <button type="button" onClick={() => garder(true)} disabled={gardeBusy || motifGarde.trim().length < 3} style={btn(false, gardeBusy || motifGarde.trim().length < 3)}>{t('Garder en caisse')}</button>
+          </div>
+        </div>
+      )}
+      {data.canSubmit && !detail.gardeEnCaisse && (
         <div style={{ padding: 12, borderRadius: 10, border: '1px solid var(--brand)', background: 'var(--brand-soft)', marginBottom: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
           <strong style={{ fontSize: 14 }}>{t('Envoyer la séance en signature')}</strong>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, fontSize: 13 }}>
@@ -442,7 +480,7 @@ function SeanceDetail({ id, onClose, onChanged, t }) {
         </div>
       )}
       {data.cumulee && (
-        <div style={{ fontSize: 13, color: 'var(--fg-muted)', marginBottom: 12 }}>{t('Espèces reprises par la séance suivante (cumul du week-end) : c’est la dernière séance du cumul qui est versée.')}</div>
+        <div style={{ fontSize: 13, color: 'var(--fg-muted)', marginBottom: 12 }}>{t('Espèces reprises par la séance suivante (cumul du week-end ou d’un jour de fête) : c’est la dernière séance du cumul qui est versée.')}{detail.motifGarde ? ` (${detail.motifGarde})` : ''}</div>
       )}
       <Totaux seance={detail} t={t} />
       <div style={{ fontSize: 12.5, color: 'var(--fg-muted)', margin: '10px 0' }}>
@@ -528,6 +566,7 @@ function Historique({ refreshKey, onChanged, t }) {
                   {s.statut !== 'cloturee' ? '' : s.document
                     ? <span style={{ color: s.document.status === 'approved' ? 'var(--success)' : 'var(--brand)', fontWeight: 600 }}>{t(DOC_STATUS[s.document.status] || 'En signature')}{s.document.versementA === 'dg' ? ` (${t('DG')})` : ''}</span>
                     : s.cumulee ? <span style={{ color: 'var(--fg-muted)' }}>{t('Cumulée')}</span>
+                    : s.gardeEnCaisse ? <span style={{ color: 'var(--fg-muted)' }} title={s.motifGarde || ''}>{t('Gardée en caisse')}</span>
                     : <span style={{ color: 'var(--warning)' }}>{t('À envoyer')}</span>}
                 </td>
               </tr>

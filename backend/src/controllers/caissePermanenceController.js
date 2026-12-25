@@ -17,6 +17,8 @@
 // 21/12/2026 : la caisse appartient au service Pharmacie, pas à celle qui l'a ouverte :
 // tout le personnel autorisé peut saisir, clôturer et envoyer la séance ouverte, et le
 // PDF envoyé en signature est visible par tout le service (visibilité « service »).
+// 26/12/2026 : les jours fériés cumulent comme un dimanche ; les autres jours de fête,
+// la pharmacie peut « garder en caisse » une séance clôturée (motif) au lieu de l'envoyer.
 import fs from 'fs/promises';
 import path from 'path';
 import { Op } from 'sequelize';
@@ -27,7 +29,7 @@ import { createCircuitSignedBySender } from '../utils/autoSignFirstStep.js';
 import { buildCaissePermanencePdf, permanenceSignatureLabels, seanceTitre } from '../utils/caissePermanencePdf.js';
 import { canAccessCaissePharmacie, CAISSE_CATEGORY, CAISSE_POSTE } from './caissePharmacieController.js';
 import {
-  TYPES, MODES, LIBELLES, periodeAt, cumulAutorise, seanceKey, nextSeance, seancesSautees,
+  TYPES, MODES, LIBELLES, periodeAt, cumulAutorise, cumulAutomatique, ferieDeFin, seanceKey, nextSeance, seancesSautees,
   totauxSeance, soldesCourants, totalBilletage, parseMontant,
 } from '../utils/caissePermanence.js';
 
@@ -83,6 +85,7 @@ function seanceJson(s, mouvements = null) {
     soldeTheorique: s.soldeTheorique == null ? null : Number(s.soldeTheorique),
     ecartCloture: s.ecartCloture == null ? null : Number(s.ecartCloture), noteCloture: s.noteCloture,
     ouverteAt: s.createdAt, clotureeAt: s.clotureeAt,
+    gardeEnCaisse: !!s.gardeEnCaisse, motifGarde: s.motifGarde || null, ferie: ferieDeFin(s),
   };
   if (mouvements) {
     const ordered = [...mouvements].sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
@@ -164,13 +167,16 @@ async function passation(tenantId, derniere) {
 }
 
 async function signatureInfo(req, s) {
-  if (s.statut !== 'cloturee') return { document: null, circuit: null, circuitDg: null, canSubmit: false, cumulee: false };
+  if (s.statut !== 'cloturee') return { document: null, circuit: null, circuitDg: null, canSubmit: false, cumulee: false, canGarder: false };
   const document = await seanceDocument(req.tenantId, s.id);
   // Espèces déjà reprises par la séance suivante (cumul du week-end) : rien à verser
   const cumulee = !document && !!(await CaisseSeance.findOne({ where: { tenantId: req.tenantId, precedenteId: s.id }, attributes: ['id'] }));
   const canSubmit = !document && !cumulee && (await canEditSeance(req));
   return {
     document, cumulee, canSubmit,
+    // Jour de fête en semaine : garder les espèces à la pharmacie (pas de cumul automatique)
+    cumulAuto: cumulAutomatique(s),
+    canGarder: canSubmit && !cumulAutomatique(s),
     // Montant proposé « laissé en caisse » : le week-end, l'argent reste à la pharmacie jusqu'au lundi
     resteParDefaut: canSubmit && cumulAutorise(s) ? Number(s.especesComptees) || 0 : 0,
     circuit: canSubmit ? await resolveCircuit(s, req.user) : null,
@@ -205,6 +211,11 @@ export const getEtat = guard(async (req, res) => {
       precedente: derniere ? { id: derniere.id, date: derniere.date, periode: derniere.periode, caissiereNom: derniere.caissiereNom } : null,
       aTransmettre: aTransmettre(derniere, pass),
       cumul: !!derniere && !pass.versee && !aTransmettre(derniere, pass),
+      // Pourquoi les espèces se cumulent : 'garde' (motif de la pharmacie), 'ferie' ou 'weekend'
+      motifCumul: !derniere || pass.versee ? null
+        : derniere.gardeEnCaisse && !cumulAutomatique(derniere) ? 'garde' : ferieDeFin(derniere) ? 'ferie' : 'weekend',
+      ferie: derniere ? ferieDeFin(derniere) : null,
+      motifGarde: derniere?.motifGarde || null,
     };
   }
   res.json({
@@ -436,6 +447,27 @@ export const soumettreSeance = guard(async (req, res) => {
       ? `Séance signée et envoyée à ${circuit.steps[1].holders.find((h) => h.id === circuit.steps[1].chosenId)?.name}.`
       : `Séance envoyée en signature : ${circuit.steps.map((st) => st.holders.find((h) => h.id === st.chosenId)?.name).join(' → ')}.`,
   });
+}, { write: true });
+
+// POST /api/caisse-pharmacie/permanence/seances/:id/garder { garder, motif }
+// Jour de fête en semaine (24/12, 31/12…) : la Caissière principale est absente, les
+// espèces restent à la pharmacie et passent à la séance suivante (cumul), sans envoi
+// en signature. C'est la dernière séance du cumul qui sera versée. Réversible tant
+// que la séance suivante n'est pas ouverte.
+export const garderEnCaisse = guard(async (req, res) => {
+  const s = await loadSeance(req, req.params.id);
+  if (s.statut !== 'cloturee') throw httpError(400, 'Clôturez la séance avant de la garder en caisse.');
+  if (!(await canEditSeance(req))) throw httpError(403, 'Seul le personnel de la pharmacie peut garder la séance en caisse.');
+  if (await seanceDocument(req.tenantId, s.id)) throw httpError(409, 'Cette séance est déjà envoyée en signature.');
+  if (await CaisseSeance.findOne({ where: { tenantId: req.tenantId, precedenteId: s.id }, attributes: ['id'] })) {
+    throw httpError(409, 'Les espèces de cette séance ont déjà été reprises par la séance suivante.');
+  }
+  const garder = req.body?.garder !== false;
+  const motif = clean(req.body?.motif, 300);
+  if (garder && (!motif || motif.length < 3)) throw httpError(400, 'Indiquez le motif (ex. « Noël, Caissière principale absente »).');
+  await s.update({ gardeEnCaisse: garder, motifGarde: garder ? motif : null });
+  audit(req, garder ? 'CAISSE_PERMANENCE_GARDE' : 'CAISSE_PERMANENCE_GARDE_ANNULEE', { seanceId: s.id, motif, especes: Number(s.especesComptees) || 0 });
+  res.json({ success: true, message: garder ? 'Espèces gardées en caisse : elles passent à la séance suivante.' : 'La séance est de nouveau à envoyer en signature.' });
 }, { write: true });
 
 // DELETE /api/caisse-pharmacie/permanence/seances/:id { motif } — administrateurs
