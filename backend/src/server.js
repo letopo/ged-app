@@ -85,6 +85,8 @@ import vehicleRoutes from './routes/vehicles.js';
 import { startVehicleAlertsScheduler } from './utils/vehicleAlerts.js';
 import { startCommandesAlertesScheduler } from './utils/commandesAlertes.js';
 import { startRappelsRHScheduler } from './utils/espaceRH.js';
+import { startRelancesDTScheduler } from './utils/dtRelances.js';
+import { rattraperCartesDT } from './utils/dtSuiviTechnique.js';
 import { startRecapEcheancesScheduler } from './utils/echeances.js';
 import { startServerHealthScheduler } from './utils/serverHealth.js';
 import onlyofficeRoutes from './routes/onlyoffice.js';
@@ -1032,6 +1034,9 @@ const startServer = async () => {
     startVehicleAlertsScheduler();
     startCommandesAlertesScheduler();
     startRappelsRHScheduler();
+    startRelancesDTScheduler();
+    // Suivi technique : cartes des demandes de travaux ouvertes remises à leur place
+    setTimeout(() => rattraperCartesDT().then(n => n && console.info(`[Suivi technique] ${n} carte(s) de demandes de travaux à jour`)), 2 * 60 * 1000);
     startRecapEcheancesScheduler();
     // Disque et sauvegardes : alertes e-mail aux superadministrateurs + mesure quotidienne
     startServerHealthScheduler();

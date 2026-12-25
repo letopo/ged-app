@@ -51,9 +51,12 @@ export async function expireOverdueWorkflows() {
       return { expired: 0, documentsReset: 0 };
     }
 
-    // Grouper par document pour traiter par document
+    // Grouper par document pour traiter par document.
+    // Les demandes de travaux n'expirent plus (25/12/2026) : elles sont relancées
+    // (utils/dtRelances.js) au lieu d'être remises en brouillon.
     const byDocument = {};
     for (const step of expiredSteps) {
+      if (step.document?.category === 'Demande de travaux') continue;
       const docId = step.documentId;
       if (!byDocument[docId]) byDocument[docId] = { doc: step.document, steps: [] };
       byDocument[docId].steps.push(step);

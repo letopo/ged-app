@@ -58,6 +58,10 @@ const MyTasks = () => {
   });
   const [submittingDB, setSubmittingDB] = useState(false);
   
+  // Demande de travaux mise en attente avec son motif (25/12/2026) : la carte du
+  // Suivi technique passe dans « Bloqué ».
+  const [blocage, setBlocage] = useState(null); // { motif, precision, reprisePrevue } quand le formulaire est ouvert
+  const [reprise, setReprise] = useState(null);
   const [showFicheSuivi, setShowFicheSuivi] = useState(false);
   const [ficheSuiviData, setFicheSuiviData] = useState({
     date: new Date().toLocaleDateString('fr-FR'),
@@ -297,6 +301,50 @@ const MyTasks = () => {
   }, [filter, serviceFilter, tasks, sortConfig]);
 
   const isWorkRequest = (task) => task.document?.category === 'Demande de travaux';
+  const MOTIFS_BLOCAGE = [
+    ['piece', t('En attente de pièce détachée')],
+    ['achat', t('En attente de devis ou d’achat')],
+    ['prestataire', t('En attente d’un prestataire extérieur')],
+    ['service', t('En attente du service demandeur')],
+    ['reforme', t('Appareil à réformer (décision de la direction)')],
+    ['autre', t('Autre (à préciser)')],
+  ];
+  const libelleMotif = (code) => (MOTIFS_BLOCAGE.find(([c]) => c === code)?.[1])
+    || ({ fiche: t('Fiche de suivi d’équipement en cours'), besoin: t('Demande de besoin en cours') })[code] || code;
+
+  const handleMettreEnAttente = async () => {
+    if (!blocage?.motif) { toast.error(t('Choisissez le motif de la mise en attente.')); return; }
+    if (blocage.motif === 'autre' && !blocage.precision?.trim()) { toast.error(t('Précisez la raison.')); return; }
+    setActionLoading('blocage');
+    try {
+      await workflowAPI.validateTask(taskToProcess.id, {
+        status: 'en_pause', validationType: 'pause',
+        comment: blocage.precision || libelleMotif(blocage.motif),
+        blocage: { motif: blocage.motif, precision: blocage.precision || null, reprisePrevue: blocage.reprisePrevue || null },
+      });
+      toast.success(t('Demande mise en attente. Elle est dans « Bloqué » du Suivi technique.'));
+      setBlocage(null);
+      setTaskToProcess(null);
+      await loadTasks();
+    } catch (err) {
+      toast.error(err.response?.data?.message || t('Impossible de mettre la demande en attente.'));
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  const handleReprendre = async (task) => {
+    setReprise(task.id);
+    try {
+      const { data } = await workflowAPI.reprendreTache(task.id);
+      toast.success(data?.message || t('Demande reprise.'));
+      await loadTasks();
+    } catch (err) {
+      toast.error(err.response?.data?.message || t('Impossible de reprendre cette demande.'));
+    } finally {
+      setReprise(null);
+    }
+  };
   // Biomédical / Moyens Généraux reconnus par le service de la demande (23/12/2026),
   // plus par l'adresse du compte du service : tous les membres ont les options
   // (fiche de suivi d'équipements, demande de besoin). L'adresse reste reconnue
@@ -418,6 +466,7 @@ const MyTasks = () => {
   };
 
   const closeProcessingModal = () => {
+    setBlocage(null);
     setTaskToProcess(null);
     setComment('');
     setRemplacantName(''); // ✅ AJOUT : Reset du champ
@@ -1071,6 +1120,13 @@ const MyTasks = () => {
                           {needsPieceDeCaisse(task) && (
                             <span className="ged-badge ged-badge-warning" style={{ fontSize: 10 }}>{t('Pièce de caisse')}</span>
                           )}
+                          {task.status === 'en_pause' && task.document?.metadata?.blocage?.motif && (
+                            <span className="ged-badge ged-badge-warning" style={{ fontSize: 10 }}
+                              title={task.document.metadata.blocage.precision || ''}>
+                              ⏸ {libelleMotif(task.document.metadata.blocage.motif)}
+                              {task.document.metadata.blocage.reprisePrevue && ` · ${t('reprise le {{date}}', { date: new Date(`${task.document.metadata.blocage.reprisePrevue}T00:00:00`).toLocaleDateString('fr-FR') })}`}
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="mt-td-type" style={tdStyle}>
@@ -1109,6 +1165,17 @@ const MyTasks = () => {
                               : t('La demande passe dans vos tâches ; vos collègues verront qu’elle est en cours chez vous')}>
                               <CheckCircle size={12} />
                               {task.priseParCollegue ? t('Reprendre') : t('Je la prends')}
+                            </button>
+                          ) : task.status === 'en_pause' && isWorkRequest(task) ? (
+                            <button className="mt-process-btn" disabled={reprise === task.id} onClick={() => handleReprendre(task)} style={{
+                              display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5,
+                              padding: '5px 12px', borderRadius: 'var(--radius-2)',
+                              background: 'var(--brand)', color: '#fff', border: 'none',
+                              cursor: reprise === task.id ? 'wait' : 'pointer',
+                              fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap',
+                            }} title={t('Le blocage est levé : la demande revient dans vos tâches à traiter')}>
+                              <CheckCircle size={12} />
+                              {t('Reprendre')}
                             </button>
                           ) : !task.priseParCollegue && (task.status === 'pending' || isBypassable) && (
                             <button className="mt-process-btn" onClick={() => openProcessingModal(task)} style={{
@@ -1403,6 +1470,44 @@ const MyTasks = () => {
                         <p style={{ fontSize: 12, color: 'var(--fg-muted)', paddingLeft: 12, margin: 0 }}>
                           {t('La DT sera mise en pause. Vous pourrez ensuite initier une DB si nécessaire.')}
                         </p>
+                      </>
+                    )}
+
+                    {isWorkRequest(taskToProcess) && taskToProcess.poolServiceId && taskToProcess.status === 'pending' && (
+                      <>
+                        <div style={{ borderTop: '1px solid var(--border)', margin: '8px 0' }} />
+                        {!blocage ? (
+                          <button
+                            onClick={() => setBlocage({ motif: '', precision: '', reprisePrevue: '' })}
+                            style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 12, padding: 12, background: 'rgba(245,158,11,0.06)', border: '1px solid rgba(245,158,11,0.35)', borderRadius: 'var(--radius-3)', cursor: 'pointer', textAlign: 'left' }}
+                          >
+                            <AlertCircle size={16} style={{ color: '#d97706' }} />
+                            <span style={{ fontSize: 13, color: '#92400e' }}>{t('Mettre en attente (bloquée)')}</span>
+                          </button>
+                        ) : (
+                          <div style={{ padding: 12, border: '1px solid rgba(245,158,11,0.45)', borderRadius: 'var(--radius-3)', background: 'rgba(245,158,11,0.05)', display: 'grid', gap: 8 }}>
+                            <label style={{ fontSize: 12, fontWeight: 600, color: '#92400e' }}>{t('Pourquoi la demande est-elle bloquée ?')}</label>
+                            <select style={{ width: '100%', padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 'var(--radius-2)', background: 'var(--bg-surface, #fff)', color: 'var(--fg)', fontSize: 13, boxSizing: 'border-box' }} value={blocage.motif} onChange={e => setBlocage(b => ({ ...b, motif: e.target.value }))}>
+                              <option value="">{t('— Choisir le motif —')}</option>
+                              {MOTIFS_BLOCAGE.map(([c, l]) => <option key={c} value={c}>{l}</option>)}
+                            </select>
+                            <textarea style={{ width: '100%', padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 'var(--radius-2)', background: 'var(--bg-surface, #fff)', color: 'var(--fg)', fontSize: 13, boxSizing: 'border-box' }} rows={2} maxLength={300}
+                              placeholder={blocage.motif === 'autre' ? t('Précisez la raison (obligatoire)') : t('Précision (facultatif) : référence de la pièce, prestataire…')}
+                              value={blocage.precision} onChange={e => setBlocage(b => ({ ...b, precision: e.target.value }))} />
+                            <label style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
+                              {t('Reprise prévue le (facultatif) : un rappel vous sera envoyé ce jour-là')}
+                              <input type="date" style={{ width: '100%', marginTop: 4, padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 'var(--radius-2)', background: 'var(--bg-surface, #fff)', color: 'var(--fg)', fontSize: 13, boxSizing: 'border-box' }} value={blocage.reprisePrevue}
+                                min={new Date().toISOString().slice(0, 10)}
+                                onChange={e => setBlocage(b => ({ ...b, reprisePrevue: e.target.value }))} />
+                            </label>
+                            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                              <button style={{ padding: '7px 14px', borderRadius: 'var(--radius-2)', border: '1px solid var(--border)', background: 'transparent', color: 'var(--fg)', fontSize: 13, cursor: 'pointer' }} onClick={() => setBlocage(null)} disabled={actionLoading === 'blocage'}>{t('Annuler')}</button>
+                              <button style={{ padding: '7px 14px', borderRadius: 'var(--radius-2)', border: 'none', background: '#d97706', color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={handleMettreEnAttente} disabled={actionLoading === 'blocage'}>
+                                {actionLoading === 'blocage' ? <Loader size={14} className="animate-spin" /> : t('Mettre en attente')}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </>
                     )}
                   </>
