@@ -2120,6 +2120,18 @@ const RELEASE_NOTES = [
       'Rien n’est supprimé : les documents déposés restent dans la GED (ceux qui ont été signés, dans les Archives). Le module peut être rallumé dans Paramètres › Modules, puis repensé selon les besoins.',
     ],
   },
+  {
+    id: '2026-12-25-dt-biomedical-sans-pharmacie',
+    date: '2026-12-25',
+    target: '/create-work-request',
+    access: (user) => hasModule(user, 'travaux'),
+    title: 'Demandes de travaux Biomédical : la Pharmacie ne signe plus',
+    items: [
+      'Une demande de travaux Biomédical passe maintenant par deux étapes : le chef de service demandeur, puis le service Biomédical.',
+      'Le chef de service de la Pharmacie la reçoit pour information, dans l’onglet « Reçus » des Documents, sans rien avoir à signer.',
+      'Les demandes déjà envoyées gardent leur circuit d’origine.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

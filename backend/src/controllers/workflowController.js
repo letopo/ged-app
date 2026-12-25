@@ -29,6 +29,7 @@ import { centeredStampRect } from '../utils/stampSize.js';
 import { getTenantSettings } from '../utils/tenantSettings.js';
 import { BPC_CATEGORY, BPC_STEP_ZONES, BPC_RH_STEP, sanitizeRhFields, drawRhFields } from '../utils/bonPriseEnCharge.js';
 import { sendBpcToAccueil } from './documentTransmissionController.js';
+import { transmettreCopieInformation } from '../utils/dtCopieInformation.js';
 import { isPoolMember, notifyStep, takeablePoolTasks, poolMembers, motifIndisponible } from '../utils/workflowPool.js';
 import { Service } from '../models/index.js';
 
@@ -276,6 +277,10 @@ export const createWorkflow = async (req, res) => {
     } catch (labelErr) {
       console.error('⚠️ Titres des signataires non inscrits :', labelErr.message);
     }
+
+    // Demande de travaux Biomédical : copie pour information au chef de la
+    // Pharmacie, qui ne signe plus (25/12/2026). Ne bloque jamais la soumission.
+    await transmettreCopieInformation(document, req.user.id);
 
     const workflowsWithValidators = await Workflow.findAll({
       where: { documentId },
