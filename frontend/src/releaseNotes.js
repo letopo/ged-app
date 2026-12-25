@@ -2132,6 +2132,19 @@ const RELEASE_NOTES = [
       'Les demandes déjà envoyées gardent leur circuit d’origine.',
     ],
   },
+  {
+    id: '2026-12-25-dt-suivi-technique-auto',
+    date: '2026-12-25',
+    target: '/my-tasks',
+    access: (user) => hasModule(user, 'travaux'),
+    title: 'Demandes de travaux : relances et Suivi technique automatique',
+    items: [
+      'Une demande de travaux n’expire plus au bout de 7 jours. Elle est relancée chaque matin tous les 2 jours, au service s’il ne l’a pas encore prise, sinon à la personne qui la traite. Après 7 jours, l’auteur de la demande est aussi prévenu.',
+      'Biomédical : la carte du Suivi technique se déplace toute seule. Elle est dans « À faire » quand la demande arrive au service, dans « En cours » dès que quelqu’un clique « Je la prends », dans « Bloqué » quand elle est mise en attente, et dans « Terminé » quand l’étape du service est validée.',
+      'Nouveau dans « Traiter » : « Mettre en attente (bloquée) », avec un motif obligatoire (pièce détachée, devis ou achat, prestataire, service demandeur, appareil à réformer, autre), une précision et une date de reprise prévue. Un rappel est envoyé à cette date.',
+      'Une demande en attente se reprend avec le bouton « Reprendre » de « Mes tâches » : elle revient dans « En cours ».',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

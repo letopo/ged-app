@@ -30,6 +30,7 @@ import { getTenantSettings } from '../utils/tenantSettings.js';
 import { BPC_CATEGORY, BPC_STEP_ZONES, BPC_RH_STEP, sanitizeRhFields, drawRhFields } from '../utils/bonPriseEnCharge.js';
 import { sendBpcToAccueil } from './documentTransmissionController.js';
 import { transmettreCopieInformation } from '../utils/dtCopieInformation.js';
+import { majCarteDT, MOTIFS_BLOCAGE, texteBlocage } from '../utils/dtSuiviTechnique.js';
 import { isPoolMember, notifyStep, takeablePoolTasks, poolMembers, motifIndisponible } from '../utils/workflowPool.js';
 import { Service } from '../models/index.js';
 
@@ -281,6 +282,8 @@ export const createWorkflow = async (req, res) => {
     // Demande de travaux Biomédical : copie pour information au chef de la
     // Pharmacie, qui ne signe plus (25/12/2026). Ne bloque jamais la soumission.
     await transmettreCopieInformation(document, req.user.id);
+    // Suivi technique : la carte suit l'étape du service (« À faire » à l'arrivée)
+    majCarteDT(document.id);
 
     const workflowsWithValidators = await Workflow.findAll({
       where: { documentId },
@@ -552,7 +555,10 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
         deadlineAt: await computeDeadline(),
       }, { transaction });
       
-      await workRequest.update({ status: 'in_progress' }, { transaction });
+      await workRequest.update({
+        status: 'in_progress',
+        metadata: { ...(workRequest.metadata || {}), blocage: null },
+      }, { transaction });
       
       const nextValidator = await User.findByPk(pausedWorkflow.validatorId, { transaction });
       if (nextValidator?.email) {
@@ -763,10 +769,32 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
 
       // --- MISE EN PAUSE ---
       if (validationType === 'pause') {
-        await task.update({ status: 'en_pause', comment, validatedAt: new Date() }, { transaction: t });
+        // Demande de travaux (25/12/2026) : une mise en attente porte un motif
+        // (liste MOTIFS_BLOCAGE), une précision et une date de reprise prévue.
+        let blocage = null;
+        if (document.category === 'Demande de travaux') {
+          const b = req.body.blocage || {};
+          const txt = String(comment || '');
+          let motif = MOTIFS_BLOCAGE[b.motif] ? b.motif
+            : /fiche de suivi/i.test(txt) ? 'fiche' : /demande de besoin/i.test(txt) ? 'besoin' : 'autre';
+          const precision = String(b.precision || (motif === 'autre' ? txt : '') || '').trim().slice(0, 300) || null;
+          const reprisePrevue = /^\d{4}-\d{2}-\d{2}$/.test(String(b.reprisePrevue || '')) ? b.reprisePrevue : null;
+          if (b.motif && !MOTIFS_BLOCAGE[b.motif]) motif = 'autre';
+          if (motif === 'autre' && !precision) {
+            await t.rollback();
+            return res.status(400).json({ success: false, message: 'Précisez la raison de la mise en attente.' });
+          }
+          blocage = { motif, precision, reprisePrevue, depuis: new Date().toISOString(), par: userId };
+          await document.update({
+            metadata: { ...(document.metadata || {}), blocage, blocages: [...(document.metadata?.blocages || []), blocage] },
+          }, { transaction: t });
+        }
+        const commentPause = blocage ? `⏸ ${texteBlocage(blocage)}` : comment;
+        await task.update({ status: 'en_pause', comment: commentPause, validatedAt: new Date() }, { transaction: t });
         await document.update({ status: 'en_attente_dependance' }, { transaction: t });
         await t.commit();
-        postDocumentEvent(document.id, `⏸ ${personName(req.user)} a mis sa validation en pause${comment ? ` — « ${String(comment).slice(0, 300)} »` : '.'}`);
+        postDocumentEvent(document.id, `⏸ ${personName(req.user)} a mis sa validation en pause${commentPause ? ` — « ${String(commentPause).slice(0, 300)} »` : '.'}`);
+        majCarteDT(document.id, { auteurId: userId });
         return res.json({ success: true, message: 'Tâche mise en pause.' });
       }
 
@@ -1121,6 +1149,10 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
 
       await t.commit();
 
+      // Suivi technique : carte de la demande (et de la demande reprise par une fiche validée)
+      majCarteDT(document.id, { auteurId: userId });
+      if (document.metadata?.linkedWorkRequestId) majCarteDT(document.metadata.linkedWorkRequestId, { auteurId: userId });
+
       if (['approved', 'rejected'].includes(effectiveStatus)) {
         postValidationEvent(document, req.user, { status: effectiveStatus, validationType, step: task.step, comment }).catch(() => {});
       }
@@ -1447,6 +1479,7 @@ export const bulkValidateTask = async (req, res) => {
 
     await t.commit();
 
+    for (const ev of chatEvents) majCarteDT(ev.document.id, { auteurId: userId });
     for (const ev of chatEvents) {
       postValidationEvent(ev.document, req.user, { status: ev.status, validationType: null, step: ev.step, comment: ev.comment }).catch(() => {});
     }
@@ -1546,6 +1579,7 @@ export const prendreTache = async (req, res) => {
       ? `🔁 ${qui} a repris la demande pour ${service} (${task.validator ? personName(task.validator) : 'le collègue'} ${reprise === 'permission' ? 'en permission' : 'absent'}).`
       : `🙋 ${qui} a pris en charge la demande pour ${service}.`;
     postDocumentEvent(task.documentId, evenement);
+    majCarteDT(task.documentId, { auteurId: req.user.id }); // Suivi technique → « En cours »
     const { AuditLog } = await import('../models/index.js');
     AuditLog.log(req, 'PRISE_EN_CHARGE', 'workflow', task.id, {
       documentId: task.documentId, documentTitle: task.document?.title, service, ancienValidateurId: ancien,
@@ -1566,6 +1600,44 @@ export const prendreTache = async (req, res) => {
       : `Demande prise en charge pour ${service}. Vos collègues voient qu’elle est en cours chez vous.` });
   } catch (error) {
     console.error('❌ Prise en charge :', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur.' });
+  }
+};
+
+// ─── Reprise d'une demande mise en attente (25/12/2026) ─────────────────────
+// La personne qui l'a mise en attente (ou un membre du service visé) la reprend :
+// l'étape repasse « à traiter », le motif de blocage est clos, la carte du Suivi
+// technique revient dans « En cours ». Ne dépend plus de la validation d'une fiche.
+export const reprendreApresBlocage = async (req, res) => {
+  try {
+    const task = await Workflow.findByPk(req.params.taskId, { include: [{ model: Document, as: 'document' }] });
+    if (!task || task.tenantId !== req.tenantId) return res.status(404).json({ success: false, message: 'Tâche introuvable.' });
+    if (task.status !== 'en_pause') return res.status(409).json({ success: false, message: 'Cette demande n’est pas en attente.' });
+    const membre = task.poolServiceId ? await isPoolMember(req.user.id, task.poolServiceId) : false;
+    if (task.validatorId !== req.user.id && !membre) {
+      return res.status(403).json({ success: false, message: 'Seul le service qui traite la demande peut la reprendre.' });
+    }
+    const document = task.document;
+    const now = new Date();
+    const blocages = [...(document.metadata?.blocages || [])];
+    if (blocages.length && !blocages[blocages.length - 1].fin) blocages[blocages.length - 1] = { ...blocages[blocages.length - 1], fin: now.toISOString() };
+    await sequelize.transaction(async (t) => {
+      await task.update({
+        status: 'pending',
+        comment: `▶ Reprise par ${personName(req.user)}`,
+        validatedAt: null,
+        assignedAt: now,
+        deadlineAt: await computeDeadline(),
+        ...(task.validatorId !== req.user.id ? { validatorId: req.user.id, isSubstituted: false, originalValidatorId: null } : {}),
+        prisEnChargeAt: task.validatorId !== req.user.id || !task.prisEnChargeAt ? now : task.prisEnChargeAt,
+      }, { transaction: t });
+      await document.update({ status: 'in_progress', metadata: { ...(document.metadata || {}), blocage: null, blocages } }, { transaction: t });
+    });
+    postDocumentEvent(document.id, `▶ ${personName(req.user)} a repris la demande.`);
+    majCarteDT(document.id, { auteurId: req.user.id });
+    res.json({ success: true, message: 'Demande reprise : elle est de nouveau dans vos tâches à traiter.' });
+  } catch (error) {
+    console.error('❌ Reprise après blocage :', error);
     res.status(500).json({ success: false, message: 'Erreur serveur.' });
   }
 };
