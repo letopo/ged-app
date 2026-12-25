@@ -17,6 +17,8 @@ import { getIO } from './socketManager.js';
 // Type de la demande (metadata.type) → tableau du Suivi technique tenu automatiquement
 export const TABLEAUX_AUTO = {
   Biomedical: 'Biomedical',
+  MG: 'MG',
+  Informatique: 'Informatique',
 };
 
 // Motifs de mise en attente d'une demande de travaux (un seul choix, obligatoire)

@@ -8,9 +8,11 @@ const t0 = '2026-12-20T08:00:00Z';
 const chef = (status) => ({ step: 1, status, poolServiceId: null, createdAt: t0 });
 const service = (status, extra = {}) => ({ step: 2, status, poolServiceId: 'svc', validatorId: 'u1', createdAt: t0, ...extra });
 
-test('seules les demandes de travaux Biomédical ont une carte automatique', () => {
+test('les demandes de travaux des trois services ont une carte automatique', () => {
   assert.equal(tableauPourDT({ category: 'Demande de travaux', metadata: { type: 'Biomedical' } }), 'Biomedical');
-  assert.equal(tableauPourDT({ category: 'Demande de travaux', metadata: { type: 'MG' } }), null);
+  assert.equal(tableauPourDT({ category: 'Demande de travaux', metadata: { type: 'MG' } }), 'MG');
+  assert.equal(tableauPourDT({ category: 'Demande de travaux', metadata: { type: 'Informatique' } }), 'Informatique');
+  assert.equal(tableauPourDT({ category: 'Demande de travaux', metadata: {} }), null);
   assert.equal(tableauPourDT({ category: 'Demande d’achat', metadata: { type: 'Biomedical' } }), null);
 });
 
