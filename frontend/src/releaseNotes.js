@@ -2197,6 +2197,18 @@ const RELEASE_NOTES = [
       'Aussi : les motifs de blocage, le travail par technicien, la liste des demandes en retard et les services qui demandent le plus.',
     ],
   },
+  {
+    id: '2026-12-26-caisse-permanence-jours-de-fete',
+    date: '2026-12-26',
+    target: '/caisse-pharmacie',
+    title: 'Caisse de permanence : cumul les jours de fête',
+    access: (user) => user?.role === 'superadmin' || !!user?.canSeeCaissePharmacie,
+    items: [
+      'Les jours fériés (Noël, 1er janvier, 20 mai…) comptent comme un dimanche : les espèces se cumulent jusqu’au retour de la Caissière, sans envoi en signature.',
+      'Les autres jours de fête (24 ou 31 décembre, fermeture exceptionnelle) : ouvrez la séance clôturée et choisissez « Garder en caisse », avec un motif. Les espèces passent à la séance suivante.',
+      'Tant que la séance suivante n’est pas ouverte, le choix peut être annulé pour envoyer la séance en signature.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

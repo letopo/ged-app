@@ -6,6 +6,8 @@
 //    tiroir, comptées à la clôture et remises à la caissière suivante.
 //  - Les sorties (pass remboursés, pièces de caisse, versement DG…) sont en espèces.
 
+import { isHoliday } from './cameroonHolidays.js';
+
 export const JOUR_DEBUT = 7 * 60;          // 7 h 00
 export const NUIT_DEBUT = 16 * 60 + 30;     // 16 h 30
 export const TZ_OFFSET_MIN = 60;            // Douala, UTC+1 sans heure d'été
@@ -44,13 +46,33 @@ export const nextSeance = (s) => (s.periode === 'jour' ? { date: s.date, periode
  * cumulent jusqu'au lundi (sauf si la caisse est arrêtée avec la DG). La nuit du
  * dimanche se termine le lundi à 7 h : elle est versée à la Caissière.
  * En semaine, une séance doit être envoyée en signature (versée) avant la suivante.
+ * 26/12/2026 : un jour férié officiel compte comme un dimanche (la nuit qui le
+ * précède et ses séances cumulent). Les autres jours de fête (24/12, 31/12…), la
+ * pharmacie « garde en caisse » la séance, avec un motif (s.gardeEnCaisse).
+ * Règle : une séance cumule si elle se termine un jour où la Caissière principale
+ * ne travaille pas (samedi, dimanche, jour férié).
  */
+export function jourChome(iso) {
+  const d = new Date(`${iso}T00:00:00Z`);
+  const jour = d.getUTCDay(); // 0 = dimanche, 6 = samedi
+  if (jour === 0 || jour === 6) return true;
+  return !!isHoliday(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+
+/** Jour où la séance se termine : le soir même (jour), le lendemain à 7 h (nuit). */
+export const finSeance = (s) => (s.periode === 'nuit' ? addDays(s.date, 1) : s.date);
+
+/** Cumul automatique (week-end, jour férié), sans tenir compte du choix de la pharmacie. */
+export const cumulAutomatique = (s) => jourChome(finSeance(s));
+
 export function cumulAutorise(s) {
-  const jour = new Date(`${s.date}T00:00:00Z`).getUTCDay(); // 0 = dimanche, 5 = vendredi, 6 = samedi
-  if (jour === 5) return s.periode === 'nuit';
-  if (jour === 6) return true;
-  if (jour === 0) return s.periode === 'jour';
-  return false;
+  return !!s.gardeEnCaisse || cumulAutomatique(s);
+}
+
+/** Libellé du jour férié où se termine la séance (null sinon). */
+export function ferieDeFin(s) {
+  const d = new Date(`${finSeance(s)}T00:00:00Z`);
+  return isHoliday(new Date(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()))?.name || null;
 }
 
 /** Nombre de séances sautées entre deux séances (0 = consécutives). */
