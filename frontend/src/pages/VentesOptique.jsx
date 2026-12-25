@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { Loader, RefreshCw, Download, Glasses } from 'lucide-react';
 import { ventesOptiqueAPI } from '../services/phpService';
-import { fmt, errMsg, input, btn, card, th, td, num, small } from './BrouillardCaisse';
+import { fmt, errMsg, input, btn, card, th, td, num, small, pageStyle, Chargement } from './BrouillardCaisse';
 
 const GROUPES = ['PHP', 'Personnel HSJM', 'Autres'];
 const LIB = { PHP: 'PHP', 'Personnel HSJM': 'Personnel HSJM', Autres: 'Autres payeurs' };
@@ -185,7 +185,7 @@ export default function VentesOptique() {
   const blVieux = d ? d.blEnAttente.ages.slice(2).reduce((s, a) => s + a.montant, 0) : 0;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 1220, margin: '0 auto', width: '100%' }}>
+    <div className="animate-pageFade" style={pageStyle(1220)}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0, fontSize: 20, display: 'flex', alignItems: 'center', gap: 8 }}><Glasses size={20} />{t('Ventes d’optique')}</h1>
         <span style={{ flex: 1 }} />
@@ -207,7 +207,7 @@ export default function VentesOptique() {
       </div>
 
       {erreur && <div style={{ ...card, color: 'var(--danger)', fontSize: 13 }}>{erreur}</div>}
-      {loading && !d && <div style={small}><Loader size={14} className="animate-spin" /> {t('Lecture de Sage…')}</div>}
+      {loading && !d && <Chargement texte={t('Lecture de Sage…')} />}
 
       {d && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, opacity: loading ? 0.55 : 1 }}>
