@@ -4,7 +4,8 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import BpcCompletionForm, { BPC_CATEGORY } from './BpcCompletionForm';
 import ReactDOM from 'react-dom';
-import { workflowAPI, listsAPI, documentsAPI, missionMealAPI } from '../services/api';
+import { workflowAPI, listsAPI, documentsAPI, missionMealAPI, commandesAPI } from '../services/api';
+import { hasModule } from '../utils/modules';
 import { useAuth } from '../contexts/AuthContext';
 import DocumentViewer from './DocumentViewer';
 import WorkflowProgress from './WorkflowProgress';
@@ -62,6 +63,21 @@ const MyTasks = () => {
   // Suivi technique passe dans « Bloqué ».
   const [blocage, setBlocage] = useState(null); // { motif, precision, reprisePrevue } quand le formulaire est ouvert
   const [reprise, setReprise] = useState(null);
+  // Commandes ouvertes du suivi du service, proposées pour un blocage « pièce / achat / prestataire »
+  const [commandesOuvertes, setCommandesOuvertes] = useState(null); // null = pas d'accès / pas chargé
+  const MOTIFS_COMMANDE = ['piece', 'achat', 'prestataire'];
+  const serviceBlocage = blocage ? taskToProcess?.poolServiceId : null;
+  useEffect(() => {
+    if (!serviceBlocage || !hasModule(user, 'commandes')) { setCommandesOuvertes(null); return; }
+    let actif = true;
+    commandesAPI.liste(serviceBlocage)
+      .then(({ data }) => {
+        if (!actif) return;
+        setCommandesOuvertes((data?.commandes || []).filter(c => !['Reçue', 'Annulée'].includes(c.statut)));
+      })
+      .catch(() => actif && setCommandesOuvertes(null));
+    return () => { actif = false; };
+  }, [serviceBlocage]);
   const [showFicheSuivi, setShowFicheSuivi] = useState(false);
   const [ficheSuiviData, setFicheSuiviData] = useState({
     date: new Date().toLocaleDateString('fr-FR'),
@@ -320,9 +336,14 @@ const MyTasks = () => {
       await workflowAPI.validateTask(taskToProcess.id, {
         status: 'en_pause', validationType: 'pause',
         comment: blocage.precision || libelleMotif(blocage.motif),
-        blocage: { motif: blocage.motif, precision: blocage.precision || null, reprisePrevue: blocage.reprisePrevue || null },
+        blocage: {
+          motif: blocage.motif, precision: blocage.precision || null, reprisePrevue: blocage.reprisePrevue || null,
+          commandeId: MOTIFS_COMMANDE.includes(blocage.motif) ? (blocage.commandeId || null) : null,
+        },
       });
-      toast.success(t('Demande mise en attente. Elle est dans « Bloqué » du Suivi technique.'));
+      toast.success(blocage.commandeId && MOTIFS_COMMANDE.includes(blocage.motif)
+        ? t('Demande mise en attente de la commande : elle reprendra toute seule à sa réception.')
+        : t('Demande mise en attente. Elle est dans « Bloqué » du Suivi technique.'));
       setBlocage(null);
       setTaskToProcess(null);
       await loadTasks();
@@ -1124,6 +1145,7 @@ const MyTasks = () => {
                             <span className="ged-badge ged-badge-warning" style={{ fontSize: 10 }}
                               title={task.document.metadata.blocage.precision || ''}>
                               ⏸ {libelleMotif(task.document.metadata.blocage.motif)}
+                              {task.document.metadata.blocage.commandeNumero && ` · ${t('commande {{n}}', { n: task.document.metadata.blocage.commandeNumero })}`}
                               {task.document.metadata.blocage.reprisePrevue && ` · ${t('reprise le {{date}}', { date: new Date(`${task.document.metadata.blocage.reprisePrevue}T00:00:00`).toLocaleDateString('fr-FR') })}`}
                             </span>
                           )}
@@ -1494,6 +1516,20 @@ const MyTasks = () => {
                             <textarea style={{ width: '100%', padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 'var(--radius-2)', background: 'var(--bg-surface, #fff)', color: 'var(--fg)', fontSize: 13, boxSizing: 'border-box' }} rows={2} maxLength={300}
                               placeholder={blocage.motif === 'autre' ? t('Précisez la raison (obligatoire)') : t('Précision (facultatif) : référence de la pièce, prestataire…')}
                               value={blocage.precision} onChange={e => setBlocage(b => ({ ...b, precision: e.target.value }))} />
+                            {MOTIFS_COMMANDE.includes(blocage.motif) && commandesOuvertes && (
+                              <label style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
+                                {t('Commande fournisseur attendue (facultatif) : la demande reprendra toute seule quand elle sera reçue')}
+                                <select style={{ width: '100%', marginTop: 4, padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 'var(--radius-2)', background: 'var(--bg-surface, #fff)', color: 'var(--fg)', fontSize: 13, boxSizing: 'border-box' }}
+                                  value={blocage.commandeId || ''} onChange={e => setBlocage(b => ({ ...b, commandeId: e.target.value }))}>
+                                  <option value="">{commandesOuvertes.length ? t('— Aucune commande —') : t('Aucune commande en cours dans le suivi du service')}</option>
+                                  {commandesOuvertes.map(c => (
+                                    <option key={c.id} value={c.id}>
+                                      {[c.numero, c.fournisseur?.nom, c.lignes?.[0]?.designation, c.statut].filter(Boolean).join(' · ').slice(0, 120)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
                             <label style={{ fontSize: 12, color: 'var(--fg-muted)' }}>
                               {t('Reprise prévue le (facultatif) : un rappel vous sera envoyé ce jour-là')}
                               <input type="date" style={{ width: '100%', marginTop: 4, padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 'var(--radius-2)', background: 'var(--bg-surface, #fff)', color: 'var(--fg)', fontSize: 13, boxSizing: 'border-box' }} value={blocage.reprisePrevue}
