@@ -17,6 +17,7 @@ import { poolMembers } from './workflowPool.js';
 import { sendPushNotification } from '../services/pushNotificationService.js';
 import { sendNotificationEmail } from './mailer.js';
 import { MOTIFS_BLOCAGE } from './dtSuiviTechnique.js';
+import { suivreConfirmations } from './dtIntervention.js';
 
 export const JOURS_AVANT_RELANCE = 2; // première relance, puis intervalle entre deux relances
 export const JOURS_AVANT_AUTEUR = 7;  // à partir de là, l'auteur est aussi prévenu
@@ -115,7 +116,9 @@ export async function runRelancesDT({ forcer = false } = {}) {
       if (!(await isModuleActive(t.id, 'travaux'))) continue;
       const n = await tenantNamespace.runPromise(async () => {
         tenantNamespace.set('tenantId', t.id);
-        return relancerTenant(t.id);
+        // Confirmation des travaux : rappel à 3 jours, acceptée d'office à 7
+        const c = await suivreConfirmations(t.id).catch((e) => { console.warn('[Demandes de travaux] confirmations :', e.message); return 0; });
+        return (await relancerTenant(t.id)) + c;
       }).catch((e) => { console.warn('[Demandes de travaux] relances :', e.message); return 0; });
       if (n) console.info(`[Demandes de travaux] ${n} relance(s) envoyée(s)`);
       total += n;

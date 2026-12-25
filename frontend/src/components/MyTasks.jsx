@@ -6,6 +6,8 @@ import BpcCompletionForm, { BPC_CATEGORY } from './BpcCompletionForm';
 import ReactDOM from 'react-dom';
 import { workflowAPI, listsAPI, documentsAPI, missionMealAPI, commandesAPI } from '../services/api';
 import { hasModule } from '../utils/modules';
+import RapportIntervention, { rapportVide, rapportPourEnvoi } from './dt/RapportIntervention';
+import ConfirmationsDT from './dt/ConfirmationsDT';
 import { useAuth } from '../contexts/AuthContext';
 import DocumentViewer from './DocumentViewer';
 import WorkflowProgress from './WorkflowProgress';
@@ -63,6 +65,9 @@ const MyTasks = () => {
   // Suivi technique passe dans « Bloqué ».
   const [blocage, setBlocage] = useState(null); // { motif, precision, reprisePrevue } quand le formulaire est ouvert
   const [reprise, setReprise] = useState(null);
+  // Rapport d'intervention exigé pour valider l'étape du service technique (25/12/2026)
+  const [rapportDT, setRapportDT] = useState(rapportVide());
+  const besoinRapport = (task) => task?.document?.category === 'Demande de travaux' && !!task?.poolServiceId && task?.status === 'pending';
   // Commandes ouvertes du suivi du service, proposées pour un blocage « pièce / achat / prestataire »
   const [commandesOuvertes, setCommandesOuvertes] = useState(null); // null = pas d'accès / pas chargé
   const MOTIFS_COMMANDE = ['piece', 'achat', 'prestataire'];
@@ -432,6 +437,7 @@ const MyTasks = () => {
 
   const openProcessingModal = async (task) => {
     setTaskToProcess(task);
+    setRapportDT(rapportVide());
     // Charger les workflows du document à la demande (lazy) pour WorkflowProgress
     // On évite ainsi de les inclure dans chaque tâche de la liste
     if (!task.document?.workflows) {
@@ -535,6 +541,11 @@ const MyTasks = () => {
 
     try {
       let payload = { comment, remplacantName: taskToProcess.document.metadata?.interim?.name ? undefined : remplacantName };
+      if (besoinRapport(taskToProcess) && action !== 'reject') {
+        const r = rapportPourEnvoi(rapportDT, t);
+        if (r.erreur) { toast.error(r.erreur); setActionLoading(null); return; }
+        payload.intervention = r.intervention;
+      }
       
       if (isBypass) {
         payload.isBypass = true;
@@ -1000,6 +1011,8 @@ const MyTasks = () => {
       <PendingVehicleChecks style={{ marginBottom: 16 }} />
 
       {/* Error */}
+      <ConfirmationsDT onChange={() => loadTasks()} />
+
       {error && (
         <div style={{ padding: '10px 14px', marginBottom: 16, background: 'var(--danger-soft)', color: 'var(--danger)', borderRadius: 'var(--radius-3)', fontSize: 13 }}>{error}</div>
       )}
@@ -1349,6 +1362,10 @@ const MyTasks = () => {
                     </>
                   )}
                 </div>
+              )}
+
+              {besoinRapport(taskToProcess) && !blocage && (
+                <RapportIntervention value={rapportDT} onChange={setRapportDT} />
               )}
 
               <div style={{ marginBottom: 16 }}>

@@ -2158,6 +2158,19 @@ const RELEASE_NOTES = [
       'Si la commande est annulée, le technicien est prévenu et la demande reste en attente.',
     ],
   },
+  {
+    id: '2026-12-25-dt-rapport-intervention',
+    date: '2026-12-25',
+    target: '/my-tasks',
+    access: (user) => hasModule(user, 'travaux'),
+    title: 'Demandes de travaux : rapport d’intervention et confirmation du service',
+    items: [
+      'Pour valider une demande de travaux, le service technique remplit maintenant un rapport d’intervention : travaux réalisés, résultat, pièces utilisées, durée, équipement.',
+      'Le service qui a fait la demande voit ensuite « Travaux à confirmer » en haut de « Mes tâches » et répond « Oui, ça fonctionne » ou « Non, le problème persiste ».',
+      'Si le problème persiste, la carte du Suivi technique revient dans « En cours » et la demande apparaît dans « Travaux à reprendre » pour le service technique, qui envoie un nouveau rapport.',
+      'Sans réponse, un rappel part au bout de 3 jours, et les travaux sont considérés comme acceptés au bout de 7 jours.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
