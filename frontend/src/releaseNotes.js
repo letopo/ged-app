@@ -2117,7 +2117,7 @@ const RELEASE_NOTES = [
     title: 'Finances › Factures mis en pause',
     items: [
       'L’entrée Finances › Factures (dossiers de classement des factures scannées) n’apparaît plus : elle ne servait plus depuis juin.',
-      'Rien n’est supprimé : les documents déposés restent dans les Archives. Le module peut être rallumé dans Paramètres › Modules, puis repensé selon les besoins.',
+      'Rien n’est supprimé : les documents déposés restent dans la GED (ceux qui ont été signés, dans les Archives). Le module peut être rallumé dans Paramètres › Modules, puis repensé selon les besoins.',
     ],
   },
 ];
