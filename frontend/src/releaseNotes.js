@@ -2145,6 +2145,19 @@ const RELEASE_NOTES = [
       'Une demande en attente se reprend avec le bouton « Reprendre » de « Mes tâches » : elle revient dans « En cours ».',
     ],
   },
+  {
+    id: '2026-12-25-dt-commande-fournisseur',
+    date: '2026-12-25',
+    target: '/my-tasks',
+    access: (user) => hasModule(user, 'travaux') && hasModule(user, 'commandes'),
+    title: 'Demandes de travaux en attente d’une commande fournisseur',
+    items: [
+      'Quand une demande de travaux est mise en attente d’une pièce, d’un achat ou d’un prestataire, vous pouvez choisir la commande attendue dans le Suivi des commandes du service.',
+      'La demande peut aussi être liée depuis la fiche de la commande (onglet Documents, rôle « Demande de travaux »).',
+      'Dès que la commande passe « Reçue », la demande reprend toute seule : elle revient dans vos tâches, sa carte passe dans « En cours » du Suivi technique et le technicien est prévenu.',
+      'Si la commande est annulée, le technicien est prévenu et la demande reste en attente.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

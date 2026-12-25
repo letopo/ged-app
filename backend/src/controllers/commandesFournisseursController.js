@@ -25,6 +25,7 @@ import {
 import { exporterClasseur } from '../utils/commandesFournisseursExport.js';
 import { getIO } from '../utils/socketManager.js';
 import { personName } from '../utils/documentChatEvents.js';
+import { suiteCommandePourDT, rattacherDTBloquee } from '../utils/dtCommandes.js';
 
 const repondre = (res, err) => {
   if (!err.status) console.error('❌ Suivi des commandes :', err);
@@ -89,6 +90,9 @@ async function apresChangement(req, commande, { dejaVersionnee = false } = {}) {
     await noter(req, fraiche.id, `Statut : ${fraiche.statut} → ${statut} (d’après les réceptions)`);
   }
   await fraiche.update(maj);
+  // Demandes de travaux qui attendaient cette commande : reprise à la réception
+  const reprises = await suiteCommandePourDT(fraiche, req.user);
+  if (reprises) await noter(req, fraiche.id, `${reprises} demande(s) de travaux reprise(s) à la réception`);
   await signaler(req, fraiche.serviceId, fraiche.id, 'modifiee');
   return versJson(await chargerCommande(fraiche.id));
 }
@@ -443,7 +447,7 @@ export const importerExcel = async (req, res) => {
 // Le lien ne donne AUCUN droit : un document que l'utilisateur ne peut pas lire
 // apparaît « réservé », sans titre ni catégorie.
 const ROLES_DOCUMENT = LISTES.rolesDocuments;
-const ROLE_PAR_CATEGORIE = { 'Proforma': 'Proforma', 'Factures': 'Facture', 'Facture': 'Facture', 'Bon de commande': 'Bon de commande', 'Bon de commande interne': 'Bon de commande', 'Bon de livraison': 'Bon de livraison', 'Pièce de caisse': 'Pièce de caisse' };
+const ROLE_PAR_CATEGORIE = { 'Proforma': 'Proforma', 'Factures': 'Facture', 'Facture': 'Facture', 'Bon de commande': 'Bon de commande', 'Bon de commande interne': 'Bon de commande', 'Bon de livraison': 'Bon de livraison', 'Pièce de caisse': 'Pièce de caisse', 'Demande de travaux': 'Demande de travaux' };
 const ATTRS_DOC = { exclude: ['extractedText'] };
 
 function versDocJson(lien, doc, accessible) {
@@ -520,6 +524,9 @@ export const lierDocument = async (req, res) => {
       caisseId = r.caisse?.id || null; caisseCreee = r.creee;
     }
     await CfDocument.create({ commandeId: c.id, documentId: doc.id, role, caisseId, ajoutePar: req.user.id });
+    if (role === 'Demande de travaux' && await rattacherDTBloquee(c, doc)) {
+      await noter(req, c.id, `La demande de travaux attend maintenant cette commande : ${String(doc.title || '').slice(0, 120)}`);
+    }
     await noter(req, c.id, `Document lié (${role}) : ${String(doc.title || '').slice(0, 120)}`, { documentId: doc.id });
     if (caisseCreee) await noter(req, c.id, `Avance de caisse ajoutée depuis la pièce de caisse ${doc.metadata?.numero || ''}`.trim());
     const commande = await apresChangement(req, c);

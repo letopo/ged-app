@@ -30,7 +30,8 @@ import { getTenantSettings } from '../utils/tenantSettings.js';
 import { BPC_CATEGORY, BPC_STEP_ZONES, BPC_RH_STEP, sanitizeRhFields, drawRhFields } from '../utils/bonPriseEnCharge.js';
 import { sendBpcToAccueil } from './documentTransmissionController.js';
 import { transmettreCopieInformation } from '../utils/dtCopieInformation.js';
-import { majCarteDT, MOTIFS_BLOCAGE, texteBlocage } from '../utils/dtSuiviTechnique.js';
+import { majCarteDT, MOTIFS_BLOCAGE, texteBlocage, reprendreEtapeDT } from '../utils/dtSuiviTechnique.js';
+import { commandePourBlocage, lierDTACommande, MOTIFS_COMMANDE } from '../utils/dtCommandes.js';
 import { isPoolMember, notifyStep, takeablePoolTasks, poolMembers, motifIndisponible } from '../utils/workflowPool.js';
 import { Service } from '../models/index.js';
 
@@ -785,6 +786,17 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
             return res.status(400).json({ success: false, message: 'Précisez la raison de la mise en attente.' });
           }
           blocage = { motif, precision, reprisePrevue, depuis: new Date().toISOString(), par: userId };
+          // En attente d'une commande du Suivi des commandes fournisseurs : elle
+          // reprendra toute seule à la réception (utils/dtCommandes.js)
+          if (b.commandeId && MOTIFS_COMMANDE.includes(motif)) {
+            try {
+              const c = await commandePourBlocage(req.user, document.tenantId, task.poolServiceId, b.commandeId);
+              if (c) Object.assign(blocage, { commandeId: c.id, commandeNumero: c.numero });
+            } catch (e) {
+              await t.rollback();
+              return res.status(e.status || 400).json({ success: false, message: e.message });
+            }
+          }
           await document.update({
             metadata: { ...(document.metadata || {}), blocage, blocages: [...(document.metadata?.blocages || []), blocage] },
           }, { transaction: t });
@@ -794,8 +806,11 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
         await document.update({ status: 'en_attente_dependance' }, { transaction: t });
         await t.commit();
         postDocumentEvent(document.id, `⏸ ${personName(req.user)} a mis sa validation en pause${commentPause ? ` — « ${String(commentPause).slice(0, 300)} »` : '.'}`);
+        if (blocage?.commandeId) await lierDTACommande(blocage.commandeId, document, req.user);
         majCarteDT(document.id, { auteurId: userId });
-        return res.json({ success: true, message: 'Tâche mise en pause.' });
+        return res.json({ success: true, message: blocage?.commandeNumero
+          ? `Demande mise en attente de la commande ${blocage.commandeNumero} : elle reprendra à sa réception.`
+          : 'Tâche mise en pause.' });
       }
 
       // Signature ou cachet enregistrés mais fichier introuvable sur le serveur :
@@ -1618,21 +1633,9 @@ export const reprendreApresBlocage = async (req, res) => {
       return res.status(403).json({ success: false, message: 'Seul le service qui traite la demande peut la reprendre.' });
     }
     const document = task.document;
-    const now = new Date();
-    const blocages = [...(document.metadata?.blocages || [])];
-    if (blocages.length && !blocages[blocages.length - 1].fin) blocages[blocages.length - 1] = { ...blocages[blocages.length - 1], fin: now.toISOString() };
-    await sequelize.transaction(async (t) => {
-      await task.update({
-        status: 'pending',
-        comment: `▶ Reprise par ${personName(req.user)}`,
-        validatedAt: null,
-        assignedAt: now,
-        deadlineAt: await computeDeadline(),
-        ...(task.validatorId !== req.user.id ? { validatorId: req.user.id, isSubstituted: false, originalValidatorId: null } : {}),
-        prisEnChargeAt: task.validatorId !== req.user.id || !task.prisEnChargeAt ? now : task.prisEnChargeAt,
-      }, { transaction: t });
-      await document.update({ status: 'in_progress', metadata: { ...(document.metadata || {}), blocage: null, blocages } }, { transaction: t });
-    });
+    await sequelize.transaction((t) => reprendreEtapeDT(task, document, {
+      validateurId: req.user.id, commentaire: `▶ Reprise par ${personName(req.user)}`, transaction: t,
+    }));
     postDocumentEvent(document.id, `▶ ${personName(req.user)} a repris la demande.`);
     majCarteDT(document.id, { auteurId: req.user.id });
     res.json({ success: true, message: 'Demande reprise : elle est de nouveau dans vos tâches à traiter.' });

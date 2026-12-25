@@ -13,6 +13,7 @@ import sequelize, { tenantNamespace } from '../config/database.js';
 import { Document, Workflow, User, Tenant, TrelloBoard, TrelloList, TrelloCard, TrelloComment } from '../models/index.js';
 import { currentCycleSteps } from './workflowEngine.js';
 import { getIO } from './socketManager.js';
+import { computeDeadline } from './workflowAutoExpire.js';
 
 // Type de la demande (metadata.type) → tableau du Suivi technique tenu automatiquement
 export const TABLEAUX_AUTO = {
@@ -65,10 +66,11 @@ export function texteBlocage(blocage) {
   if (!blocage) return null;
   const motif = MOTIFS_BLOCAGE[blocage.motif] || blocage.motif || 'Motif non précisé';
   const precision = blocage.precision ? ` — ${blocage.precision}` : '';
+  const commande = blocage.commandeNumero ? ` — commande ${blocage.commandeNumero}` : '';
   const reprise = blocage.reprisePrevue
     ? ` (reprise prévue le ${new Date(`${blocage.reprisePrevue}T00:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC' })})`
     : '';
-  return `${motif}${precision}${reprise}`;
+  return `${motif}${precision}${commande}${reprise}`;
 }
 
 const nomListe = (l) => String(l.name || '').normalize('NFC');
@@ -196,4 +198,27 @@ export async function rattraperCartesDT() {
     console.warn('[Suivi technique] rattrapage :', e.message);
   }
   return total;
+}
+
+/**
+ * Reprend une étape de demande de travaux mise en attente : l'étape repasse
+ * « à traiter », le blocage en cours est clos (date de fin dans
+ * metadata.blocages). `validateurId` : nouvelle personne si un collègue reprend.
+ * Utilisé par le bouton « Reprendre » et par la réception d'une commande liée.
+ */
+export async function reprendreEtapeDT(task, document, { validateurId = null, commentaire, transaction } = {}) {
+  const now = new Date();
+  const blocages = [...(document.metadata?.blocages || [])];
+  if (blocages.length && !blocages[blocages.length - 1].fin) blocages[blocages.length - 1] = { ...blocages[blocages.length - 1], fin: now.toISOString() };
+  const change = validateurId && validateurId !== task.validatorId;
+  await task.update({
+    status: 'pending',
+    comment: commentaire,
+    validatedAt: null,
+    assignedAt: now,
+    deadlineAt: await computeDeadline(),
+    ...(change ? { validatorId: validateurId, isSubstituted: false, originalValidatorId: null } : {}),
+    prisEnChargeAt: change || !task.prisEnChargeAt ? now : task.prisEnChargeAt,
+  }, { transaction });
+  await document.update({ status: 'in_progress', metadata: { ...(document.metadata || {}), blocage: null, blocages } }, { transaction });
 }

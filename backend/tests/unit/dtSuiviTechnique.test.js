@@ -38,6 +38,8 @@ test('texte du motif de blocage', () => {
   assert.equal(texteBlocage({ motif: 'piece', precision: 'carte mère', reprisePrevue: '2027-01-05' }),
     'En attente de pièce détachée — carte mère (reprise prévue le 05/01/2027)');
   assert.equal(texteBlocage({ motif: 'autre', precision: 'local fermé' }), 'Autre — local fermé');
+  assert.equal(texteBlocage({ motif: 'achat', commandeId: 'x', commandeNumero: 'BC-2026-004' }),
+    'En attente de devis ou d’achat — commande BC-2026-004');
   assert.equal(texteBlocage(null), null);
 });
 
