@@ -14,7 +14,7 @@ import {
 import { caisseFolioAPI } from '../services/phpService';
 import { showPdfPreview } from '../components/PdfPreviewModal';
 import {
-  fmt, todayIso, errMsg, jourDe, fmtStamp, input, btn, iconBtn, card, th, td, num, small, tag, FormLigne, PiecesCaisse, ETATS_FOLIO,
+  fmt, todayIso, errMsg, jourDe, fmtStamp, input, btn, iconBtn, card, th, td, num, small, tag, pageStyle, Chargement, FormLigne, PiecesCaisse, ETATS_FOLIO,
 } from './BrouillardCaisse';
 
 const decaler = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
@@ -187,7 +187,7 @@ export default function FolioCaisse() {
   const ncol = peutModifier ? 6 : 5;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 1180, margin: '0 auto', width: '100%' }}>
+    <div className="animate-pageFade" style={pageStyle(1180)}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0, fontSize: 20, display: 'flex', alignItems: 'center', gap: 8 }}><ClipboardList size={20} />{t('Folio de caisse')}</h1>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 8 }}>
@@ -226,7 +226,7 @@ export default function FolioCaisse() {
         })}
       </div>
 
-      {loading && !data && <div style={small}><Loader size={14} className="animate-spin" /> {t('Chargement…')}</div>}
+      {loading && !data && <Chargement texte={t('Chargement…')} />}
 
       {data && !data.existe && (
         <div style={{ ...card, maxWidth: 560 }}>

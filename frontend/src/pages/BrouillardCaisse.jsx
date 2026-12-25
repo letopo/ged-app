@@ -32,6 +32,16 @@ export const th = { padding: '7px 8px', fontSize: 11.5, fontWeight: 600, color: 
 export const td = { padding: '6px 8px', borderBottom: '1px solid var(--border)', fontSize: 13, verticalAlign: 'middle' };
 export const num = { ...td, textAlign: 'right', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' };
 export const small = { fontSize: 11.5, color: 'var(--fg-subtle)' };
+// La zone principale de la GED n'a pas de marge : chaque page met la sienne
+// (même cadre que Suivi des commandes).
+export const pageStyle = (maxWidth = 1400) => ({ display: 'flex', flexDirection: 'column', gap: 12, maxWidth, width: '100%', margin: '0 auto', padding: '20px clamp(14px, 3vw, 32px) 40px', boxSizing: 'border-box' });
+// Chargement d'une page : roue centrée, comme dans les autres modules.
+export const Chargement = ({ texte }) => (
+  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, padding: '60px 0', color: 'var(--fg-subtle)', fontSize: 13 }}>
+    <Loader size={28} className="animate-spin" style={{ color: 'var(--brand)' }} />
+    {texte}
+  </div>
+);
 export const tag = (color) => ({ display: 'inline-block', fontSize: 10.5, fontWeight: 600, padding: '0 6px', borderRadius: 999, border: `1px solid ${color}`, color, marginLeft: 6, whiteSpace: 'nowrap', verticalAlign: 1 });
 const ORIGINES = { sage: ['Sage', 'var(--brand)'], pc: ['PC GED', 'var(--success)'], import: ['Excel', 'var(--fg-subtle)'], folio: ['Folio signé', 'var(--success)'] };
 export const ETATS_FOLIO = { ouvert: ['en préparation', 'var(--fg-subtle)'], en_signature: ['chez le DG', 'var(--warning)'], signe: ['signé', 'var(--success)'], refuse: ['refusé', 'var(--danger)'] };
@@ -338,7 +348,7 @@ export default function BrouillardCaisse() {
   const titre = `${MOIS[periode.mois - 1]} ${periode.annee}`;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 1280, margin: '0 auto', width: '100%' }}>
+    <div className="animate-pageFade" style={pageStyle(1280)}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <h1 style={{ margin: 0, fontSize: 20, display: 'flex', alignItems: 'center', gap: 8 }}><BookOpen size={20} />{t('Brouillard de caisse')}</h1>
         <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 8 }}>
@@ -353,7 +363,7 @@ export default function BrouillardCaisse() {
         {data?.existe && ouvert && ecrire && <button type="button" style={btn(true, busy)} disabled={busy} onClick={() => setSignatureOuverte(true)}><Send size={14} />{t('Clôturer et envoyer')}</button>}
       </div>
 
-      {loading && !data && <div style={small}><Loader size={14} className="animate-spin" /> {t('Chargement…')}</div>}
+      {loading && !data && <Chargement texte={t('Chargement…')} />}
 
       {data && !data.existe && (
         <div style={{ ...card, maxWidth: 560 }}>

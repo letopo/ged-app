@@ -2076,6 +2076,38 @@ const RELEASE_NOTES = [
       '« Envoyer au DG » fait partir la feuille du jour (Folio N°, report, totaux du folio et cumulés) en signature au Directeur. Une feuille refusée se corrige et se renvoie.',
       'Décembre a été repris de vos feuilles signées déjà dans la GED, avec les soldes recalculés.',
     ],
+  },  {
+    id: '2026-12-25-brouillard-marges',
+    date: '2026-12-25',
+    target: '/brouillard-caisse',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).includes('brouillard_caisse')),
+    title: 'Brouillard de caisse : page plus aérée',
+    items: [
+      'La page n’est plus collée aux bords de l’écran : le contenu a une marge et reste centré, comme dans les autres modules.',
+      'Pendant le chargement, la roue s’affiche au centre de la page et non plus en haut à gauche.',
+    ],
+  },
+  {
+    id: '2026-12-25-folio-marges',
+    date: '2026-12-25',
+    target: '/folio-caisse',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).some((p) => ['caisse_folio', 'brouillard_caisse'].includes(p))),
+    title: 'Folio de caisse : page plus aérée',
+    items: [
+      'La page n’est plus collée aux bords de l’écran : le contenu a une marge et reste centré, comme dans les autres modules.',
+      'Pendant le chargement, la roue s’affiche au centre de la page et non plus en haut à gauche.',
+    ],
+  },
+  {
+    id: '2026-12-25-optique-marges',
+    date: '2026-12-25',
+    target: '/ventes-optique',
+    access: (user) => user?.role === 'superadmin' || (user?.postes || []).some((p) => ['dg', 'controle_sage', 'ventes_optique'].includes(p)),
+    title: 'Ventes d’optique : page plus aérée',
+    items: [
+      'La page n’est plus collée aux bords de l’écran : le contenu a une marge et reste centré, comme dans les autres modules.',
+      'Pendant le chargement, la roue s’affiche au centre de la page et non plus en haut à gauche.',
+    ],
   },
 ];
 
