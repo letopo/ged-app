@@ -6,7 +6,10 @@
 //  - dépenses (et autres recettes, « retour en caisse ») : saisies par la caissière
 //    ou reprises en un clic des pièces de caisse de la GED (n° PC gardé) ;
 //  - fin de mois : PDF (récapitulatif + folios) envoyé en signature au Directeur, avec les folios journaliers signés ;
-//  - import d'un classeur Excel déjà tenu (.xls ou .xlsx) pour reprendre l'historique.
+//  - import d'un classeur Excel déjà tenu (.xls ou .xlsx) pour reprendre l'historique ;
+//  - brouillard journalier (24/12/2026) : deux journaux, « Brouillard de caisse » et
+//    « Payement OM », préremplis par le folio signé de la caissière, corrigés par la
+//    comptable d'après son papier, puis envoyés chaque jour en signature au DG.
 // Lecture : poste « Brouillard de caisse », comptable, DG, administrateurs.
 // Tenue : poste « Brouillard de caisse » et superadmin.
 import fs from 'fs/promises';
@@ -14,8 +17,8 @@ import path from 'path';
 import ExcelJS from 'exceljs';
 import { Op } from 'sequelize';
 import { PDFDocument } from 'pdf-lib';
-import { BrouillardMois, BrouillardLigne, CaisseFolio, CaisseFolioLigne, Document, AuditLog, TenantIntegration, Workflow } from '../models/index.js';
-import { calculerFolio, lignesBrouillardDuFolio, JOURNAL_OM } from '../utils/caisseFolio.js';
+import { BrouillardMois, BrouillardLigne, BrouillardJour, CaisseFolio, CaisseFolioLigne, Document, AuditLog, TenantIntegration, Workflow } from '../models/index.js';
+import { calculerFolio, lignesBrouillardDuFolio, lignesOmDuFolio, JOURNAL_OM } from '../utils/caisseFolio.js';
 import { getUserPosteCodes, getPosteHoldersForAssignment } from '../utils/posteResolver.js';
 import { createWorkflowForDocument } from '../utils/workflowEngine.js';
 import { decryptSecret } from '../utils/secretBox.js';
@@ -26,7 +29,9 @@ import { estXls, lireXls } from '../utils/xlsLecture.js';
 import {
   calculer, recettesSage, rapprocherRecettesSage, lireClasseur, feuillesExcelJs, parseMontant, moisPrecedent,
   nbJours, isoJour, joursDuMois, libelleMois, JOURNAL_RECETTES, COMPTE_CAISSE,
+  JOURNAUX, journalValide, cumulAu, etatEnvoi, jourBloquePar,
 } from '../utils/brouillardCaisse.js';
+import { buildJourPdf, jourTitre } from '../utils/brouillardJourPdf.js';
 import { buildBrouillardPdf, brouillardSignatureLabels, brouillardTitre } from '../utils/brouillardCaissePdf.js';
 
 export const BROUILLARD_POSTE = 'brouillard_caisse';
@@ -79,7 +84,7 @@ function anneeMois(q) {
 }
 
 const ligneJson = (l) => ({
-  id: l.id, date: l.date, type: l.type, origine: l.origine, libelle: l.libelle, piece: l.piece, codeCompta: l.codeCompta,
+  id: l.id, date: l.date, journal: l.journal || 'caisse', type: l.type, origine: l.origine, libelle: l.libelle, piece: l.piece, codeCompta: l.codeCompta,
   montant: Number(l.montant), documentId: l.documentId, ordre: l.ordre, saisiParNom: l.saisiParNom, createdAt: l.createdAt,
 });
 
@@ -89,14 +94,41 @@ async function chargerMois(req, id) {
   if (!m) throw httpError(404, 'Brouillard introuvable.');
   return m;
 }
-const lignesDu = (tenantId, moisId) => BrouillardLigne.findAll({ where: { tenantId, moisId }, order: [['date', 'ASC'], ['ordre', 'ASC'], ['createdAt', 'ASC']] });
+const lignesDu = (tenantId, moisId, journal = 'caisse') => BrouillardLigne.findAll({ where: { tenantId, moisId, journal }, order: [['date', 'ASC'], ['ordre', 'ASC'], ['createdAt', 'ASC']] });
+/** Calcul d'un journal du mois (soldes du jour, totaux). */
+const calculJournal = async (tenantId, m, journal) => calculer(
+  { annee: m.annee, mois: m.mois, soldeOuverture: journal === 'om' ? m.soldeOuvertureOm : m.soldeOuverture },
+  (await lignesDu(tenantId, m.id, journal)).map(ligneJson),
+);
 
-/** Solde de fin du mois précédent (s'il est dans la GED), pour proposer le report. */
+/** Soldes de fin du mois précédent (s'il est dans la GED), pour proposer les reports. */
 async function soldeMoisPrecedent(tenantId, annee, mois) {
   const p = moisPrecedent(annee, mois);
   const prec = await BrouillardMois.findOne({ where: { tenantId, annee: p.annee, mois: p.mois } });
   if (!prec) return null;
-  return calculer(prec, (await lignesDu(tenantId, prec.id)).map(ligneJson)).totaux.soldeFinal;
+  return { caisse: (await calculJournal(tenantId, prec, 'caisse')).totaux.soldeFinal, om: (await calculJournal(tenantId, prec, 'om')).totaux.soldeFinal };
+}
+
+/** Envois du jour au DG : { caisse: { date: { etat, documentId } }, om: {…} }. */
+async function envoisDuMois(tenantId, m) {
+  const jours = await BrouillardJour.findAll({ where: { tenantId, moisId: m.id, documentId: { [Op.ne]: null } } });
+  const docs = new Map((await Document.findAll({ where: { tenantId, id: jours.map((j) => j.documentId) }, attributes: ['id', 'status'] })).map((d) => [d.id, d]));
+  const out = { caisse: {}, om: {} };
+  for (const j of jours) {
+    const d = docs.get(j.documentId);
+    if (d) out[j.journal][j.date] = { etat: etatEnvoi(d.status), documentId: d.id, envoyeAt: j.envoyeAt, envoyeParNom: j.envoyeParNom };
+  }
+  return out;
+}
+
+/** Refuse la modification d'un jour envoyé au DG (ou dont un jour suivant l'est). */
+async function exigerJourModifiable(tenantId, m, journal, date) {
+  const bloque = jourBloquePar((await envoisDuMois(tenantId, m))[journal], date);
+  if (!bloque) return;
+  const jj = (d) => d.split('-').reverse().join('/');
+  throw httpError(409, bloque === date
+    ? `La feuille « ${JOURNAUX[journal]} » du ${jj(date)} est chez le DG ou signée : elle ne se modifie plus.`
+    : `La feuille « ${JOURNAUX[journal]} » du ${jj(bloque)} est chez le DG ou signée : les jours d'avant (son report) ne se modifient plus.`);
 }
 
 // ── Sage ────────────────────────────────────────────────────────────────────
@@ -150,30 +182,51 @@ const debutFolios = async (tenantId) => (await CaisseFolio.min('date', { where: 
 
 /**
  * Reprend dans le brouillard (mois ouvert) chaque folio signé par le DG :
- * « Recette du JJ » (rubriques Sage − OM), recettes manuelles, dépenses.
- * La lecture de la compta Sage (CAI1) ne touche plus ces jours.
+ *  - journal « caisse » : « Recette du JJ » (rubriques Sage − OM), recettes manuelles, dépenses ;
+ *  - journal « om » : « PAIEMENT OM CAUTION » (cautions + clients OM du folio).
+ * Un folio n'est repris qu'une fois par journal (brouillard_caisse_jours.folio_id) :
+ * la comptable corrige ou supprime ensuite les lignes d'après son papier, sans
+ * qu'elles reviennent. La lecture de la compta Sage (CAI1) ne touche plus ces jours.
  */
 export async function synchroniserFolios(tenantId, m) {
   if (m.statut !== 'ouvert') return 0;
   const folios = await foliosDuMois(tenantId, m.annee, m.mois);
-  const existantes = await BrouillardLigne.findAll({ where: { tenantId, moisId: m.id, origine: 'folio' }, attributes: ['id', 'folioId', 'date'] });
   const signes = new Map(Object.entries(folios).filter(([, f]) => f.etat === 'signe').map(([date, f]) => [f.id, date]));
-  // Lignes d'un folio qui n'est plus signé (supprimé par le superadmin)
-  const orphelines = existantes.filter((l) => !signes.has(l.folioId)).map((l) => l.id);
-  if (orphelines.length) await BrouillardLigne.destroy({ where: { id: orphelines, tenantId } });
-  const dejaRepris = new Set(existantes.map((l) => l.folioId));
+  // Lignes d'un folio qui n'est plus signé (supprimé par le superadmin) : retirées, le folio sera repris de nouveau
+  const existantes = await BrouillardLigne.findAll({ where: { tenantId, moisId: m.id, origine: 'folio' }, attributes: ['id', 'folioId', 'journal'] });
+  const orphelines = existantes.filter((l) => !signes.has(l.folioId));
+  if (orphelines.length) {
+    await BrouillardLigne.destroy({ where: { id: orphelines.map((l) => l.id), tenantId } });
+    await BrouillardJour.update({ folioId: null }, { where: { tenantId, moisId: m.id, folioId: [...new Set(orphelines.map((l) => l.folioId))] } });
+  }
+  const marques = new Map((await BrouillardJour.findAll({ where: { tenantId, moisId: m.id } })).map((j) => [`${j.date}|${j.journal}`, j]));
+  // Lignes reprises avant les marques (brouillard tenu avant le 24/12/2026) : déjà reprises
+  const avecLignes = new Set(existantes.filter((l) => signes.has(l.folioId)).map((l) => `${l.folioId}|${l.journal || 'caisse'}`));
   let n = 0;
   for (const [folioId, date] of signes) {
-    if (dejaRepris.has(folioId)) continue;
+    const aFaire = ['caisse', 'om'].filter((jr) => marques.get(`${date}|${jr}`)?.folioId !== folioId);
+    if (!aFaire.length) continue;
     const f = await CaisseFolio.findOne({ where: { id: folioId, tenantId } });
     const lignes = await CaisseFolioLigne.findAll({ where: { tenantId, folioId } });
     const calc = calculerFolio(f, lignes.map((l) => ({ type: l.type, libelle: l.libelle, piece: l.piece, montant: Number(l.montant), documentId: l.documentId, ordre: l.ordre })));
-    await BrouillardLigne.destroy({ where: { tenantId, moisId: m.id, date, origine: 'sage' } });
-    // Une pièce de caisse déjà saisie à la main dans le brouillard n'est pas reprise deux fois
-    const pcs = (await BrouillardLigne.findAll({ where: { tenantId, documentId: { [Op.ne]: null } }, attributes: ['documentId'] })).map((l) => l.documentId);
-    for (const l of lignesBrouillardDuFolio(date, calc)) {
-      const documentId = l.documentId && !pcs.includes(l.documentId) ? l.documentId : null;
-      await BrouillardLigne.create({ ...l, documentId, tenantId, moisId: m.id, date, origine: 'folio', folioId, saisiParNom: `Folio signé (${f.caissierNom || 'caisse'})` });
+    for (const journal of aFaire) {
+      if (!avecLignes.has(`${folioId}|${journal}`)) {
+        let nouvelles;
+        if (journal === 'caisse') {
+          await BrouillardLigne.destroy({ where: { tenantId, moisId: m.id, journal: 'caisse', date, origine: 'sage' } });
+          // Une pièce de caisse déjà saisie à la main dans le brouillard n'est pas reprise deux fois
+          const pcs = (await BrouillardLigne.findAll({ where: { tenantId, documentId: { [Op.ne]: null } }, attributes: ['documentId'] })).map((l) => l.documentId);
+          nouvelles = lignesBrouillardDuFolio(date, calc).map((l) => ({ ...l, documentId: l.documentId && !pcs.includes(l.documentId) ? l.documentId : null }));
+        } else {
+          nouvelles = lignesOmDuFolio(date, calc);
+        }
+        for (const l of nouvelles) {
+          await BrouillardLigne.create({ ...l, journal, tenantId, moisId: m.id, date, origine: 'folio', folioId, saisiParNom: `Folio signé (${f.caissierNom || 'caisse'})` });
+        }
+      }
+      const marque = marques.get(`${date}|${journal}`);
+      if (marque) await marque.update({ folioId });
+      else marques.set(`${date}|${journal}`, await BrouillardJour.create({ tenantId, moisId: m.id, date, journal, folioId }));
     }
     n += 1;
   }
@@ -189,14 +242,15 @@ async function documentDu(tenantId, m) {
 }
 
 async function moisJson(req, m, extra = {}) {
-  const lignes = (await lignesDu(req.tenantId, m.id)).map(ligneJson);
-  const calcul = calculer(m, lignes);
+  const calcul = await calculJournal(req.tenantId, m, 'caisse');
+  const om = await calculJournal(req.tenantId, m, 'om');
   const document = await documentDu(req.tenantId, m);
   const folios = Object.fromEntries(Object.entries(await foliosDuMois(req.tenantId, m.annee, m.mois)).map(([d, f]) => [d, { id: f.id, etat: f.etat, documentId: f.documentId }]));
   return {
     success: true, existe: true, droits: req.droitsBrouillard, folios, debutFolios: await debutFolios(req.tenantId),
+    envois: await envoisDuMois(req.tenantId, m), om: { jours: om.jours, totaux: om.totaux },
     mois: {
-      id: m.id, annee: m.annee, mois: m.mois, libelle: libelleMois(m.annee, m.mois), soldeOuverture: Number(m.soldeOuverture),
+      id: m.id, annee: m.annee, mois: m.mois, libelle: libelleMois(m.annee, m.mois), soldeOuverture: Number(m.soldeOuverture), soldeOuvertureOm: Number(m.soldeOuvertureOm),
       caissierNom: m.caissierNom, statut: m.statut, sageLuAt: m.sageLuAt, importeDe: m.importeDe, clotureAt: m.clotureAt, clotureParNom: m.clotureParNom,
     },
     ...calcul, document, ...extra,
@@ -210,7 +264,7 @@ export const getMois = guard(async (req, res) => {
   if (!m) {
     return res.json({
       success: true, existe: false, droits: req.droitsBrouillard, annee, mois, libelle: libelleMois(annee, mois),
-      soldePropose: await soldeMoisPrecedent(req.tenantId, annee, mois),
+      ...(await (async () => { const p = await soldeMoisPrecedent(req.tenantId, annee, mois); return { soldePropose: p?.caisse ?? null, soldeProposeOm: p?.om ?? null }; })()),
     });
   }
   await synchroniserFolios(req.tenantId, m);
@@ -229,7 +283,7 @@ export const listeMois = guard(async (req, res) => {
   const rows = await BrouillardMois.findAll({ where: { tenantId: req.tenantId }, order: [['annee', 'DESC'], ['mois', 'DESC']], limit: 36 });
   const out = [];
   for (const m of rows) {
-    const t = calculer(m, (await lignesDu(req.tenantId, m.id)).map(ligneJson)).totaux;
+    const t = (await calculJournal(req.tenantId, m, 'caisse')).totaux;
     out.push({ id: m.id, annee: m.annee, mois: m.mois, libelle: libelleMois(m.annee, m.mois), statut: m.statut, importeDe: m.importeDe, ...t });
   }
   res.json({ success: true, mois: out });
@@ -241,10 +295,12 @@ export const creerMois = guard(async (req, res) => {
   if (await BrouillardMois.findOne({ where: { tenantId: req.tenantId, annee, mois } })) throw httpError(409, `Le brouillard de ${libelleMois(annee, mois).toLowerCase()} existe déjà.`);
   const solde = parseMontant(req.body?.soldeOuverture ?? 0, { allowZero: true });
   if (solde == null) throw httpError(400, 'Solde d’ouverture invalide (nombre entier de FCFA).');
+  const soldeOm = parseMontant(req.body?.soldeOuvertureOm ?? 0, { allowZero: true });
+  if (soldeOm == null) throw httpError(400, 'Report OM invalide (nombre entier de FCFA).');
   const m = await BrouillardMois.create({
-    tenantId: req.tenantId, annee, mois, soldeOuverture: solde, caissierNom: clean(req.body?.caissierNom, 150) || fullName(req.user),
+    tenantId: req.tenantId, annee, mois, soldeOuverture: solde, soldeOuvertureOm: soldeOm, caissierNom: clean(req.body?.caissierNom, 150) || fullName(req.user),
   });
-  audit(req, 'BROUILLARD_CREATION', m.id, { annee, mois, soldeOuverture: solde });
+  audit(req, 'BROUILLARD_CREATION', m.id, { annee, mois, soldeOuverture: solde, soldeOuvertureOm: soldeOm });
   await synchroniserFolios(req.tenantId, m);
   let sage = null;
   try { sage = { ok: true, ...(await actualiserRecettes(req.tenantId, m)) }; } catch (err) { sage = { ok: false, message: err.message || 'Sage injoignable.' }; }
@@ -262,6 +318,15 @@ export const majMois = guard(async (req, res) => {
     const s = parseMontant(req.body.soldeOuverture, { allowZero: true });
     if (s == null) throw httpError(400, 'Solde d’ouverture invalide (nombre entier de FCFA).');
     patch.soldeOuverture = s;
+  }
+  if (req.body?.soldeOuvertureOm !== undefined) {
+    const s = parseMontant(req.body.soldeOuvertureOm, { allowZero: true });
+    if (s == null) throw httpError(400, 'Report OM invalide (nombre entier de FCFA).');
+    patch.soldeOuvertureOm = s;
+  }
+  // Le report du 1er est le report de tous les jours : bloqué dès qu'un jour est chez le DG
+  for (const [cle, journal] of [['soldeOuverture', 'caisse'], ['soldeOuvertureOm', 'om']]) {
+    if (patch[cle] !== undefined && Number(patch[cle]) !== Number(m[cle])) await exigerJourModifiable(req.tenantId, m, journal, isoJour(m.annee, m.mois, 1));
   }
   if (req.body?.caissierNom !== undefined) patch.caissierNom = clean(req.body.caissierNom, 150);
   await m.update(patch);
@@ -298,7 +363,13 @@ async function valeursLigne(req, m, body, ligne = null) {
   }
   const type = body.type ?? ligne?.type;
   if (!['recette', 'depense'].includes(type)) throw httpError(400, 'Type invalide (recette ou dépense).');
-  const v = { date, type };
+  const journal = journalValide(body.journal ?? ligne?.journal ?? 'caisse');
+  if (!journal) throw httpError(400, 'Journal invalide (caisse ou om).');
+  if (ligne && journal !== (ligne.journal || 'caisse')) throw httpError(400, 'Une ligne ne change pas de journal : supprimez-la et saisissez-la dans l’autre.');
+  // Jour (et ancien jour, si la ligne change de date) encore modifiable ?
+  await exigerJourModifiable(req.tenantId, m, journal, date);
+  if (ligne && ligne.date !== date) await exigerJourModifiable(req.tenantId, m, journal, ligne.date);
+  const v = { date, type, journal };
   let pc = null;
   if (body.documentId !== undefined && body.documentId !== (ligne?.documentId || null)) {
     if (body.documentId) { pc = await pieceCaisse(req, body.documentId, ligne?.id); v.documentId = body.documentId; v.origine = 'pc'; } else { v.documentId = null; if (ligne?.origine === 'pc') v.origine = 'manuel'; }
@@ -316,7 +387,7 @@ export const ajouterLigne = guard(async (req, res) => {
   const m = await chargerMois(req, req.params.id);
   exigerOuvert(m);
   const v = await valeursLigne(req, m, req.body || {});
-  const ordre = (await BrouillardLigne.max('ordre', { where: { tenantId: req.tenantId, moisId: m.id, date: v.date } })) || 0;
+  const ordre = (await BrouillardLigne.max('ordre', { where: { tenantId: req.tenantId, moisId: m.id, journal: v.journal, date: v.date } })) || 0;
   const l = await BrouillardLigne.create({ origine: 'manuel', ...v, tenantId: req.tenantId, moisId: m.id, ordre: ordre + 1, saisiParNom: fullName(req.user) });
   audit(req, 'BROUILLARD_LIGNE', m.id, { ajout: ligneJson(l) });
   res.status(201).json(await moisJson(req, m));
@@ -328,8 +399,7 @@ async function chargerLigne(req) {
   if (!l) throw httpError(404, 'Ligne introuvable.');
   const m = await chargerMois(req, l.moisId);
   exigerOuvert(m);
-  if (l.origine === 'sage') throw httpError(400, 'La recette du jour vient de Sage : elle se corrige dans Sage (journal CAI1), puis « Actualiser Sage ».');
-  if (l.origine === 'folio') throw httpError(400, 'Cette ligne vient du folio du jour signé par le DG : elle ne se modifie pas ici.');
+  await exigerJourModifiable(req.tenantId, m, l.journal || 'caisse', l.date);
   return { l, m };
 }
 
@@ -338,6 +408,12 @@ export const modifierLigne = guard(async (req, res) => {
   const { l, m } = await chargerLigne(req);
   const avant = ligneJson(l);
   const v = await valeursLigne(req, m, req.body || {}, l);
+  // Ligne lue dans Sage ou reprise du folio, corrigée d'après le papier : elle devient
+  // une ligne de la comptable (Sage ne la réécrit plus, le folio ne la reprend plus).
+  if (['sage', 'folio'].includes(l.origine) && !v.origine) {
+    const change = ['date', 'type', 'libelle', 'montant', 'piece', 'codeCompta'].some((k) => String(v[k] ?? '') !== String(l[k] ?? ''));
+    if (change) Object.assign(v, { origine: 'manuel', saisiParNom: `${l.saisiParNom || l.origine} · corrigé par ${fullName(req.user)}` });
+  }
   await l.update(v);
   audit(req, 'BROUILLARD_LIGNE', m.id, { modification: { avant, apres: ligneJson(l) } });
   res.json(await moisJson(req, m));
@@ -346,6 +422,7 @@ export const modifierLigne = guard(async (req, res) => {
 // DELETE /api/brouillard-caisse/lignes/:ligneId
 export const supprimerLigne = guard(async (req, res) => {
   const { l, m } = await chargerLigne(req);
+  if (l.origine === 'sage') throw httpError(400, 'Cette recette est relue dans Sage à chaque actualisation : corrigez son montant plutôt que de la supprimer.');
   const avant = ligneJson(l);
   await l.destroy();
   audit(req, 'BROUILLARD_LIGNE', m.id, { suppression: avant });
@@ -402,7 +479,7 @@ export const actualiserSage = guard(async (req, res) => {
 // ── PDF et signature ────────────────────────────────────────────────────────
 
 async function pdfDuMois(req, m) {
-  const calcul = calculer(m, (await lignesDu(req.tenantId, m.id)).map(ligneJson));
+  const calcul = await calculJournal(req.tenantId, m, 'caisse');
   const signes = Object.entries(await foliosDuMois(req.tenantId, m.annee, m.mois)).filter(([, f]) => f.etat === 'signe' && f.filePath).sort(([a], [b]) => (a < b ? -1 : 1));
   const out = await buildBrouillardPdf({ annee: m.annee, mois: m.mois, caissierNom: m.caissierNom, statut: m.statut }, calcul, { joursFolioSigne: new Set(signes.map(([d]) => d)) });
   if (!signes.length) return out;
@@ -478,7 +555,7 @@ export const soumettre = guard(async (req, res) => {
   const fileName = `brouillard-caisse-${m.annee}-${String(m.mois).padStart(2, '0')}-${Date.now()}.pdf`;
   await fs.writeFile(path.resolve(process.cwd(), 'uploads', fileName), pdf.buffer);
   const title = brouillardTitre(m);
-  const calcul = calculer(m, (await lignesDu(req.tenantId, m.id)).map(ligneJson));
+  const calcul = await calculJournal(req.tenantId, m, 'caisse');
   const document = await Document.create({
     title, fileName, originalName: fileName, filePath: `uploads/${fileName}`, fileSize: pdf.buffer.length, fileType: 'application/pdf',
     userId: req.user.id, category: BROUILLARD_CATEGORY, status: 'pending_validation',
@@ -534,11 +611,87 @@ export const supprimerMois = guard(async (req, res) => {
     await Workflow.update({ status: 'rejected' }, { where: { documentId: doc.id, status: { [Op.in]: ['pending', 'queued'] } } });
   }
   const nbLignes = await BrouillardLigne.destroy({ where: { tenantId: req.tenantId, moisId: m.id } });
+  await BrouillardJour.destroy({ where: { tenantId: req.tenantId, moisId: m.id } });
   const info = { annee: m.annee, mois: m.mois, statut: m.statut, lignes: nbLignes, documentId: doc?.id || null };
   await m.destroy();
   audit(req, 'BROUILLARD_SUPPRESSION', m.id, info);
   res.json({ success: true, message: `Brouillard de ${libelleMois(info.annee, info.mois).toLowerCase()} supprimé (${nbLignes} ligne(s)).` });
 });
+
+// ── Feuille du jour (brouillard de caisse / payement OM) ────────────────────
+
+function jourDemande(m, q) {
+  const journal = journalValide(q.journal || 'caisse');
+  if (!journal) throw httpError(400, 'Journal invalide (caisse ou om).');
+  const date = q.date;
+  if (!isoDate(date) || !date.startsWith(`${m.annee}-${String(m.mois).padStart(2, '0')}-`) || Number(date.slice(8)) > nbJours(m.annee, m.mois)) {
+    throw httpError(400, `La date doit être un jour de ${libelleMois(m.annee, m.mois).toLowerCase()}.`);
+  }
+  return { journal, date };
+}
+
+async function pdfDuJour(req, m, journal, date, opts = {}) {
+  const calcul = await calculJournal(req.tenantId, m, journal);
+  const jour = calcul.jours.find((j) => j.date === date);
+  const out = await buildJourPdf({ annee: m.annee, mois: m.mois, caissierNom: m.caissierNom }, journal, jour, cumulAu(calcul, date), { etabliPar: fullName(req.user), ...opts });
+  return { ...out, jour };
+}
+
+// GET /api/brouillard-caisse/:id/jour/pdf?date=&journal= — aperçu de la feuille du jour
+export const getJourPdf = guard(async (req, res) => {
+  const m = await chargerMois(req, req.params.id);
+  const { journal, date } = jourDemande(m, req.query);
+  const envoi = (await envoisDuMois(req.tenantId, m))[journal][date];
+  const { buffer } = await pdfDuJour(req, m, journal, date, { provisoire: !envoi || envoi.etat === 'refuse' });
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `inline; filename="${journal === 'om' ? 'payement-om' : 'brouillard-caisse'}-${date}.pdf"`);
+  res.send(buffer);
+});
+
+// POST /api/brouillard-caisse/:id/jour/soumettre { date, journal, selections? } — feuille du jour au DG
+export const soumettreJour = guard(async (req, res) => {
+  const m = await chargerMois(req, req.params.id);
+  exigerOuvert(m);
+  const { journal, date } = jourDemande(m, req.body || {});
+  if (date > today()) throw httpError(400, 'Ce jour n’est pas encore arrivé.');
+  await synchroniserFolios(req.tenantId, m);
+  const envoi = (await envoisDuMois(req.tenantId, m))[journal][date];
+  if (envoi && envoi.etat !== 'refuse') throw httpError(409, `La feuille « ${JOURNAUX[journal]} » du ${date.split('-').reverse().join('/')} est déjà ${envoi.etat === 'signe' ? 'signée' : 'chez le DG'}.`);
+  const c = await circuit(req.body?.selections || {});
+  if (c.error) throw httpError(400, c.error);
+  const missing = c.steps.find((st) => st.needsSelection);
+  if (missing) return res.status(400).json({ success: false, message: `Choisissez le titulaire pour « ${missing.label} ».`, circuit: c });
+
+  const pdf = await pdfDuJour(req, m, journal, date);
+  const fileName = `${journal === 'om' ? 'payement-om' : 'brouillard-caisse'}-${date}-${Date.now()}.pdf`;
+  await fs.writeFile(path.resolve(process.cwd(), 'uploads', fileName), pdf.buffer);
+  const title = jourTitre(journal, date);
+  const document = await Document.create({
+    title, fileName, originalName: fileName, filePath: `uploads/${fileName}`, fileSize: pdf.buffer.length, fileType: 'application/pdf',
+    userId: req.user.id, category: BROUILLARD_CATEGORY, status: 'pending_validation',
+    metadata: {
+      sourceType: 'brouillard_caisse_jour', brouillardId: m.id, journal, date, folio: Number(date.slice(8)),
+      report: pdf.jour.report, recettes: pdf.jour.recettes, depenses: pdf.jour.depenses, solde: pdf.jour.solde,
+      signatureZones: pdf.signatureZones, signaturePage: pdf.signaturePage, zonesParEtape: true,
+      envoyePar: fullName(req.user),
+    },
+    tenantId: req.tenantId,
+  });
+  try {
+    await createWorkflowForDocument(document, c.steps.map((st) => st.chosenId), req.tenantId);
+  } catch (err) {
+    await document.destroy({ force: true }).catch(() => {});
+    await fs.unlink(path.resolve(process.cwd(), 'uploads', fileName)).catch(() => {});
+    throw httpError(400, err.message);
+  }
+  const [jr] = await BrouillardJour.findOrCreate({ where: { tenantId: req.tenantId, moisId: m.id, date, journal }, defaults: { tenantId: req.tenantId, moisId: m.id, date, journal } });
+  await jr.update({ documentId: document.id, envoyeAt: new Date(), envoyeParNom: fullName(req.user) });
+  await AuditLog.log(req, 'UPLOAD', 'document', document.id, { title, brouillardCaisseJour: true, moisId: m.id, journal, date });
+  audit(req, 'BROUILLARD_JOUR_SIGNATURE', m.id, { documentId: document.id, journal, date, report: pdf.jour.report, recettes: pdf.jour.recettes, depenses: pdf.jour.depenses, solde: pdf.jour.solde });
+  res.status(201).json(await moisJson(req, m, {
+    message: `${title} envoyé en signature : ${c.steps.map((st) => st.holders.find((h) => h.id === st.chosenId)?.name).join(' → ')}.`,
+  }));
+}, { write: true });
 
 // ── Import du classeur Excel ────────────────────────────────────────────────
 
@@ -557,7 +710,7 @@ export const importer = guard(async (req, res) => {
   if (!req.file) throw httpError(400, 'Choisissez le classeur Excel du brouillard (.xls ou .xlsx).');
   const lu = lireClasseur(await feuillesDuFichier(req.file.buffer));
   const existant = await BrouillardMois.findOne({ where: { tenantId: req.tenantId, annee: lu.annee, mois: lu.mois } });
-  const nbExistantes = existant ? await BrouillardLigne.count({ where: { tenantId: req.tenantId, moisId: existant.id } }) : 0;
+  const nbExistantes = existant ? await BrouillardLigne.count({ where: { tenantId: req.tenantId, moisId: existant.id, journal: 'caisse' } }) : 0;
   const recettes = lu.lignes.filter((l) => l.type === 'recette').reduce((a, l) => a + l.montant, 0);
   const depenses = lu.lignes.filter((l) => l.type === 'depense').reduce((a, l) => a + l.montant, 0);
   const apercu = {
@@ -570,7 +723,10 @@ export const importer = guard(async (req, res) => {
   if (existant && existant.statut !== 'ouvert') throw httpError(409, `Le brouillard de ${apercu.libelle.toLowerCase()} est clôturé : il ne peut pas être remplacé.`);
   if (existant && nbExistantes && req.query.remplacer !== '1') throw httpError(409, `Le brouillard de ${apercu.libelle.toLowerCase()} a déjà ${nbExistantes} ligne(s) : confirmez le remplacement.`);
   const m = existant || await BrouillardMois.create({ tenantId: req.tenantId, annee: lu.annee, mois: lu.mois, soldeOuverture: lu.soldeOuverture });
-  if (existant) await BrouillardLigne.destroy({ where: { tenantId: req.tenantId, moisId: m.id } });
+  if (existant) {
+    if (Object.keys((await envoisDuMois(req.tenantId, m)).caisse).length) throw httpError(409, 'Des feuilles du jour de ce mois sont déjà parties chez le DG : le classeur ne peut plus remplacer le brouillard.');
+    await BrouillardLigne.destroy({ where: { tenantId: req.tenantId, moisId: m.id, journal: 'caisse' } });
+  }
   await m.update({ soldeOuverture: lu.soldeOuverture, caissierNom: lu.caissier || m.caissierNom || fullName(req.user), importeDe: clean(req.file.originalname, 200) || 'classeur Excel', sageLuAt: new Date() });
   const ordres = new Map();
   await BrouillardLigne.bulkCreate(lu.lignes.map((l) => {

@@ -112,7 +112,8 @@ export async function recettesSage(pool, annee, mois, { journal = JOURNAL_RECETT
  * Un jour dont la recette vient du classeur Excel importé (« Recette du … »)
  * n'est pas touché : le brouillard déjà tenu fait foi.
  */
-export const estRecetteDuJour = (l) => l.type === 'recette' && l.origine === 'import' && /^recette du/i.test(String(l.libelle || '').trim());
+// (importée d'Excel, ou corrigée à la main par la comptable : elle fait foi aussi)
+export const estRecetteDuJour = (l) => l.type === 'recette' && ['import', 'manuel'].includes(l.origine) && /^recette du/i.test(String(l.libelle || '').trim());
 export function rapprocherRecettesSage(existantes, recettes) {
   const bloques = new Set(existantes.filter(estRecetteDuJour).map((l) => l.date));
   // Jour repris d'un folio signé par le DG : la recette du folio fait foi
@@ -254,4 +255,36 @@ export function feuillesExcelJs(workbook) {
     for (let i = 0; i < rows.length; i += 1) if (!rows[i]) rows[i] = [];
     return { name: ws.name, rows };
   });
+}
+
+// ── Brouillard journalier (24/12/2026) : deux journaux tenus jour par jour ──
+
+export const JOURNAUX = { caisse: 'Brouillard de caisse', om: 'Payement OM' };
+export const journalValide = (j) => (Object.hasOwn(JOURNAUX, j) ? j : null);
+
+/** Cumul du mois jusqu'au jour inclus (« TOTAUX CUMULÉS » de la feuille du jour). */
+export function cumulAu(b, date) {
+  let recettes = 0, depenses = 0;
+  for (const j of b.jours) {
+    if (j.date > date) break;
+    recettes += j.recettes; depenses += j.depenses;
+  }
+  return { recettes, depenses };
+}
+
+/** État d'un envoi au DG d'après le document : en_signature, signe, refuse. */
+export const etatEnvoi = (status) => (status === 'approved' ? 'signe' : status === 'rejected' ? 'refuse' : 'en_signature');
+
+/**
+ * Un jour ne se modifie plus si lui-même, ou un jour suivant du même journal, est
+ * chez le DG ou signé : son solde est le report des jours d'après.
+ * @param {Record<string, { etat: string }>} envois  date → envoi du journal
+ * @returns {string|null} la date de l'envoi qui bloque
+ */
+export function jourBloquePar(envois, date) {
+  let bloque = null;
+  for (const [d, e] of Object.entries(envois || {})) {
+    if (d >= date && (e.etat === 'en_signature' || e.etat === 'signe') && (!bloque || d < bloque)) bloque = d;
+  }
+  return bloque;
 }

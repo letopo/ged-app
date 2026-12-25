@@ -195,3 +195,8 @@ export function lignesBrouillardDuFolio(date, calc) {
   }
   return out.filter((l) => l.montant > 0);
 }
+
+/** Ligne du payement OM reprise d'un folio signé (« PAIEMENT OM CAUTION » = cautions + clients). */
+export function lignesOmDuFolio(date, calc) {
+  return calc.totaux.om > 0 ? [{ type: 'recette', libelle: 'PAIEMENT OM CAUTION', montant: calc.totaux.om, ordre: 1, documentId: null, piece: null }] : [];
+}

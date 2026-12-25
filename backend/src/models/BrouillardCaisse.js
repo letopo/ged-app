@@ -9,6 +9,7 @@ export const BrouillardMois = sequelize.define('BrouillardMois', {
   annee:          { type: DataTypes.INTEGER, allowNull: false },
   mois:           { type: DataTypes.INTEGER, allowNull: false, validate: { min: 1, max: 12 } },
   soldeOuverture: { type: DataTypes.DECIMAL(14, 0), allowNull: false, defaultValue: 0 },
+  soldeOuvertureOm: { type: DataTypes.DECIMAL(14, 0), allowNull: false, defaultValue: 0 }, // report OM au 1er (migration 20261224100000)
   caissierNom:    { type: DataTypes.STRING(150), allowNull: true },
   statut:         { type: DataTypes.STRING(10), allowNull: false, defaultValue: 'ouvert', validate: { isIn: [['ouvert', 'cloture']] } },
   documentId:     { type: DataTypes.UUID, allowNull: true },
@@ -23,6 +24,8 @@ export const BrouillardLigne = sequelize.define('BrouillardLigne', {
   tenantId:    { type: DataTypes.UUID, allowNull: false },
   moisId:      { type: DataTypes.UUID, allowNull: false },
   date:        { type: DataTypes.DATEONLY, allowNull: false },
+  // 'caisse' : brouillard de caisse ; 'om' : payement OM (migration 20261224100000)
+  journal:     { type: DataTypes.STRING(6), allowNull: false, defaultValue: 'caisse', validate: { isIn: [['caisse', 'om']] } },
   type:        { type: DataTypes.STRING(8), allowNull: false, validate: { isIn: [['recette', 'depense']] } },
   origine:     { type: DataTypes.STRING(8), allowNull: false, defaultValue: 'manuel', validate: { isIn: [['sage', 'manuel', 'pc', 'import', 'folio']] } },
   libelle:     { type: DataTypes.STRING(200), allowNull: false },
@@ -34,6 +37,20 @@ export const BrouillardLigne = sequelize.define('BrouillardLigne', {
   saisiParNom: { type: DataTypes.STRING(150), allowNull: true },
   folioId:     { type: DataTypes.UUID, allowNull: true }, // ligne reprise d'un folio journalier signé
 }, { tableName: 'brouillard_caisse_lignes', timestamps: true, underscored: true });
+
+// Un jour d'un journal (migration 20261224100000) : folio de la caissière repris,
+// PDF du jour envoyé en signature au DG.
+export const BrouillardJour = sequelize.define('BrouillardJour', {
+  id:           { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
+  tenantId:     { type: DataTypes.UUID, allowNull: false },
+  moisId:       { type: DataTypes.UUID, allowNull: false },
+  date:         { type: DataTypes.DATEONLY, allowNull: false },
+  journal:      { type: DataTypes.STRING(6), allowNull: false, validate: { isIn: [['caisse', 'om']] } },
+  folioId:      { type: DataTypes.UUID, allowNull: true },
+  documentId:   { type: DataTypes.UUID, allowNull: true },
+  envoyeAt:     { type: DataTypes.DATE, allowNull: true },
+  envoyeParNom: { type: DataTypes.STRING(150), allowNull: true },
+}, { tableName: 'brouillard_caisse_jours', timestamps: true, underscored: true });
 
 BrouillardMois.hasMany(BrouillardLigne, { as: 'lignes', foreignKey: 'moisId' });
 BrouillardLigne.belongsTo(BrouillardMois, { as: 'moisRef', foreignKey: 'moisId' });

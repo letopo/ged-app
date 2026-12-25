@@ -2064,6 +2064,19 @@ const RELEASE_NOTES = [
       'Chaque lundi matin, le RH reçoit un récapitulatif des échéances dépassées et des prochaines semaines.',
     ],
   },
+  {
+    id: '2026-12-24-brouillard-journalier',
+    date: '2026-12-24',
+    target: '/brouillard-caisse',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).includes('brouillard_caisse')),
+    title: 'Brouillard de caisse et payement OM du jour',
+    items: [
+      'Deux journaux dans la page : « Brouillard de caisse » et « Payement OM », comme vos deux feuilles du jour.',
+      'Le folio signé de la caissière remplit le jour (recette du jour, dépenses, paiements OM) ; vous corrigez chaque montant d’après votre papier avec le crayon.',
+      '« Envoyer au DG » fait partir la feuille du jour (Folio N°, report, totaux du folio et cumulés) en signature au Directeur. Une feuille refusée se corrige et se renvoie.',
+      'Décembre a été repris de vos feuilles signées déjà dans la GED, avec les soldes recalculés.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

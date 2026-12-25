@@ -113,3 +113,71 @@ test('PDF du mois : récapitulatif, folios, cadres de signature', async () => {
   assert.ok(r.signaturePage < r.pageCount);
   assert.ok(r.signatureZones.every((z) => z.y > 40));
 });
+
+// ── Brouillard journalier (24/12/2026) ─────────────────────────────────────
+import { cumulAu, jourBloquePar, etatEnvoi, journalValide } from '../../src/utils/brouillardCaisse.js';
+import { buildJourPdf, jourTitre } from '../../src/utils/brouillardJourPdf.js';
+import { lignesOmDuFolio } from '../../src/utils/caisseFolio.js';
+
+test('journalier : cumul du mois au jour, journaux', () => {
+  const b = calculer({ annee: 2026, mois: 12, soldeOuverture: 30869813 - 1457025 }, [
+    L('2026-12-22', 'recette', 1457025, { libelle: 'Recette du 22' }),
+    L('2026-12-23', 'recette', 1457025, { libelle: 'Recette du 23' }),
+    L('2026-12-23', 'depense', 6680000, { libelle: "prime fin d'année" }),
+    L('2026-12-24', 'depense', 5),
+  ]);
+  assert.deepEqual(cumulAu(b, '2026-12-23'), { recettes: 2914050, depenses: 6680000 });
+  assert.equal(b.jours[22].solde, 30869813 + 1457025 - 6680000);
+  assert.equal(journalValide('om'), 'om');
+  assert.equal(journalValide('autre'), null);
+  assert.equal(journalValide('toString'), null);
+});
+
+test('journalier : un jour envoyé au DG bloque ce jour et ceux d’avant', () => {
+  const envois = { '2026-12-20': { etat: 'signe' }, '2026-12-23': { etat: 'en_signature' }, '2026-12-24': { etat: 'refuse' } };
+  assert.equal(jourBloquePar(envois, '2026-12-23'), '2026-12-23');
+  assert.equal(jourBloquePar(envois, '2026-12-21'), '2026-12-23');
+  assert.equal(jourBloquePar(envois, '2026-12-19'), '2026-12-20');
+  assert.equal(jourBloquePar(envois, '2026-12-24'), null); // refusé : se corrige et repart
+  assert.equal(jourBloquePar({}, '2026-12-01'), null);
+  assert.equal(etatEnvoi('approved'), 'signe');
+  assert.equal(etatEnvoi('pending_validation'), 'en_signature');
+  assert.equal(etatEnvoi('rejected'), 'refuse');
+});
+
+test('journalier : une « Recette du » corrigée à la main n’est plus réécrite par Sage', () => {
+  const r = rapprocherRecettesSage(
+    [{ id: 'm', date: '2026-12-23', type: 'recette', origine: 'manuel', libelle: 'Recette du 23', montant: 1457025 }],
+    new Map([['2026-12-23', { total: 2932614 }]]),
+  );
+  assert.deepEqual(r, { aCreer: [], aModifier: [], aSupprimer: [] });
+});
+
+test('journalier : ligne OM reprise du folio', () => {
+  assert.deepEqual(lignesOmDuFolio('2026-12-23', { totaux: { om: 71962 } }).map((l) => [l.type, l.libelle, l.montant]), [['recette', 'PAIEMENT OM CAUTION', 71962]]);
+  assert.deepEqual(lignesOmDuFolio('2026-12-23', { totaux: { om: 0 } }), []);
+});
+
+test('journalier : PDF du jour (brouillard et payement OM), visa du Directeur seul', async () => {
+  const b = calculer({ annee: 2026, mois: 12, soldeOuverture: 942333 }, [
+    L('2026-12-01', 'recette', 0), // ligne à 0 ignorée dans les totaux
+    L('2026-12-23', 'recette', 71962, { libelle: 'PAIEMENT OM CAUTION' }),
+  ]);
+  const jour = b.jours.find((j) => j.date === '2026-12-23');
+  for (const journal of ['caisse', 'om']) {
+    const out = await buildJourPdf({ annee: 2026, mois: 12, caissierNom: 'DG' }, journal, jour, cumulAu(b, jour.date), { etabliPar: 'Comptable' });
+    const pdf = await PDFDocument.load(out.buffer);
+    assert.equal(pdf.getPageCount(), 1);
+    assert.equal(out.signatureZones.length, 1);
+    assert.equal(out.signatureZones[0].label, 'Visa Directeur');
+    assert.equal(out.signaturePage, 0);
+  }
+  // Beaucoup de lignes : plusieurs pages, signature sur la dernière
+  const long = calculer({ annee: 2026, mois: 12, soldeOuverture: 0 }, Array.from({ length: 70 }, (_, i) => L('2026-12-05', 'depense', 100 + i, { ordre: i })));
+  const j5 = long.jours[4];
+  const out = await buildJourPdf({ annee: 2026, mois: 12 }, 'caisse', j5, cumulAu(long, j5.date));
+  assert.ok(out.pageCount >= 2);
+  assert.equal(out.signaturePage, out.pageCount - 1);
+  assert.equal(jourTitre('om', '2026-12-23'), 'Payement OM du 23/12/2026');
+  assert.equal(jourTitre('caisse', '2026-12-03'), 'Brouillard de caisse du 03/12/2026');
+});
