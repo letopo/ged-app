@@ -2171,6 +2171,32 @@ const RELEASE_NOTES = [
       'Sans réponse, un rappel part au bout de 3 jours, et les travaux sont considérés comme acceptés au bout de 7 jours.',
     ],
   },
+  {
+    id: '2026-12-25-dt-priorites',
+    date: '2026-12-25',
+    target: '/create-work-request',
+    access: (user) => hasModule(user, 'travaux'),
+    title: 'Demandes de travaux : priorité urgente, normale ou programmable',
+    items: [
+      'En créant une demande de travaux, choisissez sa priorité. Elle est écrite sur le document.',
+      'Urgente : le service technique reçoit une alerte dès l’arrivée de la demande, une relance au bout de 4 heures, puis chaque jour.',
+      'Normale : relance au bout de 2 jours, puis tous les 2 jours. Programmable : au bout de 7 jours, puis chaque semaine.',
+      'La priorité apparaît dans « Mes tâches » et sur la carte du Suivi technique.',
+    ],
+  },
+  {
+    id: '2026-12-25-dt-tableau-de-bord',
+    date: '2026-12-25',
+    target: '/kanban/Biomedical',
+    access: (user) => hasModule(user, 'trello') && (['admin', 'superadmin', 'director'].includes(user?.role) || (user?.postes || []).includes('kanban')),
+    title: 'Suivi technique : tableau de bord par service',
+    items: [
+      'Nouveau bouton « Tableau de bord » dans le Suivi technique, pour le Biomédical, les Moyens Généraux et l’Informatique.',
+      'Aujourd’hui : demandes à faire, en cours, bloquées, en retard, à confirmer et contestées.',
+      'Sur 30 jours, 3 mois ou 12 mois : demandes reçues et terminées, délais de prise en charge et de traitement, résultats des interventions et confirmations.',
+      'Aussi : les motifs de blocage, le travail par technicien, la liste des demandes en retard et les services qui demandent le plus.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

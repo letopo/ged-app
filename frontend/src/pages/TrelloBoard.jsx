@@ -6,7 +6,8 @@ import { trelloAPI, getSocket } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import TrelloList from '../components/TrelloList';
 import TrelloCardModal from '../components/TrelloCardModal';
-import { Loader, AlertTriangle, Monitor, Wrench, HeartPulse, User, RefreshCw, Lock } from 'lucide-react';
+import { Loader, AlertTriangle, Monitor, Wrench, HeartPulse, User, RefreshCw, Lock, BarChart3, LayoutGrid } from 'lucide-react';
+import TableauDeBordDT from '../components/dt/TableauDeBordDT';
 import toast from 'react-hot-toast';
 
 const SERVICES = [
@@ -19,6 +20,7 @@ const TrelloBoard = () => {
   const { serviceType } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const [vue, setVue] = useState('tableau'); // 'tableau' (Kanban) | 'stats' (tableau de bord)
 
   const hasAccess = () => {
     if (!user) return false;
@@ -223,21 +225,33 @@ const TrelloBoard = () => {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          {canSync && (
+          <button onClick={() => setVue(vue === 'stats' ? 'tableau' : 'stats')} style={outlineBtn(vue === 'stats')}>
+            {vue === 'stats' ? <LayoutGrid size={13} /> : <BarChart3 size={13} />}
+            <span>{vue === 'stats' ? 'Kanban' : 'Tableau de bord'}</span>
+          </button>
+          {vue === 'tableau' && canSync && (
             <button onClick={handleSync} disabled={syncing} style={{ ...outlineBtn(syncing), opacity: syncing ? 0.7 : 1 }}>
               <RefreshCw size={13} className={syncing ? 'animate-spin' : ''} />
               <span>{syncing ? 'Import…' : 'Importer DT'}</span>
             </button>
           )}
-          <button onClick={() => setOnlyMyTasks(!onlyMyTasks)} style={outlineBtn(onlyMyTasks)}>
-            <User size={13} />
-            <span>{onlyMyTasks ? 'Mes tâches' : 'Toutes'}</span>
-          </button>
+          {vue === 'tableau' && (
+            <button onClick={() => setOnlyMyTasks(!onlyMyTasks)} style={outlineBtn(onlyMyTasks)}>
+              <User size={13} />
+              <span>{onlyMyTasks ? 'Mes tâches' : 'Toutes'}</span>
+            </button>
+          )}
         </div>
       </div>
 
+      {vue === 'stats' && (
+        <div style={{ flex: 1, overflowY: 'auto' }}>
+          <TableauDeBordDT serviceType={serviceType} />
+        </div>
+      )}
+
       {/* Kanban board */}
-      <DragDropContext onDragEnd={onDragEnd}>
+      {vue === 'tableau' && <DragDropContext onDragEnd={onDragEnd}>
         <div className="kb-board" style={{ flex: 1, overflowX: 'auto', overflowY: 'hidden', background: 'var(--brand-soft)' }}>
           <div style={{ display: 'flex', height: '100%', alignItems: 'flex-start', padding: '12px', gap: 10, minWidth: 'max-content' }}>
             {displayLists?.map(list => (
@@ -251,7 +265,7 @@ const TrelloBoard = () => {
             ))}
           </div>
         </div>
-      </DragDropContext>
+      </DragDropContext>}
 
       {selectedCard && (
         <TrelloCardModal

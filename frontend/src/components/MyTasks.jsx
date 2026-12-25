@@ -1154,6 +1154,12 @@ const MyTasks = () => {
                           {needsPieceDeCaisse(task) && (
                             <span className="ged-badge ged-badge-warning" style={{ fontSize: 10 }}>{t('Pièce de caisse')}</span>
                           )}
+                          {task.document?.category === 'Demande de travaux' && task.document?.metadata?.priorite === 'urgente' && (
+                            <span className="ged-badge ged-badge-danger" style={{ fontSize: 10 }}>🚨 {t('Urgente')}</span>
+                          )}
+                          {task.document?.category === 'Demande de travaux' && task.document?.metadata?.priorite === 'programmable' && (
+                            <span className="ged-badge ged-badge-neutral" style={{ fontSize: 10 }}>📅 {t('Programmable')}</span>
+                          )}
                           {task.status === 'en_pause' && task.document?.metadata?.blocage?.motif && (
                             <span className="ged-badge ged-badge-warning" style={{ fontSize: 10 }}
                               title={task.document.metadata.blocage.precision || ''}>
