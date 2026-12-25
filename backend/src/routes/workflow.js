@@ -9,7 +9,7 @@ import {
   getValidators,
   bulkValidateTask,
   reassignTask,
-  prendreTache, reprendreApresBlocage,
+  prendreTache, reprendreApresBlocage, getConfirmationsDT, confirmerTravauxDT, nouveauRapportDT,
   getWorkflowComments,
   addWorkflowComment,
   relancerValidation,
@@ -31,6 +31,10 @@ router.get('/my-tasks', protect, getMyTasks);
 router.put('/:taskId/validate', protect, validateTask);
 router.post('/:taskId/prendre', protect, prendreTache);
 router.post('/:taskId/reprise', protect, reprendreApresBlocage);
+// Demandes de travaux : confirmation des travaux par le service demandeur
+router.get('/dt/confirmations', protect, getConfirmationsDT);
+router.post('/dt/:documentId/confirmation', protect, confirmerTravauxDT);
+router.post('/dt/:documentId/rapport', protect, nouveauRapportDT);
 router.get('/document/:documentId', protect, getDocumentWorkflow);
 router.get('/document/:documentId/ordre-mission-preview', protect, getOrdreMissionPreview);
 router.get('/document/:documentId/piece-de-caisse-preview', protect, getPieceDeCaisseChainPreview);

@@ -32,6 +32,10 @@ import { sendBpcToAccueil } from './documentTransmissionController.js';
 import { transmettreCopieInformation } from '../utils/dtCopieInformation.js';
 import { majCarteDT, MOTIFS_BLOCAGE, texteBlocage, reprendreEtapeDT } from '../utils/dtSuiviTechnique.js';
 import { commandePourBlocage, lierDTACommande, MOTIFS_COMMANDE } from '../utils/dtCommandes.js';
+import {
+  lireRapport, rapportExige, metadataAvecRapport, apresRapport, enregistrerConfirmation, nouveauRapport,
+  peutConfirmer, membreDuServiceDeLaDT, listesConfirmation,
+} from '../utils/dtIntervention.js';
 import { isPoolMember, notifyStep, takeablePoolTasks, poolMembers, motifIndisponible } from '../utils/workflowPool.js';
 import { Service } from '../models/index.js';
 
@@ -634,6 +638,17 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
       const validator = await User.findByPk(userId, { transaction: t });
       let bpcApproved = false;
 
+      // Demande de travaux : l'étape du service se valide avec le rapport d'intervention
+      let rapport = null;
+      if (task.status === 'pending' && rapportExige(document, task, effectiveStatus, validationType)) {
+        const lu = lireRapport(req.body.intervention);
+        if (lu.erreur) {
+          await t.rollback();
+          return res.status(400).json({ success: false, code: 'RAPPORT_REQUIS', message: lu.erreur });
+        }
+        rapport = lu.rapport;
+      }
+
       // --- BON DE PRISE EN CHARGE : LE RH COMPLÈTE L'ASSURÉ (étape 2, sans signature) ---
       // Les rubriques sont écrites sur le PDF déjà visé par le médecin.
       const isBpc = document.category === BPC_CATEGORY;
@@ -1049,6 +1064,7 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
       // --- MISE À JOUR STATUS WORKFLOW (CRUCIAL) ---
       // ✅ Utilisation de effectiveStatus au lieu de status
       if (effectiveStatus) {
+        if (rapport) await document.update({ metadata: metadataAvecRapport(document.metadata, rapport, req.user) }, { transaction: t });
         await task.update({ status: effectiveStatus, comment, validatedAt: new Date() }, { transaction: t });
 
         // Étape "Payer" de la caissière sur une Pièce de caisse : marque le paiement
@@ -1164,6 +1180,8 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
 
       await t.commit();
 
+      // Rapport d'intervention : discussion, carte, demande de confirmation au service demandeur
+      if (rapport) apresRapport(document.id, req.user).catch(() => {});
       // Suivi technique : carte de la demande (et de la demande reprise par une fiche validée)
       majCarteDT(document.id, { auteurId: userId });
       if (document.metadata?.linkedWorkRequestId) majCarteDT(document.metadata.linkedWorkRequestId, { auteurId: userId });
@@ -1311,6 +1329,10 @@ export const bulkValidateTask = async (req, res) => {
         }
 
         const document = task.document;
+        if (action === 'approve' && document.category === 'Demande de travaux' && task.poolServiceId) {
+          errors.push({ taskId: task.id, documentTitle: document.title, error: 'Rapport d’intervention requis : à valider une par une.' });
+          continue;
+        }
         const validator = await User.findByPk(userId, { transaction: t });
 
         if (action === 'approve' && applySignature && validator.signaturePath && 
@@ -1641,6 +1663,57 @@ export const reprendreApresBlocage = async (req, res) => {
     res.json({ success: true, message: 'Demande reprise : elle est de nouveau dans vos tâches à traiter.' });
   } catch (error) {
     console.error('❌ Reprise après blocage :', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur.' });
+  }
+};
+
+// ─── Demandes de travaux : confirmation du service demandeur (25/12/2026) ─────
+export const getConfirmationsDT = async (req, res) => {
+  try {
+    res.json({ success: true, ...(await listesConfirmation(req.user, req.tenantId)) });
+  } catch (error) {
+    console.error('❌ Confirmations DT :', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur.' });
+  }
+};
+
+async function chargerDT(req) {
+  const document = await Document.findByPk(req.params.documentId);
+  if (!document || document.tenantId !== req.tenantId || document.category !== 'Demande de travaux') {
+    throw Object.assign(new Error('Demande introuvable.'), { status: 404 });
+  }
+  return document;
+}
+
+export const confirmerTravauxDT = async (req, res) => {
+  try {
+    const document = await chargerDT(req);
+    if (!(await peutConfirmer(document, req.user.id))) {
+      return res.status(403).json({ success: false, message: 'Seul le service qui a fait la demande peut confirmer les travaux.' });
+    }
+    const ok = req.body.ok === true;
+    await enregistrerConfirmation(document, req.user, { ok, commentaire: req.body.commentaire });
+    res.json({ success: true, message: ok ? 'Merci : les travaux sont confirmés.' : 'Le service technique est prévenu : la demande est à reprendre.' });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
+    console.error('❌ Confirmation DT :', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur.' });
+  }
+};
+
+export const nouveauRapportDT = async (req, res) => {
+  try {
+    const document = await chargerDT(req);
+    if (document.metadata?.intervention?.par !== req.user.id && !(await membreDuServiceDeLaDT(document.id, req.user.id))) {
+      return res.status(403).json({ success: false, message: 'Réservé au service qui traite la demande.' });
+    }
+    const lu = lireRapport(req.body.intervention);
+    if (lu.erreur) return res.status(400).json({ success: false, message: lu.erreur });
+    await nouveauRapport(document, req.user, lu.rapport);
+    res.json({ success: true, message: 'Nouveau rapport envoyé : le service demandeur doit confirmer.' });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
+    console.error('❌ Nouveau rapport DT :', error);
     res.status(500).json({ success: false, message: 'Erreur serveur.' });
   }
 };

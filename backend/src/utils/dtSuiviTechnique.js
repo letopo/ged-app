@@ -103,7 +103,10 @@ export async function synchroniserCarteDT(documentId, { auteurId = null, creerSi
     const etapes = await Workflow.findAll({ where: { documentId } });
     const calcul = etatDepuisCircuit(etapes);
     if (!calcul) return null;
-    const { etat, etape, rejetee } = calcul;
+    const { etape, rejetee } = calcul;
+    // Travaux contestés par le service demandeur : la carte revient « En cours »
+    const etat = calcul.etat === 'termine' && !rejetee && document.metadata?.confirmation?.statut === 'refusee'
+      ? 'en_cours' : calcul.etat;
 
     const board = await TrelloBoard.findOne({ where: { serviceType, tenantId: document.tenantId } });
     if (!board) return null;
