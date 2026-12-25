@@ -18,9 +18,8 @@ import { sendPushNotification } from '../services/pushNotificationService.js';
 import { sendNotificationEmail } from './mailer.js';
 import { MOTIFS_BLOCAGE } from './dtSuiviTechnique.js';
 import { suivreConfirmations } from './dtIntervention.js';
+import { reglesPriorite, PRIORITES } from './dtPriorite.js';
 
-export const JOURS_AVANT_RELANCE = 2; // première relance, puis intervalle entre deux relances
-export const JOURS_AVANT_AUTEUR = 7;  // à partir de là, l'auteur est aussi prévenu
 const HEURE_RELANCE = 7;
 const TZ = 'Africa/Douala';
 const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
@@ -31,13 +30,22 @@ const q = (sql, replacements) => sequelize.query(sql, { replacements, type: Quer
 /** Nombre de jours entiers écoulés depuis une date. */
 export const joursDepuis = (date, maintenant = new Date()) => Math.floor((maintenant - new Date(date)) / 86400000);
 
-/** Faut-il relancer aujourd'hui ? (attente ≥ 2 jours, dernière relance il y a ≥ 2 jours) */
-export function aRelancer({ assignedAt, rappelLe }, jour = aujourdhui(), maintenant = new Date()) {
-  if (!assignedAt || joursDepuis(assignedAt, maintenant) < JOURS_AVANT_RELANCE) return false;
+/**
+ * Faut-il relancer aujourd'hui ? Selon la priorité (utils/dtPriorite.js) :
+ * normale = attente ≥ 2 jours puis tous les 2 jours ; urgente = ≥ 4 h puis
+ * chaque jour ; programmable = ≥ 7 jours puis chaque semaine.
+ */
+export function aRelancer({ assignedAt, rappelLe }, jour = aujourdhui(), maintenant = new Date(), regles = PRIORITES.normale) {
+  if (!assignedAt || (maintenant - new Date(assignedAt)) / 3600000 < regles.premiereRelanceHeures) return false;
   if (!rappelLe) return true;
   const ecart = Math.round((Date.parse(`${jour}T00:00:00Z`) - Date.parse(`${String(rappelLe).slice(0, 10)}T00:00:00Z`)) / 86400000);
-  return ecart >= JOURS_AVANT_RELANCE;
+  return ecart >= regles.intervalleJours;
 }
+
+const attente = (date) => {
+  const h = Math.floor((Date.now() - new Date(date)) / 3600000);
+  return h < 24 ? `${h} h` : `${Math.floor(h / 24)} jours`;
+};
 
 async function prevenir(user, titre, corps, tenantId, tag) {
   sendPushNotification(user.id, {
@@ -68,9 +76,10 @@ async function relancerTenant(tenantId) {
   for (const e of etapes) {
     const enPause = e.status === 'en_pause';
     // Bloquée : rappel dès la date de reprise prévue (filtrée en SQL), puis tous les 2 jours
+    const regles = reglesPriorite(e.metadata);
     const pret = enPause
       ? aRelancer({ assignedAt: new Date(0), rappelLe: e.rappel_le }, jour)
-      : aRelancer({ assignedAt: e.assigned_at, rappelLe: e.rappel_le }, jour);
+      : aRelancer({ assignedAt: e.assigned_at, rappelLe: e.rappel_le }, jour, new Date(), regles);
     if (!pret) continue;
 
     const jours = joursDepuis(e.assigned_at);
@@ -88,12 +97,13 @@ async function relancerTenant(tenantId) {
       for (const u of destinataires) await prevenir(u, titre, corps, tenantId, `dt-reprise-${e.id}`);
     } else {
       const ou = nonPrise ? `au service ${e.service || ''}`.trim() : `chez ${nom(e.v_prenom, e.v_nom) || 'le validateur'}`;
-      const titre = `⏰ Demande de travaux en attente depuis ${jours} jours : ${e.title}`;
-      const corps = `La demande « ${e.title} »${demandeur ? ` de ${demandeur}` : ''} attend ${ou} depuis ${jours} jours.\n`
+      const urgent = e.metadata?.priorite === 'urgente';
+      const titre = `${urgent ? '🚨 URGENT — ' : '⏰ '}Demande de travaux en attente depuis ${attente(e.assigned_at)} : ${e.title}`;
+      const corps = `La demande${urgent ? ' URGENTE' : ''} « ${e.title} »${demandeur ? ` de ${demandeur}` : ''} attend ${ou} depuis ${attente(e.assigned_at)}.\n`
         + (nonPrise ? 'Personne du service ne l’a encore prise : cliquez « Je la prends » dans « Mes tâches ».\n' : 'Ouvrez « Mes tâches » pour la traiter, ou mettez-la en attente avec son motif.\n');
       for (const u of destinataires) await prevenir(u, titre, corps, tenantId, `dt-relance-${e.id}`);
       // À partir de 7 jours, l'auteur de la demande sait où elle en est
-      if (jours >= JOURS_AVANT_AUTEUR && e.user_id && e.a_actif !== false && !destinataires.some(u => u.id === e.user_id)) {
+      if (jours >= regles.auteurApresJours && e.user_id && e.a_actif !== false && !destinataires.some(u => u.id === e.user_id)) {
         await prevenir({ id: e.user_id, email: e.a_email },
           `ℹ️ Votre demande de travaux attend depuis ${jours} jours`,
           `Votre demande « ${e.title} » attend ${ou} depuis ${jours} jours. Une relance vient de lui être envoyée.`,

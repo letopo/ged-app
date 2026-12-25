@@ -15,6 +15,7 @@ import {
 } from '../controllers/trelloController.js';
 import upload from '../utils/fileUpload.js'; // Assurez-vous que ce fichier existe ou utilisez multer direct
 import { fixUploadEncoding } from '../middleware/upload.js';
+import { getTableauDeBordDT } from '../controllers/dtTableauDeBordController.js';
 
 const router = express.Router();
 
@@ -24,6 +25,8 @@ router.use(protect);
 // Récupérer le tableau (Board)
 // GET /api/trello/board/MG
 router.get('/board/:serviceType', protect, getBoardByService);
+// Tableau de bord des demandes de travaux du service (lecture seule)
+router.get('/tableau-de-bord/:serviceType', protect, getTableauDeBordDT);
 
 // Cartes (Tâches)
 router.post('/cards', protect, createCard);

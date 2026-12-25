@@ -8,6 +8,7 @@
 import { Op } from 'sequelize';
 import { ServiceMember, User, Workflow, Service, Document } from '../models/index.js';
 import { notifyValidator } from './workflowEngine.js';
+import { sendPushNotification } from '../services/pushNotificationService.js';
 
 /** Services actifs de l'utilisateur. */
 export async function myServiceIds(userId) {
@@ -41,6 +42,17 @@ export async function notifyStep(task, document, isFirst = false) {
     const members = await poolMembers(task.poolServiceId);
     if (members.length) {
       for (const m of members) await notifyValidator(m, document, isFirst);
+      // Demande de travaux urgente : alerte en plus, bien visible (25/12/2026)
+      if (document?.category === 'Demande de travaux' && document.metadata?.priorite === 'urgente') {
+        for (const m of members) {
+          sendPushNotification(m.id, {
+            type: 'dt_urgente', title: `🚨 Demande de travaux URGENTE : ${document.metadata?.service || document.title}`,
+            body: String(document.metadata?.motif || document.title || '').slice(0, 140),
+            icon: '/favicon.ico', badge: '/favicon.ico', tag: `dt-urgente-${document.id}`, requireInteraction: true,
+            data: { url: '/my-tasks', timestamp: Date.now() },
+          }).catch(() => {});
+        }
+      }
       return;
     }
   }

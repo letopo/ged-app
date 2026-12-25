@@ -54,7 +54,14 @@ const DemandeTravaux = ({ formData, setFormData, pdfContainerRef }) => {
             </div>
 
             <div style={{ marginBottom: 24 }}>
-                <h3 style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, borderBottom: '1px solid #9ca3af', paddingBottom: 4 }}>{t('Description des travaux demandés :')}</h3>
+                <h3 style={{ fontWeight: 700, fontSize: 14, marginBottom: 12, borderBottom: '1px solid #9ca3af', paddingBottom: 4, display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                    <span>{t('Description des travaux demandés :')}</span>
+                    {formData.priorite && (
+                        <span style={{ fontWeight: 700, color: formData.priorite === 'urgente' ? '#b91c1c' : '#374151' }}>
+                            {t('Priorité')} : {formData.priorite === 'urgente' ? t('URGENTE') : formData.priorite === 'programmable' ? t('Programmable') : t('Normale')}
+                        </span>
+                    )}
+                </h3>
                 <div>
                     <textarea name="description_travaux" value={formData.description_travaux || ''} onChange={handleChange} className="not-printable" style={{ width: '100%', border: '1px solid #9ca3af', padding: 16, minHeight: 200, fontSize: 13, outline: 'none', resize: 'vertical' }} />
                     <div className="print-only" style={{ border: '1px solid #9ca3af', padding: 16, minHeight: 200, fontSize: 13, whiteSpace: 'pre-wrap' }}>{formData.description_travaux || t('Aucune description fournie')}</div>

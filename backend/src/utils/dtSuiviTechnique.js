@@ -14,6 +14,7 @@ import { Document, Workflow, User, Tenant, TrelloBoard, TrelloList, TrelloCard, 
 import { currentCycleSteps } from './workflowEngine.js';
 import { getIO } from './socketManager.js';
 import { computeDeadline } from './workflowAutoExpire.js';
+import { reglesPriorite } from './dtPriorite.js';
 
 // Type de la demande (metadata.type) → tableau du Suivi technique tenu automatiquement
 export const TABLEAUX_AUTO = {
@@ -124,7 +125,7 @@ export async function synchroniserCarteDT(documentId, { auteurId = null, creerSi
         listId: liste.id,
         title: document.title || 'Demande de travaux',
         description: descriptionCarte(document),
-        priority: 'medium',
+        priority: reglesPriorite(document.metadata).carte,
         linkedWorkRequestId: documentId,
         createdBy: auteur,
         assignedTo: assigne,

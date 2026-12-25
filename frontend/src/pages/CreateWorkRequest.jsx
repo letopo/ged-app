@@ -27,6 +27,7 @@ const CreateWorkRequest = () => {
         motifText: '',
         customMotif: '',
         demandeur: `${user.firstName} ${user.lastName}`,
+        priorite: 'normale',
     });
 
     const [services, setServices] = useState([]);
@@ -318,7 +319,8 @@ const CreateWorkRequest = () => {
                 service: formData.service,
                 type: formData.type,
                 motif: finalMotifText,
-                demandeur: formData.demandeur
+                demandeur: formData.demandeur,
+                priorite: formData.priorite,
             }));
 
             const uploadResponse = await documentsAPI.upload(uploadData);
@@ -365,6 +367,7 @@ const CreateWorkRequest = () => {
         service: formData.service,
         demandeur: formData.demandeur,
         description_travaux: formData.motifId === 'autre' ? formData.customMotif : formData.motifText,
+        priorite: formData.priorite,
         [formData.type?.toLowerCase()]: true
     };
 
@@ -492,6 +495,29 @@ const CreateWorkRequest = () => {
                                             style={{ border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--fg)' }}
                                         />
                                     )}
+
+                                    {/* Priorité (25/12/2026) : règle les relances et le retard au tableau de bord */}
+                                    <div>
+                                        <p className="font-medium mb-2" style={{ color: 'var(--fg)' }}>{t('Priorité')}</p>
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+                                            {[
+                                                ['urgente', '🚨', t('Urgente'), t('Soins ou sécurité en jeu : à traiter dans la journée'), 'var(--danger)'],
+                                                ['normale', '🔧', t('Normale'), t('À traiter dans la semaine'), 'var(--brand)'],
+                                                ['programmable', '📅', t('Programmable'), t('Peut attendre une intervention planifiée'), 'var(--fg-muted)'],
+                                            ].map(([code, icone, label, aide, couleur]) => {
+                                                const actif = formData.priorite === code;
+                                                return (
+                                                    <button type="button" key={code} onClick={() => setFormData({ ...formData, priorite: code })}
+                                                        style={{ textAlign: 'left', padding: 12, borderRadius: 10, cursor: 'pointer',
+                                                            border: `2px solid ${actif ? couleur : 'var(--border)'}`,
+                                                            background: actif ? 'var(--surface)' : 'var(--surface-2)', color: 'var(--fg)' }}>
+                                                        <div style={{ fontWeight: 700, fontSize: 14, color: actif ? couleur : 'var(--fg)' }}>{icone} {label}</div>
+                                                        <div style={{ fontSize: 12, color: 'var(--fg-muted)', marginTop: 4 }}>{aide}</div>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
                                 </div>
                             )}
                         </div>

@@ -561,6 +561,7 @@ export const onPositionUpdate = (callback) => {
 // ============================================
 export const trelloAPI = {
   getBoard: (serviceType) => api.get(`/trello/board/${serviceType}`),
+  tableauDeBord: (serviceType, jours) => api.get(`/trello/tableau-de-bord/${serviceType}`, { params: { jours } }),
   createCard: (data) => api.post('/trello/cards', data),
   moveCard: (cardId, data) => api.put(`/trello/cards/${cardId}/move`, data),
   updateCard: (cardId, data) => api.put(`/trello/cards/${cardId}`, data),
