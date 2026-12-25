@@ -41,6 +41,7 @@ export const MODULES = [
   { key: 'rh_documents',      group: 'rh', label: 'Documents RH',          description: 'BPC du personnel, certificat d’aptitude', deps: ['personnel'], wired: true },
   // Finances & achats
   { key: 'achats',            group: 'finances', label: 'Demandes d’achat',       description: 'Demandes d’achat et leur suivi', wired: true },
+  { key: 'factures',          group: 'finances', label: 'Factures (classement)',  description: 'Finances › Factures : dossiers de classement des factures scannées — coupé le 25/12/2026 faute d’usage, à repenser si besoin', wired: true },
   { key: 'commandes',         group: 'finances', label: 'Suivi des commandes fournisseurs', description: 'Commandes, articles, réceptions, factures et avances de caisse, par service', wired: true },
   // Espace Comptabilité (saisie / OCR / export). Le circuit de la pièce de caisse reste dans le socle.
   { key: 'compta',            group: 'finances', label: 'Espace Comptabilité',    description: 'Saisie et lecture automatique (OCR) des pièces comptables, export CSV — le circuit des pièces de caisse reste toujours actif', wired: true },
@@ -66,7 +67,7 @@ export const MODULE_KEYS = MODULES.map(m => m.key);
 export const MODULE_BY_KEY = Object.fromEntries(MODULES.map(m => [m.key, m]));
 
 const BUREAU = ['modeles', 'discussion', 'calendrier', 'scanner', 'signature_patient'];
-const ETABLISSEMENT = [...BUREAU, 'personnel', 'plannings', 'rh_documents', 'achats', 'commandes', 'compta', 'travaux', 'statistiques', 'evenements'];
+const ETABLISSEMENT = [...BUREAU, 'personnel', 'plannings', 'rh_documents', 'achats', 'factures', 'commandes', 'compta', 'travaux', 'statistiques', 'evenements'];
 const HOPITAL = [...ETABLISSEMENT, 'php', 'bloc', 'affichage', 'gmao', 'vehicules', 'trello'];
 
 // Offres commerciales ; sage, caisse_pharmacie, dme et ia sont des options vendues à part.

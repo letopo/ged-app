@@ -188,7 +188,7 @@ const buildOrgGroups = (t, user) => {
       { path: '/demandes-achat',     icon: ShoppingCart,    label: t("Demandes d'achat"),    demandeAchatOnly: true, module: 'achats' },
       { path: '/commandes-fournisseurs', icon: PackageCheck, label: t('Suivi des commandes'), commandesOnly: true, module: 'commandes' },
       { path: '/compta',             icon: Calculator,      label: t('Comptabilité'),        comptaOnly: true, module: 'compta' },
-      { path: '/invoices',           icon: Receipt,         label: t('Factures'),            managementOnly: true },
+      { path: '/invoices',           icon: Receipt,         label: t('Factures'),            managementOnly: true, module: 'factures' },
       { path: '/sage-factures-php',  icon: FileSpreadsheet, label: t('Factures PHP (Sage)'), sageFacturesOnly: true, module: 'sage' },
       { path: '/sage-bl-php',        icon: ClipboardList,   label: t('BL PHP en attente'),   sageBlOnly: true, module: 'sage' },
       { path: '/caisse-pharmacie',   icon: Pill,            label: t('Caisse pharmacie'),    caissePharmacieOnly: true, module: 'caisse_pharmacie' },

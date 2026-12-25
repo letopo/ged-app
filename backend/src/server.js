@@ -277,7 +277,7 @@ app.use('/api/departments', requireModule('plannings'), departmentsRoutes);
 app.use('/api/shift-types', requireModule('plannings'), shiftTypesRoutes);
 app.use('/api/trello', requireModule('trello'), trelloRoutes);
 app.use('/api/license', licenseRoutes); // <--- AJOUTER
-app.use('/api/invoices', invoiceRoutes); // ✅ NOUVELLE ROUTE POUR LES FACTURES
+app.use('/api/invoices', requireModule('factures'), invoiceRoutes); // ✅ NOUVELLE ROUTE POUR LES FACTURES
 app.use('/api/demande-achat', requireModule('achats'), demandeAchatRoutes); // ✅ NOUVELLE ROUTE POUR LES DEMANDES D'ACHAT
 app.use('/api/gmao', requireModule('gmao'), gmaoRoutes); // ✅ GMAO - Maintenance Préventive
 // ── MODULE PHP ────────────────────────────────────────────────────────────────
