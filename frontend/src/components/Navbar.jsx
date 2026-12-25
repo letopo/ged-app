@@ -42,6 +42,7 @@ import GlobalSearch from './GlobalSearch';
 import SyncStatus from './SyncStatus';
 import toast from 'react-hot-toast';
 import { useNavbarTheme } from '../hooks/useNavbarTheme';
+import { hasModule } from '../utils/modules';
 
 const getRoleLabel = (role) => {
   const roleLabels = {
@@ -181,7 +182,7 @@ export default function Navbar({ onLogout }) {
     ],
     outils: [
       { path: '/kanban/MG', icon: Kanban, label: t('Suivi Technique'), desc: t('Tickets techniques'), kanbanOnly: true },
-      { path: '/invoices', icon: Receipt, label: t('Factures'), desc: t('Facturation'), managementOnly: true },
+      { path: '/invoices', icon: Receipt, label: t('Factures'), desc: t('Facturation'), managementOnly: true, module: 'factures' },
       { path: '/gmao', icon: Wrench, label: t('GMAO'), desc: t('Maintenance équipements'), gmaoOnly: true },
     ],
   };
@@ -194,6 +195,7 @@ export default function Navbar({ onLogout }) {
   // LOGIQUE DE PERMISSIONS
   // ==========================================
   const canAccessItem = (item) => {
+    if (item.module && !hasModule(user, item.module)) return false;
     if (item.adminOnly && user?.role !== 'admin') return false;
 
     if (item.kanbanOnly)      return user?.role === 'admin' || (user?.postes || []).includes('kanban');

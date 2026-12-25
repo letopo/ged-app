@@ -406,7 +406,7 @@ function App() {
           <Route path="/create-from-template" element={<PageWrapper><CreateFromTemplate /></PageWrapper>} />
           <Route path="/create-work-request"  element={<ModuleRoute module="travaux"><PageWrapper><CreateWorkRequest /></PageWrapper></ModuleRoute>} />
           <Route path="/demandes-achat"       element={<ModuleRoute module="achats"><PageWrapper><DemandeAchatDashboard /></PageWrapper></ModuleRoute>} />
-          <Route path="/invoices"             element={<ManagementRoute><PageWrapper><InvoiceDashboard /></PageWrapper></ManagementRoute>} />
+          <Route path="/invoices"             element={<ManagementRoute><ModuleRoute module="factures"><PageWrapper><InvoiceDashboard /></PageWrapper></ModuleRoute></ManagementRoute>} />
           <Route path="/kanban/:serviceType"  element={<KanbanRoute><ModuleRoute module="trello"><PageWrapper><TrelloBoard /></PageWrapper></ModuleRoute></KanbanRoute>} />
           <Route path="/settings"             element={<PageWrapper><Settings /></PageWrapper>} />
           <Route path="/parametres/notifications" element={<PageWrapper><NotificationSettings /></PageWrapper>} />

@@ -2109,6 +2109,17 @@ const RELEASE_NOTES = [
       'Pendant le chargement, la roue s’affiche au centre de la page et non plus en haut à gauche.',
     ],
   },
+  {
+    id: '2026-12-25-factures-coupe',
+    date: '2026-12-25',
+    target: '/settings',
+    access: (user) => ['admin', 'director', 'dds', 'medical_chief'].includes(user?.role),
+    title: 'Finances › Factures mis en pause',
+    items: [
+      'L’entrée Finances › Factures (dossiers de classement des factures scannées) n’apparaît plus : elle ne servait plus depuis juin.',
+      'Rien n’est supprimé : les documents déposés restent dans les Archives. Le module peut être rallumé dans Paramètres › Modules, puis repensé selon les besoins.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
