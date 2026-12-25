@@ -127,7 +127,6 @@ const CreateWorkRequest = () => {
 
             // Biomédical
             'hsjm.cellulebiomedicale@gmail.com': 2,
-            'hsjm.pharma@gmail.com': 3,
 
             // Chef de Service - TOUJOURS EN PREMIER
             'default': 1
@@ -197,11 +196,10 @@ const CreateWorkRequest = () => {
                     ].includes(v.email))
                     .forEach(v => validators.push({ ...v, ordre: getValidatorOrder(v.email) }));
             } else if (formData.type === 'Biomedical') {
-                // Biomédical → Chef de Service → service Biomédical → Pharmacie
+                // Biomédical → Chef de Service → service Biomédical. La Pharmacie ne
+                // signe plus (25/12/2026) : son chef de service reçoit la demande pour
+                // information à la soumission (backend, utils/dtCopieInformation.js).
                 addServiceStep(['Biomédical', 'Biomedical'], 2, ['hsjm.cellulebiomedicale@gmail.com']);
-                availableValidators
-                    .filter(v => v.email === 'hsjm.pharma@gmail.com')
-                    .forEach(v => validators.push({ ...v, ordre: getValidatorOrder(v.email) }));
             } else if (formData.type === 'Informatique') {
                 // Informatique → Chef de Service demandeur → service Informatique
                 addServiceStep(['Informatique'], 2);
@@ -512,7 +510,7 @@ const CreateWorkRequest = () => {
                                     ) : formData.type === 'Informatique' ? (
                                         <p><strong>{t('Demande Informatique :')}</strong> {t('Chef de Service → service Informatique')}</p>
                                     ) : (
-                                        <p><strong>{t('Demande Biomédical :')}</strong> {t('Chef de Service → service Biomédical → Pharmacie')}</p>
+                                        <p><strong>{t('Demande Biomédical :')}</strong> {t('Chef de Service → service Biomédical (copie pour information au chef de service de la Pharmacie)')}</p>
                                     )}
                                     <p className="mt-1">{t("L'étape du service est envoyée à tous ses membres : le premier qui la prend la traite.")}</p>
                                 </div>
