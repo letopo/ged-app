@@ -5,13 +5,22 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  User, Hash, Send, X, Trash2, Edit2, FileText, Loader, Paperclip, Copy, Check, CheckCheck, Reply,
+  User, Hash, Send, X, Trash2, Edit2, FileText, Loader, Paperclip, Copy, Check, CheckCheck, Reply, Wrench,
 } from 'lucide-react';
 import { getSocket } from '../../services/api';
 import chatService from '../../services/chatService';
 import i18n from '../../i18n/config';
 import ChatAttachment, { fileIcon, formatSize } from './ChatAttachment';
 import GedDocumentPicker from '../GedDocumentPicker';
+import CarteDT from './CarteDT';
+import DtDepuisDiscussion from './DtDepuisDiscussion';
+
+// « Créer une DT » sur un message : la zone de saisie de la même conversation ouvre le formulaire
+export const EVT_CREER_DT = 'ged:chat-creer-dt';
+const demanderDT = (conversationId, description) => window.dispatchEvent(new CustomEvent(EVT_CREER_DT, { detail: { conversationId, description } }));
+
+// Commandes « / » de la zone de saisie
+const COMMANDES = [{ cmd: 'dt', label: 'Demande de travaux', aide: 'Créer une DT (Biomédical, Moyens Généraux, Informatique)' }];
 
 // Types acceptés par le serveur (utils/chatAttachments.js) : refus immédiat sinon
 export const CHAT_FILE_TYPES = /\.(pdf|docx?|xlsx?|xlsm|pptx?|odt|ods|odp|rtf|txt|csv|jpe?g|png|gif|webp|heic|zip)$/i;
@@ -456,7 +465,9 @@ export const MessageBubble = ({ msg, isMine, showHeader, isGroup, onEdit, onDele
             </div>
           ) : (
             <>
-              <ChatAttachment msg={msg} />
+              {msg.carte === 'dt' && (msg.attachment_document_id || msg.attachmentDocumentId)
+                ? <CarteDT documentId={msg.attachment_document_id || msg.attachmentDocumentId} />
+                : <ChatAttachment msg={msg} />}
               {msg.content ? (
                 <div style={{ fontSize: 14.5, lineHeight: 1.45, wordBreak: 'break-word', whiteSpace: 'pre-wrap', marginTop: (msg.has_file || msg.hasFile || msg.attachment_document_id || msg.attachmentDocumentId) ? 4 : 0 }}>
                   {renderMentions(msg.content)}{meta}
@@ -534,6 +545,10 @@ export const MessageBubble = ({ msg, isMine, showHeader, isGroup, onEdit, onDele
           {onReply && (
             <ActionBtn icon={<Reply size={13} />} title={t('Répondre')} onClick={() => { setActionsOpen(false); onReply(msg); }} />
           )}
+          {msg.content && !msg.carte && (msg.conversation_id || msg.conversationId) && (
+            <ActionBtn icon={<Wrench size={13} />} title={t('Créer une demande de travaux avec ce message')}
+              onClick={() => { setActionsOpen(false); demanderDT(msg.conversation_id || msg.conversationId, msg.content); }} />
+          )}
           {msg.content && (
             <ActionBtn icon={<Copy size={13} />} title={t('Copier le texte')}
               onClick={() => { navigator.clipboard?.writeText(msg.content).catch(() => {}); setActionsOpen(false); }} />
@@ -587,6 +602,9 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
   const pickedMentions = useRef(new Map());
   const mentionTimer = useRef(null);
   const [notice, setNotice] = useState(null);
+  // Demande de travaux depuis la discussion : { description } quand le formulaire est ouvert
+  const [dtForm, setDtForm] = useState(null);
+  const [cmdIdx, setCmdIdx] = useState(0);
   const textareaRef = useRef(null);
   const typingRef = useRef(false);
   const socket = getSocket();
@@ -609,6 +627,24 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
     const ok = list.filter(f => CHAT_FILE_TYPES.test(f.name || ''));
     setPending(p => [...p, ...ok.map(file => ({ key: `${file.name}-${file.size}-${Math.random()}`, kind: 'file', file }))]);
     setTimeout(() => textareaRef.current?.focus(), 10);
+  };
+
+  // « Créer une DT » choisi sur un message de cette conversation
+  useEffect(() => {
+    const ouvrir = (e) => { if (e.detail?.conversationId === convId) setDtForm({ description: e.detail.description || '' }); };
+    window.addEventListener(EVT_CREER_DT, ouvrir);
+    return () => window.removeEventListener(EVT_CREER_DT, ouvrir);
+  }, [convId]);
+
+  // « / » en début de message : liste des commandes (« /dt »)
+  const commandeEnCours = !pending.length && /^\/[a-z]*$/i.test(text) ? text.slice(1).toLowerCase() : null;
+  const commandes = commandeEnCours == null ? [] : COMMANDES.filter((c) => c.cmd.startsWith(commandeEnCours));
+  const lancerCommande = (c, reste = '') => {
+    if (c.cmd === 'dt') {
+      setText('');
+      if (textareaRef.current) textareaRef.current.style.height = 'auto';
+      setDtForm({ description: reste });
+    }
   };
 
   // Fichiers déposés sur le fil de messages (glisser-déposer)
@@ -686,6 +722,9 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
   const send = async () => {
     const content = text.trim();
     if ((!content && !pending.length) || sending) return;
+    // « /dt texte » : le texte devient la description de la demande
+    const cmd = !pending.length && content.match(/^\/dt(?:\s+([\s\S]*))?$/i);
+    if (cmd) { lancerCommande(COMMANDES[0], (cmd[1] || '').trim()); return; }
     setSending(true);
     setText('');
     setMentionSuggestions([]);
@@ -731,6 +770,12 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
   };
 
   const handleKey = (e) => {
+    if (commandes.length > 0) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); setCmdIdx(i => Math.min(i + 1, commandes.length - 1)); return; }
+      if (e.key === 'ArrowUp')   { e.preventDefault(); setCmdIdx(i => Math.max(i - 1, 0)); return; }
+      if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); lancerCommande(commandes[Math.min(cmdIdx, commandes.length - 1)]); return; }
+      if (e.key === 'Escape')    { setText(''); return; }
+    }
     if (mentionSuggestions.length > 0) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setMentionIdx(i => Math.min(i + 1, mentionSuggestions.length - 1)); return; }
       if (e.key === 'ArrowUp')   { e.preventDefault(); setMentionIdx(i => Math.max(i - 1, 0)); return; }
@@ -761,6 +806,21 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
       {notice && (
         <div role="status" style={{ marginBottom: 8, padding: '6px 10px', borderRadius: 8, fontSize: 12, background: 'var(--success-soft, var(--surface-2))', color: 'var(--success, var(--fg))' }}>
           ✓ {notice}
+        </div>
+      )}
+
+      {/* Commandes « / » */}
+      {commandes.length > 0 && (
+        <div style={{ position: 'absolute', bottom: '100%', left: 16, right: 16, marginBottom: 4, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, boxShadow: '0 4px 20px rgba(0,0,0,0.15)', overflow: 'hidden', zIndex: 200 }}>
+          {commandes.map((c, i) => (
+            <div key={c.cmd} onMouseDown={(e) => { e.preventDefault(); lancerCommande(c); }} onMouseEnter={() => setCmdIdx(i)}
+              style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', cursor: 'pointer', background: i === cmdIdx ? 'var(--surface-2)' : 'transparent' }}>
+              <Wrench size={15} style={{ color: 'var(--brand)', flexShrink: 0 }} />
+              <span style={{ fontWeight: 700, color: 'var(--fg)', fontSize: 13 }}>/{c.cmd}</span>
+              <span style={{ color: 'var(--fg)', fontSize: 13 }}>{t(c.label)}</span>
+              <span style={{ color: 'var(--fg-muted)', fontSize: 12, marginLeft: 'auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(c.aide)}</span>
+            </div>
+          ))}
         </div>
       )}
 
@@ -841,6 +901,7 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
             {[
               [Paperclip, t('Fichier de l\'ordinateur ou du téléphone'), () => fileInputRef.current?.click()],
               [FileText, t('Document de la GED'), () => setShowGedPicker(true)],
+              [Wrench, t('Demande de travaux'), () => setDtForm({ description: '' })],
             ].map(([Icon, label, action]) => (
               <button key={label} type="button" onClick={() => { setAttachMenu(false); action(); }}
                 style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', border: 'none', background: 'transparent', color: 'var(--fg)', fontSize: 13, cursor: 'pointer', textAlign: 'left' }}
@@ -914,8 +975,9 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
         </button>
       </div>
       <div className="chat-hint" style={{ fontSize: 11, color: 'var(--fg-muted)', marginTop: 4, paddingLeft: 12 }}>
-        {t('@ pour mentionner · Maj+Entrée pour retour à la ligne · 📎 ou glisser un fichier pour le joindre')}
+        {t('@ pour mentionner · / pour créer une demande de travaux · Maj+Entrée pour retour à la ligne · 📎 ou glisser un fichier pour le joindre')}
       </div>
+      {dtForm && <DtDepuisDiscussion conversationId={convId} description={dtForm.description} onClose={() => setDtForm(null)} />}
     </div>
   );
 };

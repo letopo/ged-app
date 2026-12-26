@@ -65,6 +65,11 @@ const ChatMessage = sequelize.define('ChatMessage', {
     allowNull: true,
     field: 'edited_at',
   },
+  // Carte de suivi d'un document (ex. 'dt' : demande de travaux créée depuis la discussion)
+  carte: {
+    type: DataTypes.STRING(20),
+    allowNull: true,
+  },
 }, {
   tableName: 'chat_messages',
   timestamps: true,

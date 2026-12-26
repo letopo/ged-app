@@ -2209,6 +2209,32 @@ const RELEASE_NOTES = [
       'Tant que la séance suivante n’est pas ouverte, le choix peut être annulé pour envoyer la séance en signature.',
     ],
   },
+  {
+    id: '2026-12-26-discussion-demande-travaux',
+    date: '2026-12-26',
+    target: '/chat',
+    access: (user) => hasModule(user, 'travaux'),
+    title: 'Discussion : créer et suivre une demande de travaux',
+    items: [
+      'Dans une conversation, tapez « /dt » (ou 📎 › Demande de travaux) : un formulaire court s’ouvre (service, type, motif, priorité) et la demande part en validation sans quitter la discussion.',
+      'Sur un message qui signale une panne, l’action 🔧 « Créer une demande de travaux » reprend son texte comme description.',
+      'La demande apparaît en carte de suivi, mise à jour en direct : en attente de visa, à faire, en cours, bloquée (avec le motif), terminée. Elle figure aussi dans la discussion du document.',
+      'Qui n’a pas accès à la demande voit seulement son type, sa priorité et son état.',
+    ],
+  },
+  {
+    id: '2026-12-26-dt-circuit-major',
+    date: '2026-12-26',
+    target: '/create-work-request',
+    access: (user) => hasModule(user, 'travaux'),
+    title: 'Demandes de travaux : visa du Major',
+    items: [
+      'Nouveau circuit : Major du service → Chef de Service (facultatif, à cocher) → service technique. Sans Major dans le service, le Chef de Service vise comme avant.',
+      'Si vous êtes vous-même le Major, votre signature de demandeur vaut visa du service.',
+      'Le PDF porte trois cadres titrés : Demandeur, Visa du service (Major, ou Chef de Service s’il est ajouté) et Validation finale. Les autres étapes valident sans signer le PDF.',
+      'La case « Informatique » figure désormais sur le formulaire.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

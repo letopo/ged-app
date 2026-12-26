@@ -604,7 +604,8 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
     try {
       const { taskId } = req.params;
       // On récupère les données
-      const { status, comment, validationType, remplacantName } = req.body; 
+      const { status, comment, remplacantName } = req.body;
+      let { validationType } = req.body;
       const userId = req.user.id;
 
       // ✅ CORRECTION CRITIQUE : On détermine un statut effectif
@@ -767,12 +768,24 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
       // cadre N), même si la comptable est la dernière (ex. état de caisse
       // pharmacie : Caissière → Comptable) : metadata.zonesParEtape
       const zonesParEtape = isPieceDeCaisse || document.metadata?.zonesParEtape === true;
+      // Demande de travaux (26/12/2026) : cadres attribués par rôle à la création
+      // (metadata.cadresParEtape { "étape": cadre }) : 1 Demandeur (signé à la
+      // création), 2 Visa du service (Major ou Chef de service), 3 Validation
+      // finale. Une étape sans cadre valide sans signer le PDF.
+      const cadresParEtape = document.metadata?.cadresParEtape && typeof document.metadata.cadresParEtape === 'object'
+        ? document.metadata.cadresParEtape : null;
+      const cadreDeLEtape = cadresParEtape ? Number(cadresParEtape[String(task.step)]) || null : null;
+      if (cadresParEtape && !cadreDeLEtape && ['approve_sign_stamp', 'signature', 'stamp'].includes(validationType)) {
+        validationType = 'approve';
+      }
 
       // Vérification de la zone de signature
       // Bon de prise en charge : médecin (étape 1) → VISA MÉDECIN, DG (étape 3) → VISA DG ;
       // le RH (étape 2) complète le bon sans signer.
       const isInSignatureRange = isBpc
         ? Boolean(BPC_STEP_ZONES[task.step])
+        : cadresParEtape
+          ? Boolean(cadreDeLEtape)
         : zonesParEtape
           ? task.step <= numberOfSignatures
           : task.step > (totalStepsWithoutComptable - numberOfSignatures);
@@ -866,6 +879,8 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
         // CALCUL POSITION
         let positionInSignatureGroup = isBpc
           ? BPC_STEP_ZONES[task.step]
+          : cadreDeLEtape
+            ? cadreDeLEtape
           : zonesParEtape
             ? task.step
             : task.step - (totalStepsWithoutComptable - numberOfSignatures);
@@ -1331,6 +1346,12 @@ export const bulkValidateTask = async (req, res) => {
         const document = task.document;
         if (action === 'approve' && document.category === 'Demande de travaux' && task.poolServiceId) {
           errors.push({ taskId: task.id, documentTitle: document.title, error: 'Rapport d’intervention requis : à valider une par une.' });
+          continue;
+        }
+        // Demande de travaux à cadres par rôle : la validation groupée ne sait pas viser
+        // le bon cadre (« Visa du service », « Validation finale ») → une par une
+        if (action === 'approve' && applySignature && document.metadata?.cadresParEtape?.[String(task.step)]) {
+          errors.push({ taskId: task.id, documentTitle: document.title, error: 'Signature dans un cadre de la demande de travaux : à valider une par une (ou sans signature).' });
           continue;
         }
         const validator = await User.findByPk(userId, { transaction: t });
