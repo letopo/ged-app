@@ -2235,6 +2235,15 @@ const RELEASE_NOTES = [
       'La case « Informatique » figure désormais sur le formulaire.',
     ],
   },
+  {
+    id: '2026-12-26-discussion-roues-chargement',
+    date: '2026-12-26',
+    target: '/chat',
+    title: 'Discussion : roues de chargement centrées',
+    items: [
+      'Pendant le chargement des conversations et des messages, la roue tourne et s’affiche au centre de la zone, et non plus en haut. Idem dans la bulle de discussion et dans la discussion d’un document.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

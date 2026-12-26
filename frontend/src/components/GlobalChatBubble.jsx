@@ -296,7 +296,7 @@ function GlobalChatBubbleInner({ unreadCount = 0, onUnreadChange }) {
           <div style={{ flex: 1, overflowY: 'auto' }}>
             {view === 'list' && (
               loadingList ? (
-                <Centered><Loader size={18} /></Centered>
+                <Centered><Loader size={18} className="animate-spin" /></Centered>
               ) : conversations.length === 0 ? (
                 <Centered>
                   <MessageCircle size={26} style={{ opacity: 0.3, marginBottom: 8 }} />
@@ -359,7 +359,7 @@ function GlobalChatBubbleInner({ unreadCount = 0, onUnreadChange }) {
                     }}
                   />
                 </div>
-                {searching && <Centered small><Loader size={14} /></Centered>}
+                {searching && <Centered small><Loader size={14} className="animate-spin" /></Centered>}
                 {!searching && search.trim() && searchResults.length === 0 && (
                   <div style={{ textAlign: 'center', fontSize: 12, color: 'var(--fg-muted)', padding: 12 }}>{t('Aucun utilisateur trouvé')}</div>
                 )}
@@ -392,7 +392,7 @@ function GlobalChatBubbleInner({ unreadCount = 0, onUnreadChange }) {
             {view === 'thread' && (
               <div style={{ padding: '10px 12px' }}>
                 {loadingThread ? (
-                  <Centered><Loader size={18} /></Centered>
+                  <Centered><Loader size={18} className="animate-spin" /></Centered>
                 ) : messages.length === 0 ? (
                   <Centered>
                     <div style={{ fontSize: 12.5 }}>{t('Aucun message')}</div>
@@ -459,7 +459,7 @@ function GlobalChatBubbleInner({ unreadCount = 0, onUnreadChange }) {
                     cursor: text.trim() ? 'pointer' : 'default', flexShrink: 0,
                   }}
                 >
-                  {sending ? <Loader size={13} /> : <Send size={13} />}
+                  {sending ? <Loader size={13} className="animate-spin" /> : <Send size={13} />}
                 </button>
               </div>
             </div>

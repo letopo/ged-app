@@ -265,8 +265,8 @@ const MessageThread = ({ conv, user, onBack, onlineUsers, onMutedChange, focusMe
             onScroll={e => { if (e.target.scrollTop < 80) loadMore(); }}
           >
             {loadingMore && (
-              <div style={{ textAlign: 'center', padding: 8 }}>
-                <Loader size={16} style={{ color: 'var(--fg-muted)' }} />
+              <div style={{ display: 'flex', justifyContent: 'center', padding: 8 }}>
+                <Loader size={16} className="animate-spin" style={{ color: 'var(--fg-muted)' }} />
               </div>
             )}
             {!hasMore && messages.length > 0 && (
@@ -276,8 +276,8 @@ const MessageThread = ({ conv, user, onBack, onlineUsers, onMutedChange, focusMe
             )}
 
             {loading ? (
-              <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}>
-                <Loader size={24} style={{ color: 'var(--brand)' }} />
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', minHeight: 160 }}>
+                <Loader size={28} className="animate-spin" style={{ color: 'var(--brand)' }} />
               </div>
             ) : messages.length === 0 ? (
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: 48, color: 'var(--fg-muted)' }}>
@@ -817,8 +817,8 @@ const ChatPage = () => {
         {/* Liste */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '6px 8px' }}>
           {loading ? (
-            <div style={{ textAlign: 'center', padding: 24 }}>
-              <Loader size={20} style={{ color: 'var(--brand)' }} />
+            <div style={{ display: 'flex', justifyContent: 'center', padding: '40px 0' }}>
+              <Loader size={24} className="animate-spin" style={{ color: 'var(--brand)' }} />
             </div>
           ) : filtered.length === 0 && !(search.trim().length >= 2 && (msgResults.length || msgSearching)) ? (
             <div style={{ textAlign: 'center', padding: 24, color: 'var(--fg-muted)', fontSize: 13 }}>

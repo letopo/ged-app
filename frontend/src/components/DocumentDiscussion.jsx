@@ -201,7 +201,7 @@ const DocumentDiscussionInner = ({ documentId, documentTitle }) => {
           <div ref={listRef} style={{ flex: 1, overflowY: 'auto', padding: '4px 0 10px', background: 'var(--chat-wall)' }}>
             {loading ? (
               <div style={{ display: 'flex', justifyContent: 'center', padding: 24 }}>
-                <Loader size={20} style={{ color: 'var(--brand)' }} />
+                <Loader size={20} className="animate-spin" style={{ color: 'var(--brand)' }} />
               </div>
             ) : messages.length === 0 ? (
               <div style={{ textAlign: 'center', padding: 32, color: 'var(--fg-muted)' }}>
