@@ -17,6 +17,7 @@ import {
   getUnreadCount,
   toggleReaction,
   getMessage,
+  getSuiviDT,
   uploadAttachment,
   downloadAttachment,
   requireConversationMember,
@@ -35,6 +36,7 @@ router.get('/messages/:id/attachment',              downloadAttachment);
 
 router.use(authenticate);
 
+router.get('/dt/:documentId',                       getSuiviDT);
 router.get('/unread-count',                         getUnreadCount);
 router.get('/search',                               searchMessages);
 router.get('/conversations',                        listConversations);

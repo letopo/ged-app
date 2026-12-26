@@ -8,6 +8,7 @@
 //   il valide son étape (travail terminé) ou la rejette → « Terminé »
 // L'état est recalculé à partir du circuit à chaque événement
 // (synchroniserCarteDT) : une seule règle, appelée partout, jamais bloquante.
+import { signalerCartesDT } from './dtDiscussion.js';
 import { Op } from 'sequelize';
 import sequelize, { tenantNamespace } from '../config/database.js';
 import { Document, Workflow, User, Tenant, TrelloBoard, TrelloList, TrelloCard, TrelloComment } from '../models/index.js';
@@ -168,7 +169,10 @@ export async function synchroniserCarteDT(documentId, { auteurId = null, creerSi
 
 /** Raccourci « après coup » : ne bloque jamais la réponse HTTP. */
 export function majCarteDT(documentId, options) {
-  if (documentId) synchroniserCarteDT(documentId, options).catch(() => {});
+  if (!documentId) return;
+  // Puis les cartes de la Discussion (demande créée depuis une conversation)
+  synchroniserCarteDT(documentId, options).catch(() => {})
+    .finally(() => signalerCartesDT(documentId).catch(() => {}));
 }
 
 /**

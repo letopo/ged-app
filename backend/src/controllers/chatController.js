@@ -17,6 +17,7 @@ import { fileSessionUser } from '../utils/fileAccess.js';
 import { tenantNamespace } from '../config/database.js';
 import { transmitToRecipients } from './documentTransmissionController.js';
 import { Op } from 'sequelize';
+import { suiviDT, publierCarteDansFilDocument, CARTE_DT, CATEGORIE_DT } from '../utils/dtDiscussion.js';
 
 // @identifiant dans un message (les identifiants HSJM contiennent des tirets : F-YANKEU)
 const MENTION_RE = /@([A-Za-z0-9_.-]*[A-Za-z0-9_])/g;
@@ -249,6 +250,7 @@ const MESSAGE_SELECT = `
         CASE WHEN m.is_deleted OR m.attachment_path IS NULL THEN false ELSE true END as has_file,
         CASE WHEN m.is_deleted THEN NULL ELSE m.attachment_size END as attachment_size,
         CASE WHEN m.is_deleted THEN NULL ELSE m.attachment_document_id END as attachment_document_id,
+        CASE WHEN m.is_deleted THEN NULL ELSE m.carte END as carte,
         m.is_deleted, m.is_system, m.edited_at, m.created_at, m.updated_at,
         u.first_name  as author_first_name,
         u.last_name   as author_last_name,
@@ -369,6 +371,7 @@ async function publishMessage(req, res, conversationId, fields) {
     hasFile: !!message.attachmentPath,
     attachmentSize: message.attachmentSize,
     attachmentDocumentId: message.attachmentDocumentId,
+    carte: message.carte || null,
     isDeleted: false,
     editedAt: null,
     createdAt: message.createdAt,
@@ -582,7 +585,7 @@ export const sendMessage = async (req, res, next) => {
     const userId = req.user.id;
     // Le chemin d'un fichier n'est jamais fourni par le client : les fichiers
     // passent par POST /conversations/:id/attachments
-    const { content, documentId } = req.body;
+    const { content, documentId, carte } = req.body;
 
     if (!content?.trim() && !documentId) {
       return res.status(400).json({ success: false, error: 'Contenu ou pièce jointe requis' });
@@ -600,8 +603,19 @@ export const sendMessage = async (req, res, next) => {
       }
       fields.attachmentDocumentId = doc.id;
       fields.attachmentName = (doc.title || doc.originalName || 'Document').slice(0, 255);
+      // Carte de suivi (26/12/2026) : seulement pour la demande de travaux que l'on a créée
+      if (carte === CARTE_DT) {
+        if (doc.category !== CATEGORIE_DT || doc.userId !== userId) {
+          return res.status(400).json({ success: false, error: 'La carte de suivi est réservée à une demande de travaux que vous avez créée.' });
+        }
+        fields.carte = CARTE_DT;
+      }
     }
     await publishMessage(req, res, id, fields);
+    if (fields.carte === CARTE_DT) {
+      const doc = await Document.findByPk(fields.attachmentDocumentId, { attributes: ['id', 'title', 'tenantId'] });
+      if (doc) publierCarteDansFilDocument(doc, req.user, id);
+    }
   } catch (error) {
     next(error);
   }
@@ -922,6 +936,20 @@ export const getOnlineUsers = async (req, res, next) => {
     // retourne simplement la liste des userId connectés via le socket manager
     const { getIO } = await import('../utils/socketManager.js');
     res.json({ success: true, userIds: [] }); // le client se fie aux events socket
+  } catch (error) {
+    next(error);
+  }
+};
+
+// GET /api/chat/dt/:documentId — carte de suivi d'une demande de travaux (26/12/2026) :
+// détail pour qui peut la lire, sinon type, priorité et état pour qui la voit dans
+// l'une de ses conversations
+export const getSuiviDT = async (req, res, next) => {
+  try {
+    if (!UUID_RE.test(req.params.documentId || '')) return res.status(400).json({ success: false, error: 'Identifiant invalide.' });
+    const data = await suiviDT(req.params.documentId, req.user);
+    if (!data) return res.status(404).json({ success: false, error: 'Demande introuvable ou accès non autorisé.' });
+    res.json({ success: true, data });
   } catch (error) {
     next(error);
   }

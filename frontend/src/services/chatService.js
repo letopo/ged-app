@@ -34,6 +34,9 @@ const chatService = {
   sendMessage: (id, data) =>
     post(`${BASE}/conversations/${id}/messages`, data).then(r => (r.data ? { ...r.data, added: r.added } : r.data)),
 
+  // Carte de suivi d'une demande de travaux créée depuis la Discussion
+  getSuiviDT: (documentId) => get(`${BASE}/dt/${documentId}`).then(r => r.data || null),
+
   // Bandeau de la discussion d'un document : { accessible, title, status, workflow… }
   getConversationDocument: (id) => get(`${BASE}/conversations/${id}/document`).then(r => r.data || null),
 

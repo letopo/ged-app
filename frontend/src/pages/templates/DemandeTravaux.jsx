@@ -50,6 +50,10 @@ const DemandeTravaux = ({ formData, setFormData, pdfContainerRef }) => {
                         <input type="checkbox" name="biomedical" checked={formData.biomedical || false} onChange={handleChange} style={{ width: 16, height: 16 }} />
                         <span>{t('Biomédical')}</span>
                     </label>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                        <input type="checkbox" name="informatique" checked={formData.informatique || false} onChange={handleChange} style={{ width: 16, height: 16 }} />
+                        <span>{t('Informatique')}</span>
+                    </label>
                 </div>
             </div>
 
@@ -70,8 +74,9 @@ const DemandeTravaux = ({ formData, setFormData, pdfContainerRef }) => {
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 32, marginTop: 64 }}>
                 <SignatureFrame fixedLabel label={t('Demandeur')} signatureUrl={getImageUrl(user?.signaturePath)} stampUrl={getImageUrl(user?.stampPath)} zoneIndex={1} />
-                <SignatureFrame label={t('Technicien')} signatureUrl={null} stampUrl={null} zoneIndex={2} />
-                <SignatureFrame label={t('Validation Finale')} signatureUrl={null} stampUrl={null} zoneIndex={3} />
+                {/* 26/12/2026 : cadres par rôle (metadata.cadresParEtape) — 2 : Major ou Chef de Service, 3 : dernière étape */}
+                <SignatureFrame fixedLabel label={t('Visa du service')} signatureUrl={null} stampUrl={null} zoneIndex={2} />
+                <SignatureFrame fixedLabel label={t('Validation finale')} signatureUrl={null} stampUrl={null} zoneIndex={3} />
             </div>
 
             <div className="not-printable" style={{ marginTop: 32, paddingTop: 16, borderTop: '1px solid #d1d5db', fontSize: 10, color: 'var(--fg-muted)', textAlign: 'center' }}>
