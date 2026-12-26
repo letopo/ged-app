@@ -58,7 +58,7 @@ export default function CarteDT({ documentId }) {
 
   const couleur = COULEURS[data.etat] || 'var(--fg-muted)';
   return (
-    <div style={{ ...cadre, borderLeft: `4px solid ${couleur}` }}>
+    <div style={cadre}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
         <Wrench size={14} color={couleur} />
         <strong style={{ flex: 1, minWidth: 0 }}>{t('Demande de travaux')}{data.type ? ` · ${t(TYPES[data.type] || data.type)}` : ''}</strong>
