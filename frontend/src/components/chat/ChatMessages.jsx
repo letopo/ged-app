@@ -5,7 +5,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  User, Hash, Send, X, Trash2, Edit2, FileText, Loader, Paperclip, Copy, Check, CheckCheck, Reply, Wrench,
+  User, Hash, Send, X, Trash2, Edit2, FileText, Loader, Paperclip, Copy, Check, CheckCheck, Reply, Wrench, CalendarDays,
 } from 'lucide-react';
 import { getSocket } from '../../services/api';
 import chatService from '../../services/chatService';
@@ -14,13 +14,18 @@ import ChatAttachment, { fileIcon, formatSize } from './ChatAttachment';
 import GedDocumentPicker from '../GedDocumentPicker';
 import CarteDT from './CarteDT';
 import DtDepuisDiscussion from './DtDepuisDiscussion';
+import CarteDocument from './CarteDocument';
+import PermissionDepuisDiscussion from './PermissionDepuisDiscussion';
 
 // « Créer une DT » sur un message : la zone de saisie de la même conversation ouvre le formulaire
 export const EVT_CREER_DT = 'ged:chat-creer-dt';
 const demanderDT = (conversationId, description) => window.dispatchEvent(new CustomEvent(EVT_CREER_DT, { detail: { conversationId, description } }));
 
 // Commandes « / » de la zone de saisie
-const COMMANDES = [{ cmd: 'dt', label: 'Demande de travaux', aide: 'Créer une DT (Biomédical, Moyens Généraux, Informatique)' }];
+const COMMANDES = [
+  { cmd: 'dt', label: 'Demande de travaux', aide: 'Créer une DT (Biomédical, Moyens Généraux, Informatique)', Icone: Wrench },
+  { cmd: 'permission', label: 'Demande de permission', aide: 'Demander une permission d’absence', Icone: CalendarDays },
+];
 
 // Types acceptés par le serveur (utils/chatAttachments.js) : refus immédiat sinon
 export const CHAT_FILE_TYPES = /\.(pdf|docx?|xlsx?|xlsm|pptx?|odt|ods|odp|rtf|txt|csv|jpe?g|png|gif|webp|heic|zip)$/i;
@@ -467,6 +472,8 @@ export const MessageBubble = ({ msg, isMine, showHeader, isGroup, onEdit, onDele
             <>
               {msg.carte === 'dt' && (msg.attachment_document_id || msg.attachmentDocumentId)
                 ? <CarteDT documentId={msg.attachment_document_id || msg.attachmentDocumentId} />
+                : msg.carte === 'doc' && (msg.attachment_document_id || msg.attachmentDocumentId)
+                ? <CarteDocument documentId={msg.attachment_document_id || msg.attachmentDocumentId} />
                 : <ChatAttachment msg={msg} />}
               {msg.content ? (
                 <div style={{ fontSize: 14.5, lineHeight: 1.45, wordBreak: 'break-word', whiteSpace: 'pre-wrap', marginTop: (msg.has_file || msg.hasFile || msg.attachment_document_id || msg.attachmentDocumentId) ? 4 : 0 }}>
@@ -604,6 +611,8 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
   const [notice, setNotice] = useState(null);
   // Demande de travaux depuis la discussion : { description } quand le formulaire est ouvert
   const [dtForm, setDtForm] = useState(null);
+  // Demande de permission depuis la discussion (formulaire ouvert)
+  const [permForm, setPermForm] = useState(false);
   const [cmdIdx, setCmdIdx] = useState(0);
   const textareaRef = useRef(null);
   const typingRef = useRef(false);
@@ -640,11 +649,10 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
   const commandeEnCours = !pending.length && /^\/[a-z]*$/i.test(text) ? text.slice(1).toLowerCase() : null;
   const commandes = commandeEnCours == null ? [] : COMMANDES.filter((c) => c.cmd.startsWith(commandeEnCours));
   const lancerCommande = (c, reste = '') => {
-    if (c.cmd === 'dt') {
-      setText('');
-      if (textareaRef.current) textareaRef.current.style.height = 'auto';
-      setDtForm({ description: reste });
-    }
+    setText('');
+    if (textareaRef.current) textareaRef.current.style.height = 'auto';
+    if (c.cmd === 'dt') setDtForm({ description: reste });
+    else if (c.cmd === 'permission') setPermForm(true);
   };
 
   // Fichiers déposés sur le fil de messages (glisser-déposer)
@@ -722,9 +730,10 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
   const send = async () => {
     const content = text.trim();
     if ((!content && !pending.length) || sending) return;
-    // « /dt texte » : le texte devient la description de la demande
-    const cmd = !pending.length && content.match(/^\/dt(?:\s+([\s\S]*))?$/i);
-    if (cmd) { lancerCommande(COMMANDES[0], (cmd[1] || '').trim()); return; }
+    // « /dt texte » : le texte devient la description de la demande ; « /permission »
+    const cmd = !pending.length && content.match(/^\/([a-z]+)(?:\s+([\s\S]*))?$/i);
+    const commande = cmd && COMMANDES.find((c) => c.cmd === cmd[1].toLowerCase());
+    if (commande) { lancerCommande(commande, (cmd[2] || '').trim()); return; }
     setSending(true);
     setText('');
     setMentionSuggestions([]);
@@ -815,7 +824,7 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
           {commandes.map((c, i) => (
             <div key={c.cmd} onMouseDown={(e) => { e.preventDefault(); lancerCommande(c); }} onMouseEnter={() => setCmdIdx(i)}
               style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', cursor: 'pointer', background: i === cmdIdx ? 'var(--surface-2)' : 'transparent' }}>
-              <Wrench size={15} style={{ color: 'var(--brand)', flexShrink: 0 }} />
+              <c.Icone size={15} style={{ color: 'var(--brand)', flexShrink: 0 }} />
               <span style={{ fontWeight: 700, color: 'var(--fg)', fontSize: 13 }}>/{c.cmd}</span>
               <span style={{ color: 'var(--fg)', fontSize: 13 }}>{t(c.label)}</span>
               <span style={{ color: 'var(--fg-muted)', fontSize: 12, marginLeft: 'auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t(c.aide)}</span>
@@ -902,6 +911,7 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
               [Paperclip, t('Fichier de l\'ordinateur ou du téléphone'), () => fileInputRef.current?.click()],
               [FileText, t('Document de la GED'), () => setShowGedPicker(true)],
               [Wrench, t('Demande de travaux'), () => setDtForm({ description: '' })],
+              [CalendarDays, t('Demande de permission'), () => setPermForm(true)],
             ].map(([Icon, label, action]) => (
               <button key={label} type="button" onClick={() => { setAttachMenu(false); action(); }}
                 style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', border: 'none', background: 'transparent', color: 'var(--fg)', fontSize: 13, cursor: 'pointer', textAlign: 'left' }}
@@ -975,9 +985,10 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
         </button>
       </div>
       <div className="chat-hint" style={{ fontSize: 11, color: 'var(--fg-muted)', marginTop: 4, paddingLeft: 12 }}>
-        {t('@ pour mentionner · / pour créer une demande de travaux · Maj+Entrée pour retour à la ligne · 📎 ou glisser un fichier pour le joindre')}
+        {t('@ pour mentionner · / pour créer une demande (travaux, permission) · Maj+Entrée pour retour à la ligne · 📎 ou glisser un fichier pour le joindre')}
       </div>
       {dtForm && <DtDepuisDiscussion conversationId={convId} description={dtForm.description} onClose={() => setDtForm(null)} />}
+      {permForm && <PermissionDepuisDiscussion conversationId={convId} onClose={() => setPermForm(false)} />}
     </div>
   );
 };

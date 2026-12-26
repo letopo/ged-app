@@ -36,6 +36,10 @@ const chatService = {
 
   // Carte de suivi d'une demande de travaux créée depuis la Discussion
   getSuiviDT: (documentId) => get(`${BASE}/dt/${documentId}`).then(r => r.data || null),
+  // Carte de suivi d'une demande de permission créée depuis la Discussion
+  getSuiviDocument: (documentId) => get(`${BASE}/suivi/${documentId}`).then(r => r.data || null),
+  // Validateurs de ma dernière demande de cette catégorie (préremplissage du circuit)
+  getDernierCircuit: (categorie) => get(`${BASE}/dernier-circuit?categorie=${encodeURIComponent(categorie)}`).then(r => r.data || []),
 
   // Bandeau de la discussion d'un document : { accessible, title, status, workflow… }
   getConversationDocument: (id) => get(`${BASE}/conversations/${id}/document`).then(r => r.data || null),

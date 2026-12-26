@@ -2244,6 +2244,18 @@ const RELEASE_NOTES = [
       'Pendant le chargement des conversations et des messages, la roue tourne et s’affiche au centre de la zone, et non plus en haut. Idem dans la bulle de discussion et dans la discussion d’un document.',
     ],
   },
+  {
+    id: '2026-12-26-discussion-demande-permission',
+    date: '2026-12-26',
+    target: '/chat',
+    title: 'Discussion : demander une permission',
+    items: [
+      'Dans une conversation, tapez « /permission » (ou 📎 › Demande de permission) : un formulaire court s’ouvre (périodes, type de permission, circuit) et la demande part en validation sans quitter la discussion.',
+      'Le circuit de votre dernière demande de permission est proposé d’office ; vous pouvez ajouter, retirer ou réordonner les validateurs.',
+      'Mêmes règles que la page habituelle : 2 jours ouvrables de délai, week-ends exclus, même PDF.',
+      'La demande apparaît en carte de suivi, mise à jour en direct : en attente de validation, validée ou refusée, avec l’intérim une fois renseigné. Elle figure aussi dans la discussion du document.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

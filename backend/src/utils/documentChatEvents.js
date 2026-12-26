@@ -8,6 +8,7 @@ import Conversation from '../models/Conversation.js';
 import ChatMessage from '../models/ChatMessage.js';
 import { getIO } from './socketManager.js';
 import { isModuleActive } from './tenantModules.js';
+import { signalerCartes } from './carteDocument.js';
 
 export const personName = (u) => (u ? `${u.firstName || ''} ${u.lastName || ''}`.trim() || u.username || u.email || 'Quelqu\'un' : 'Quelqu\'un');
 
@@ -20,6 +21,8 @@ export async function postDocumentEvent(documentId, texts) {
   try {
     const lines = (Array.isArray(texts) ? texts : [texts]).filter(Boolean);
     if (!documentId || !lines.length) return;
+    // Cartes de suivi postées dans la Discussion (demande de permission…) : état à jour
+    signalerCartes(documentId);
     const conv = await Conversation.findOne({ where: { type: 'document', documentId } });
     if (!conv) return;
     // Module « Discussion » coupé pour l'établissement : pas de message automatique
