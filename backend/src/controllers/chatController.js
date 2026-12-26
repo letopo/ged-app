@@ -17,7 +17,8 @@ import { fileSessionUser } from '../utils/fileAccess.js';
 import { tenantNamespace } from '../config/database.js';
 import { transmitToRecipients } from './documentTransmissionController.js';
 import { Op } from 'sequelize';
-import { suiviDT, publierCarteDansFilDocument, CARTE_DT, CATEGORIE_DT } from '../utils/dtDiscussion.js';
+import { suiviDT, CARTE_DT, CATEGORIE_DT } from '../utils/dtDiscussion.js';
+import { suiviDocument, dernierCircuit, publierCarteDansFilDocument, CARTE_DOC, CATEGORIES_CARTE_DOC } from '../utils/carteDocument.js';
 
 // @identifiant dans un message (les identifiants HSJM contiennent des tirets : F-YANKEU)
 const MENTION_RE = /@([A-Za-z0-9_.-]*[A-Za-z0-9_])/g;
@@ -603,18 +604,20 @@ export const sendMessage = async (req, res, next) => {
       }
       fields.attachmentDocumentId = doc.id;
       fields.attachmentName = (doc.title || doc.originalName || 'Document').slice(0, 255);
-      // Carte de suivi (26/12/2026) : seulement pour la demande de travaux que l'on a créée
-      if (carte === CARTE_DT) {
-        if (doc.category !== CATEGORIE_DT || doc.userId !== userId) {
-          return res.status(400).json({ success: false, error: 'La carte de suivi est réservée à une demande de travaux que vous avez créée.' });
+      // Carte de suivi (26/12/2026) : seulement pour une demande que l'on a créée
+      // (demande de travaux : carte « dt » ; demande de permission : carte « doc »)
+      if (carte === CARTE_DT || carte === CARTE_DOC) {
+        const okCategorie = carte === CARTE_DT ? doc.category === CATEGORIE_DT : CATEGORIES_CARTE_DOC.includes(doc.category);
+        if (!okCategorie || doc.userId !== userId) {
+          return res.status(400).json({ success: false, error: 'La carte de suivi est réservée à une demande que vous avez créée.' });
         }
-        fields.carte = CARTE_DT;
+        fields.carte = carte;
       }
     }
     await publishMessage(req, res, id, fields);
-    if (fields.carte === CARTE_DT) {
-      const doc = await Document.findByPk(fields.attachmentDocumentId, { attributes: ['id', 'title', 'tenantId'] });
-      if (doc) publierCarteDansFilDocument(doc, req.user, id);
+    if (fields.carte) {
+      const doc = await Document.findByPk(fields.attachmentDocumentId, { attributes: ['id', 'title', 'category', 'tenantId'] });
+      if (doc) publierCarteDansFilDocument(doc, req.user, id, fields.carte);
     }
   } catch (error) {
     next(error);
@@ -936,6 +939,31 @@ export const getOnlineUsers = async (req, res, next) => {
     // retourne simplement la liste des userId connectés via le socket manager
     const { getIO } = await import('../utils/socketManager.js');
     res.json({ success: true, userIds: [] }); // le client se fie aux events socket
+  } catch (error) {
+    next(error);
+  }
+};
+
+// GET /api/chat/suivi/:documentId — carte de suivi « doc » (demande de permission,
+// 26/12/2026) : détail pour qui peut lire le document, sinon catégorie et état
+export const getSuiviDocument = async (req, res, next) => {
+  try {
+    if (!UUID_RE.test(req.params.documentId || '')) return res.status(400).json({ success: false, error: 'Identifiant invalide.' });
+    const data = await suiviDocument(req.params.documentId, req.user);
+    if (!data) return res.status(404).json({ success: false, error: 'Document introuvable ou accès non autorisé.' });
+    res.json({ success: true, data });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// GET /api/chat/dernier-circuit?categorie=… — validateurs de la dernière demande de
+// cette catégorie créée par la personne, pour préremplir le circuit d'une nouvelle
+export const getDernierCircuit = async (req, res, next) => {
+  try {
+    const categorie = String(req.query.categorie || '');
+    if (!CATEGORIES_CARTE_DOC.includes(categorie)) return res.status(400).json({ success: false, error: 'Catégorie non prise en charge.' });
+    res.json({ success: true, data: await dernierCircuit(req.user.id, categorie) });
   } catch (error) {
     next(error);
   }

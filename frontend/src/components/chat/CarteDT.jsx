@@ -1,6 +1,6 @@
 // frontend/src/components/chat/CarteDT.jsx
 // Carte de suivi d'une demande de travaux dans la Discussion (26/12/2026) : état
-// en direct (socket « chat:dt_updated »), étapes du circuit, motif de blocage.
+// en direct (socket « chat:carte_updated »), étapes du circuit, motif de blocage.
 // Qui ne peut pas lire la demande voit seulement son type, sa priorité et son état.
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,7 +22,7 @@ const TYPES = { MG: 'Moyens Généraux', Biomedical: 'Biomédical', Informatique
 const PRIORITES = { urgente: '🚨 Urgente', normale: '🔧 Normale', programmable: '📅 Programmable' };
 const RESULTATS = { repare: 'Réparé', partiel: 'Réparation partielle', non_reparable: 'Non réparable', sans_panne: 'Aucune panne constatée' };
 
-function IconeEtape({ statut }) {
+export function IconeEtape({ statut }) {
   const p = { size: 13, style: { flexShrink: 0 } };
   if (statut === 'approved') return <Check {...p} color="var(--success)" />;
   if (statut === 'pending') return <Clock {...p} color="var(--brand)" />;
@@ -45,8 +45,8 @@ export default function CarteDT({ documentId }) {
     const socket = getSocket();
     if (!socket) return undefined;
     const onMaj = (p) => { if (p?.documentId === documentId) charger(); };
-    socket.on('chat:dt_updated', onMaj);
-    return () => socket.off('chat:dt_updated', onMaj);
+    socket.on('chat:carte_updated', onMaj);
+    return () => socket.off('chat:carte_updated', onMaj);
   }, [documentId, charger]);
 
   const cadre = {

@@ -18,6 +18,8 @@ import {
   toggleReaction,
   getMessage,
   getSuiviDT,
+  getSuiviDocument,
+  getDernierCircuit,
   uploadAttachment,
   downloadAttachment,
   requireConversationMember,
@@ -37,6 +39,8 @@ router.get('/messages/:id/attachment',              downloadAttachment);
 router.use(authenticate);
 
 router.get('/dt/:documentId',                       getSuiviDT);
+router.get('/suivi/:documentId',                    getSuiviDocument);
+router.get('/dernier-circuit',                      getDernierCircuit);
 router.get('/unread-count',                         getUnreadCount);
 router.get('/search',                               searchMessages);
 router.get('/conversations',                        listConversations);

@@ -5,16 +5,12 @@
 //    dans la conversation d'origine ET dans le fil de discussion du document.
 //  - La carte affiche l'état en direct : en attente de visa, à faire, en cours,
 //    bloquée (motif), terminée, refusée. À chaque changement (majCarteDT), les
-//    conversations qui la montrent reçoivent « chat:dt_updated ».
+//    conversations qui la montrent reçoivent « chat:carte_updated » (carteDocument.js).
 //  - Qui ne peut pas lire la demande voit seulement son type, sa priorité et
 //    son état (pas le titre, le service, le motif ni les noms).
-import { QueryTypes } from 'sequelize';
-import { sequelize, Document, Workflow, User, Service } from '../models/index.js';
-import Conversation from '../models/Conversation.js';
-import ChatMessage from '../models/ChatMessage.js';
-import ChatMember from '../models/ChatMember.js';
+import { Document, Workflow, User, Service } from '../models/index.js';
 import { hasDocumentReadAccess } from './documentVisibility.js';
-import { getIO } from './socketManager.js';
+import { voitUneCarte, signalerCartes, publierCarteDansFilDocument } from './carteDocument.js';
 import { currentCycleSteps } from './workflowEngine.js';
 import { etatDepuisCircuit, texteBlocage } from './dtSuiviTechnique.js';
 import { prioriteDe } from './dtPriorite.js';
@@ -52,16 +48,6 @@ export function etapeEnAttente(etapes) {
 }
 
 const nomComplet = (u) => (u ? `${u.firstName || ''} ${u.lastName || ''}`.trim() : null);
-
-/** La personne voit-elle une carte de cette demande dans l'une de ses conversations ? */
-async function voitUneCarte(documentId, userId) {
-  const [row] = await sequelize.query(`
-    SELECT 1 FROM chat_messages m
-    JOIN chat_conversation_members cm ON cm.conversation_id = m.conversation_id AND cm.user_id = :userId
-    WHERE m.attachment_document_id = :documentId AND m.carte = :carte AND NOT m.is_deleted
-    LIMIT 1`, { replacements: { documentId, userId, carte: CARTE_DT }, type: QueryTypes.SELECT });
-  return !!row;
-}
 
 /**
  * Données de la carte pour un utilisateur, ou null s'il ne peut ni lire la demande
@@ -112,54 +98,8 @@ export async function suiviDT(documentId, user) {
 }
 
 /** Prévient les conversations qui montrent une carte de cette demande. */
-export async function signalerCartesDT(documentId) {
-  const io = getIO();
-  if (!io || !documentId) return;
-  const rows = await sequelize.query(`
-    SELECT DISTINCT conversation_id FROM chat_messages
-    WHERE attachment_document_id = :documentId AND carte = :carte AND NOT is_deleted`,
-  { replacements: { documentId, carte: CARTE_DT }, type: QueryTypes.SELECT });
-  for (const r of rows) io.to(`conv:${r.conversation_id}`).emit('chat:dt_updated', { documentId });
-}
+export const signalerCartesDT = (documentId) => signalerCartes(documentId);
 
-/**
- * Carte aussi dans le fil de discussion du document (créé au besoin), avec un
- * renvoi vers la conversation d'origine. Ne lève jamais d'erreur.
- */
-export async function publierCarteDansFilDocument(document, auteur, conversationOrigineId) {
-  try {
-    const origine = await Conversation.findByPk(conversationOrigineId, { attributes: ['id', 'type', 'name', 'documentId'] });
-    if (origine?.type === 'document' && origine.documentId === document.id) return null;
-    let fil = await Conversation.findOne({ where: { type: 'document', documentId: document.id } });
-    if (!fil) {
-      fil = await Conversation.create({
-        type: 'document', name: document.title || 'Demande de travaux', documentId: document.id,
-        createdBy: auteur.id, tenantId: document.tenantId,
-      });
-    }
-    await ChatMember.findOrCreate({
-      where: { conversationId: fil.id, userId: auteur.id },
-      defaults: { conversationId: fil.id, userId: auteur.id, role: 'member', lastReadAt: new Date(), joinedAt: new Date() },
-    });
-    const ou = origine?.type === 'direct' ? 'une conversation privée' : `la discussion « ${origine?.name || 'Discussion'} »`;
-    const message = await ChatMessage.create({
-      conversationId: fil.id, authorId: auteur.id,
-      content: `Demande créée depuis ${ou}.`,
-      attachmentDocumentId: document.id,
-      attachmentName: (document.title || 'Demande de travaux').slice(0, 255),
-      carte: CARTE_DT,
-    });
-    await Conversation.update({ lastMessageAt: new Date() }, { where: { id: fil.id } });
-    // Sans titre : chaque membre redemande le message (droit de lire le document)
-    getIO()?.to(`conv:${fil.id}`).emit('chat:message', {
-      id: message.id, conversationId: fil.id, authorId: auteur.id, content: message.content,
-      attachmentName: null, attachmentDocumentId: document.id, carte: CARTE_DT, hasFile: false,
-      isDeleted: false, createdAt: message.createdAt, updatedAt: message.updatedAt,
-      authorFirstName: auteur.firstName, authorLastName: auteur.lastName, authorUsername: auteur.username, authorRole: auteur.role,
-    });
-    return message;
-  } catch (err) {
-    console.error('Carte DT dans le fil du document :', err.message);
-    return null;
-  }
-}
+// Carte aussi dans le fil de discussion du document : voir utils/carteDocument.js
+export const publierCarteDTDansFilDocument = (document, auteur, conversationOrigineId) =>
+  publierCarteDansFilDocument(document, auteur, conversationOrigineId, CARTE_DT);
