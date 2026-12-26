@@ -41,6 +41,9 @@ const chatService = {
   // Validateurs de ma dernière demande de cette catégorie (préremplissage du circuit)
   getDernierCircuit: (categorie) => get(`${BASE}/dernier-circuit?categorie=${encodeURIComponent(categorie)}`).then(r => r.data || []),
 
+  // Circuit d'un ordre de mission avant sa création : { success, data: étapes } ou { success:false, error }
+  getCircuitOM: (type, frais) => get(`${BASE}/circuit-om?type=${encodeURIComponent(type)}${frais ? '&frais=1' : ''}`),
+
   // Bandeau de la discussion d'un document : { accessible, title, status, workflow… }
   getConversationDocument: (id) => get(`${BASE}/conversations/${id}/document`).then(r => r.data || null),
 

@@ -11,7 +11,7 @@ import { hasModule } from '../../utils/modules';
 
 // Aperçu (lecture seule) des indemnités de repas calculées pour le missionnaire et
 // le conducteur — sert de référence à la comptable pour la pièce de caisse.
-function MissionMealsPreview({ formData }) {
+export function MissionMealsPreview({ formData }) {
   const { t } = useTranslation();
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -89,12 +89,169 @@ const labelStyle = { display: 'block', fontSize: 12, fontWeight: 600, color: 'va
 // personne qui soumet ces OM, donc la zone "Service Demandeur" (qui ne
 // ferait que redupliquer sa propre signature) est supprimée — il ne reste
 // que ses deux vrais signataires (elle-même comme chef de pôle, puis le DG).
-const VALIDATION_ZONES = {
+export const VALIDATION_ZONES = {
   paramedical:   ['Service Demandeur', 'D.D.S', 'D.S', 'Directeur Général'],
   administratif: ['Service Demandeur', 'Chef de pôle', 'Directeur Général'],
   strategie:     ['Service Demandeur', 'Médecin Chef', 'Directeur Général'],
   ro_sau:        ['Chef de pôle RO SAU', 'Directeur Général'],
 };
+
+// Aperçu imprimable de l'ordre de mission (capturé en PDF). Séparé du formulaire
+// (26/12/2026) pour être rendu seul hors écran depuis la Discussion, sans
+// réserver de numéro ni ouvrir la note « Nouveautés » du formulaire.
+export function OrdreDeMissionApercu({ formData, pdfContainerRef }) {
+  const { user } = useAuth();
+  const { t } = useTranslation();
+  const zones = VALIDATION_ZONES[formData.type_mission] || VALIDATION_ZONES.paramedical;
+  // 4 signataires : cadres sur 2 lignes de 2 (cachets à taille réelle) et mise
+  // en page resserrée pour que l'OM tienne toujours sur une page A4
+  const compact = zones.length === 4;
+  const nbMissionnaires = getMissionnaires(formData).filter(r => (r.nom || '').trim()).length;
+  return (
+    <div ref={pdfContainerRef} className="ged-doc-preview" style={{ background: '#ffffff', padding: compact ? '24px 32px' : 32, boxShadow: '0 4px 16px rgba(0,0,0,0.10)', width: '210mm', minHeight: '297mm' }}>
+      {/* En-tête */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: compact ? 16 : 24, paddingBottom: compact ? 12 : 16, borderBottom: '2px solid #1f2937' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <img src="/logo-hopital.png" alt="Logo" style={{ width: 64, height: 64, objectFit: 'contain' }} onError={(e) => { e.target.style.display = 'none'; }} />
+          <div>
+            <p style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', margin: 0 }}>{t('Office de Malte')}</p>
+            <p style={{ fontSize: 10, margin: '2px 0 0' }}>{t('Hôpital Saint Jean de Malte')}</p>
+            <p style={{ fontSize: 10, margin: '2px 0 0' }}>{t('BP 15 Njombé - Littoral - Cameroun')}</p>
+          </div>
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <h1 style={{ fontSize: 18, fontWeight: 700, color: '#b91c1c', textTransform: 'uppercase', margin: 0 }}>{t('Ordre de Mission')}</h1>
+          <p style={{ fontSize: 10, color: '#6b7280', marginTop: 4 }}>{t('Hôpital Saint Jean de Malte')}</p>
+          {formData.numero_ordre && <p style={{ fontSize: 10, fontWeight: 600, marginTop: 8 }}>{t('N° {{num}}', { num: formData.numero_ordre })}</p>}
+        </div>
+      </div>
+
+      {/* Grille principale */}
+      <div style={{ marginBottom: compact ? 16 : 24 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
+          <div style={{ border: '2px solid #1f2937', padding: 12 }}>
+            <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>📅 {t('Date de Départ (A)')}</p>
+            <p style={{ fontSize: 13, fontWeight: 600, borderBottom: '2px dotted #9ca3af', paddingBottom: 4, minHeight: 24 }}>
+              {formData.date_depart ? new Date(formData.date_depart).toLocaleDateString('fr-FR') : '___/___/_____'}
+              {formData.heure_depart && ` à ${formData.heure_depart}`}
+            </p>
+          </div>
+          <div style={{ border: '2px solid #1f2937', padding: 12 }}>
+            <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>📅 {t('Date de Retour (R)')}</p>
+            <p style={{ fontSize: 13, fontWeight: 600, borderBottom: '2px dotted #9ca3af', paddingBottom: 4, minHeight: 24 }}>
+              {formData.date_retour ? new Date(formData.date_retour).toLocaleDateString('fr-FR') : '___/___/_____'}
+              {formData.heure_retour && ` à ${formData.heure_retour}`}
+            </p>
+          </div>
+          <div style={{ border: '2px solid #1f2937', padding: 12 }}>
+            <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>🏢 {t('Service Demandeur')}</p>
+            <p style={{ fontSize: 13, fontWeight: 600, borderBottom: '2px dotted #9ca3af', paddingBottom: 4, minHeight: 24 }}>
+              {formData.service_demandeur || '_____________________'}
+            </p>
+          </div>
+          <div style={{ border: '2px solid #1f2937', padding: 12 }}>
+            <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>👤 {nbMissionnaires > 1 ? t('Noms des Missionnaires') : t('Nom du Missionnaire')}</p>
+            <p style={{ fontSize: 13, fontWeight: 600, borderBottom: '2px dotted #9ca3af', paddingBottom: 4, minHeight: 24 }}>
+              {formData.nom_missionnaire || '_____________________'}
+            </p>
+          </div>
+        </div>
+        <div style={{ border: '2px solid #1f2937', padding: 12, marginBottom: 16 }}>
+          <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>📝 {t('Objet de la Mission')}</p>
+          <div style={{ minHeight: 60, fontSize: 13, borderBottom: '2px dotted #9ca3af', paddingBottom: 8 }}>
+            {formData.objet_mission || '__________________________________________'}
+          </div>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
+          <div style={{ border: '2px solid #1f2937', padding: 12 }}>
+            <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>🚗 {t('Nom du Conducteur')}</p>
+            <p style={{ fontSize: 13, fontWeight: 600, borderBottom: '2px dotted #9ca3af', paddingBottom: 4, minHeight: 24 }}>
+              {formData.nom_conducteur || '_____________________'}
+            </p>
+          </div>
+          <div style={{ border: '2px solid #1f2937', padding: 12 }}>
+            <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>🚙 {t('Immatriculation du Véhicule')}</p>
+            <p style={{ fontSize: 13, fontWeight: 600, borderBottom: '2px dotted #9ca3af', paddingBottom: 4, minHeight: 24 }}>
+              {formData.immat_vehicule || '_____________________'}
+            </p>
+          </div>
+        </div>
+        <div style={{ border: '2px solid #1f2937', padding: 12 }}>
+          <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>
+            💰 {t('Ouvre droit aux frais de mission (OUI) / Imputation budgétaire')}
+          </p>
+          <p style={{ fontSize: 13, fontWeight: 600 }}>{formData.frais_mission ? t('OUI') : t('NON')}</p>
+        </div>
+      </div>
+
+      {/* Tableau récapitulatif */}
+      <div style={{ marginBottom: compact ? 12 : 24 }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', border: '2px solid #1f2937', fontSize: 10 }}>
+          <thead>
+            <tr style={{ background: '#f3f4f6' }}>
+              <th style={{ border: '1px solid #1f2937', padding: 8, fontWeight: 700 }}>{t('DATE (A/R)')}</th>
+              <th style={{ border: '1px solid #1f2937', padding: 8, fontWeight: 700 }}>{t('OBJET DE LA MISSION')}<br/>{t('SERVICE DEMANDEUR')}</th>
+              <th style={{ border: '1px solid #1f2937', padding: 8, fontWeight: 700 }}>{t('NOM DU')}<br/>{t('CONDUCTEUR')}</th>
+              <th style={{ border: '1px solid #1f2937', padding: 8, fontWeight: 700 }}>{t('NOM DU')}<br/>{t('MISSIONNAIRE')}</th>
+              <th style={{ border: '1px solid #1f2937', padding: 8, fontWeight: 700 }}>{t('IMMAT. DU')}<br/>{t('VÉHICULE')}</th>
+              <th style={{ border: '1px solid #1f2937', padding: 8, fontWeight: 700 }}>{t('MISSION (OUI OU NON) /')}<br/>{t('IMPUTATION BUDGÉTAIRE')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td style={{ border: '1px solid #1f2937', padding: 8, textAlign: 'center', verticalAlign: 'top' }}>
+                {formData.date_depart && formData.date_retour ? (
+                  <>
+                    <div style={{ fontWeight: 600 }}>
+                      {t('A: {{date}}', { date: new Date(formData.date_depart).toLocaleDateString('fr-FR') })}
+                      {formData.heure_depart && ` ${formData.heure_depart}`}
+                    </div>
+                    <div style={{ fontWeight: 600, marginTop: 4 }}>
+                      {t('R: {{date}}', { date: new Date(formData.date_retour).toLocaleDateString('fr-FR') })}
+                      {formData.heure_retour && ` ${formData.heure_retour}`}
+                    </div>
+                  </>
+                ) : <div style={{ color: '#9ca3af' }}>___/___/_____</div>}
+              </td>
+              <td style={{ border: '1px solid #1f2937', padding: 8, verticalAlign: 'top' }}>
+                <div style={{ fontWeight: 600 }}>{formData.objet_mission || ''}</div>
+                <div style={{ fontSize: 9, color: '#6b7280', marginTop: 4 }}>{formData.service_demandeur || ''}</div>
+              </td>
+              <td style={{ border: '1px solid #1f2937', padding: 8, textAlign: 'center', verticalAlign: 'top' }}>{formData.nom_conducteur || ''}</td>
+              <td style={{ border: '1px solid #1f2937', padding: 8, textAlign: 'center', verticalAlign: 'top' }}>{formData.nom_missionnaire || ''}</td>
+              <td style={{ border: '1px solid #1f2937', padding: 8, textAlign: 'center', verticalAlign: 'top' }}>{formData.immat_vehicule || ''}</td>
+              <td style={{ border: '1px solid #1f2937', padding: 8, textAlign: 'center', verticalAlign: 'top', fontWeight: 600 }}>
+                {formData.frais_mission ? t('OUI') : t('NON')}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {/* Signatures — espaces de validation dynamiques selon le type d'OM.
+          Seule la zone "Service Demandeur" est pré-remplie avec la signature
+          du soumetteur ; les autres zones (dont "Chef de pôle RO SAU" pour le
+          type RO SAU) restent vides et sont signées via le vrai circuit de
+          validation (Mes tâches), même si le titulaire est la même personne. */}
+      {/* 4 signataires (paramédical) : 2 lignes de 2 — un cachet à taille réelle
+          (58 mm) déborderait d'un cadre au quart de la largeur de la page.
+          Ordre des cadres (= ordre de signature) : de gauche à droite, puis ligne suivante. */}
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${compact ? 2 : zones.length}, 1fr)`, gap: compact ? '10px 48px' : 16, marginTop: compact ? 12 : 32 }}>
+        {zones.map((label, i) => (
+          <SignatureFrame fixedLabel
+            height={compact ? '88px' : undefined}
+            showFooter={!compact}
+            key={label}
+            label={t(label)}
+            signatureUrl={label === 'Service Demandeur' ? getImageUrl(user?.signaturePath) : null}
+            stampUrl={label === 'Service Demandeur' ? getImageUrl(user?.stampPath) : null}
+            zoneIndex={i + 1}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 const OrdreDeMission = ({ formData, setFormData, pdfContainerRef }) => {
   const { user } = useAuth();
@@ -104,9 +261,6 @@ const OrdreDeMission = ({ formData, setFormData, pdfContainerRef }) => {
   const [chauffeursServiceId, setChauffeursServiceId] = useState(null);
 
   const zones = VALIDATION_ZONES[formData.type_mission] || VALIDATION_ZONES.paramedical;
-  // 4 signataires : cadres sur 2 lignes de 2 (cachets à taille réelle) et mise
-  // en page resserrée pour que l'OM tienne toujours sur une page A4
-  const compact = zones.length === 4;
 
   useEffect(() => {
     if (formData.numero_ordre) return;
@@ -157,7 +311,6 @@ const OrdreDeMission = ({ formData, setFormData, pdfContainerRef }) => {
     missionnaire_id: rows[0]?.id || null,
     missionnaire_source: rows[0]?.source || null,
   }));
-  const nbMissionnaires = missionnaireRows.filter(r => (r.nom || '').trim()).length;
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
@@ -272,148 +425,7 @@ const OrdreDeMission = ({ formData, setFormData, pdfContainerRef }) => {
       </div>
 
       {/* Prévisualisation PDF */}
-      <div ref={pdfContainerRef} className="ged-doc-preview" style={{ background: '#ffffff', padding: compact ? '24px 32px' : 32, boxShadow: '0 4px 16px rgba(0,0,0,0.10)', width: '210mm', minHeight: '297mm' }}>
-        {/* En-tête */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: compact ? 16 : 24, paddingBottom: compact ? 12 : 16, borderBottom: '2px solid #1f2937' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-            <img src="/logo-hopital.png" alt="Logo" style={{ width: 64, height: 64, objectFit: 'contain' }} onError={(e) => { e.target.style.display = 'none'; }} />
-            <div>
-              <p style={{ fontSize: 10, fontWeight: 700, textTransform: 'uppercase', margin: 0 }}>{t('Office de Malte')}</p>
-              <p style={{ fontSize: 10, margin: '2px 0 0' }}>{t('Hôpital Saint Jean de Malte')}</p>
-              <p style={{ fontSize: 10, margin: '2px 0 0' }}>{t('BP 15 Njombé - Littoral - Cameroun')}</p>
-            </div>
-          </div>
-          <div style={{ textAlign: 'right' }}>
-            <h1 style={{ fontSize: 18, fontWeight: 700, color: '#b91c1c', textTransform: 'uppercase', margin: 0 }}>{t('Ordre de Mission')}</h1>
-            <p style={{ fontSize: 10, color: '#6b7280', marginTop: 4 }}>{t('Hôpital Saint Jean de Malte')}</p>
-            {formData.numero_ordre && <p style={{ fontSize: 10, fontWeight: 600, marginTop: 8 }}>{t('N° {{num}}', { num: formData.numero_ordre })}</p>}
-          </div>
-        </div>
-
-        {/* Grille principale */}
-        <div style={{ marginBottom: compact ? 16 : 24 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
-            <div style={{ border: '2px solid #1f2937', padding: 12 }}>
-              <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>📅 {t('Date de Départ (A)')}</p>
-              <p style={{ fontSize: 13, fontWeight: 600, borderBottom: '2px dotted #9ca3af', paddingBottom: 4, minHeight: 24 }}>
-                {formData.date_depart ? new Date(formData.date_depart).toLocaleDateString('fr-FR') : '___/___/_____'}
-                {formData.heure_depart && ` à ${formData.heure_depart}`}
-              </p>
-            </div>
-            <div style={{ border: '2px solid #1f2937', padding: 12 }}>
-              <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>📅 {t('Date de Retour (R)')}</p>
-              <p style={{ fontSize: 13, fontWeight: 600, borderBottom: '2px dotted #9ca3af', paddingBottom: 4, minHeight: 24 }}>
-                {formData.date_retour ? new Date(formData.date_retour).toLocaleDateString('fr-FR') : '___/___/_____'}
-                {formData.heure_retour && ` à ${formData.heure_retour}`}
-              </p>
-            </div>
-            <div style={{ border: '2px solid #1f2937', padding: 12 }}>
-              <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>🏢 {t('Service Demandeur')}</p>
-              <p style={{ fontSize: 13, fontWeight: 600, borderBottom: '2px dotted #9ca3af', paddingBottom: 4, minHeight: 24 }}>
-                {formData.service_demandeur || '_____________________'}
-              </p>
-            </div>
-            <div style={{ border: '2px solid #1f2937', padding: 12 }}>
-              <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>👤 {nbMissionnaires > 1 ? t('Noms des Missionnaires') : t('Nom du Missionnaire')}</p>
-              <p style={{ fontSize: 13, fontWeight: 600, borderBottom: '2px dotted #9ca3af', paddingBottom: 4, minHeight: 24 }}>
-                {formData.nom_missionnaire || '_____________________'}
-              </p>
-            </div>
-          </div>
-          <div style={{ border: '2px solid #1f2937', padding: 12, marginBottom: 16 }}>
-            <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>📝 {t('Objet de la Mission')}</p>
-            <div style={{ minHeight: 60, fontSize: 13, borderBottom: '2px dotted #9ca3af', paddingBottom: 8 }}>
-              {formData.objet_mission || '__________________________________________'}
-            </div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
-            <div style={{ border: '2px solid #1f2937', padding: 12 }}>
-              <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>🚗 {t('Nom du Conducteur')}</p>
-              <p style={{ fontSize: 13, fontWeight: 600, borderBottom: '2px dotted #9ca3af', paddingBottom: 4, minHeight: 24 }}>
-                {formData.nom_conducteur || '_____________________'}
-              </p>
-            </div>
-            <div style={{ border: '2px solid #1f2937', padding: 12 }}>
-              <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>🚙 {t('Immatriculation du Véhicule')}</p>
-              <p style={{ fontSize: 13, fontWeight: 600, borderBottom: '2px dotted #9ca3af', paddingBottom: 4, minHeight: 24 }}>
-                {formData.immat_vehicule || '_____________________'}
-              </p>
-            </div>
-          </div>
-          <div style={{ border: '2px solid #1f2937', padding: 12 }}>
-            <p style={{ fontSize: 10, fontWeight: 700, marginBottom: 8 }}>
-              💰 {t('Ouvre droit aux frais de mission (OUI) / Imputation budgétaire')}
-            </p>
-            <p style={{ fontSize: 13, fontWeight: 600 }}>{formData.frais_mission ? t('OUI') : t('NON')}</p>
-          </div>
-        </div>
-
-        {/* Tableau récapitulatif */}
-        <div style={{ marginBottom: compact ? 12 : 24 }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', border: '2px solid #1f2937', fontSize: 10 }}>
-            <thead>
-              <tr style={{ background: '#f3f4f6' }}>
-                <th style={{ border: '1px solid #1f2937', padding: 8, fontWeight: 700 }}>{t('DATE (A/R)')}</th>
-                <th style={{ border: '1px solid #1f2937', padding: 8, fontWeight: 700 }}>{t('OBJET DE LA MISSION')}<br/>{t('SERVICE DEMANDEUR')}</th>
-                <th style={{ border: '1px solid #1f2937', padding: 8, fontWeight: 700 }}>{t('NOM DU')}<br/>{t('CONDUCTEUR')}</th>
-                <th style={{ border: '1px solid #1f2937', padding: 8, fontWeight: 700 }}>{t('NOM DU')}<br/>{t('MISSIONNAIRE')}</th>
-                <th style={{ border: '1px solid #1f2937', padding: 8, fontWeight: 700 }}>{t('IMMAT. DU')}<br/>{t('VÉHICULE')}</th>
-                <th style={{ border: '1px solid #1f2937', padding: 8, fontWeight: 700 }}>{t('MISSION (OUI OU NON) /')}<br/>{t('IMPUTATION BUDGÉTAIRE')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td style={{ border: '1px solid #1f2937', padding: 8, textAlign: 'center', verticalAlign: 'top' }}>
-                  {formData.date_depart && formData.date_retour ? (
-                    <>
-                      <div style={{ fontWeight: 600 }}>
-                        {t('A: {{date}}', { date: new Date(formData.date_depart).toLocaleDateString('fr-FR') })}
-                        {formData.heure_depart && ` ${formData.heure_depart}`}
-                      </div>
-                      <div style={{ fontWeight: 600, marginTop: 4 }}>
-                        {t('R: {{date}}', { date: new Date(formData.date_retour).toLocaleDateString('fr-FR') })}
-                        {formData.heure_retour && ` ${formData.heure_retour}`}
-                      </div>
-                    </>
-                  ) : <div style={{ color: '#9ca3af' }}>___/___/_____</div>}
-                </td>
-                <td style={{ border: '1px solid #1f2937', padding: 8, verticalAlign: 'top' }}>
-                  <div style={{ fontWeight: 600 }}>{formData.objet_mission || ''}</div>
-                  <div style={{ fontSize: 9, color: '#6b7280', marginTop: 4 }}>{formData.service_demandeur || ''}</div>
-                </td>
-                <td style={{ border: '1px solid #1f2937', padding: 8, textAlign: 'center', verticalAlign: 'top' }}>{formData.nom_conducteur || ''}</td>
-                <td style={{ border: '1px solid #1f2937', padding: 8, textAlign: 'center', verticalAlign: 'top' }}>{formData.nom_missionnaire || ''}</td>
-                <td style={{ border: '1px solid #1f2937', padding: 8, textAlign: 'center', verticalAlign: 'top' }}>{formData.immat_vehicule || ''}</td>
-                <td style={{ border: '1px solid #1f2937', padding: 8, textAlign: 'center', verticalAlign: 'top', fontWeight: 600 }}>
-                  {formData.frais_mission ? t('OUI') : t('NON')}
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        {/* Signatures — espaces de validation dynamiques selon le type d'OM.
-            Seule la zone "Service Demandeur" est pré-remplie avec la signature
-            du soumetteur ; les autres zones (dont "Chef de pôle RO SAU" pour le
-            type RO SAU) restent vides et sont signées via le vrai circuit de
-            validation (Mes tâches), même si le titulaire est la même personne. */}
-        {/* 4 signataires (paramédical) : 2 lignes de 2 — un cachet à taille réelle
-            (58 mm) déborderait d'un cadre au quart de la largeur de la page.
-            Ordre des cadres (= ordre de signature) : de gauche à droite, puis ligne suivante. */}
-        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${compact ? 2 : zones.length}, 1fr)`, gap: compact ? '10px 48px' : 16, marginTop: compact ? 12 : 32 }}>
-          {zones.map((label, i) => (
-            <SignatureFrame fixedLabel
-              height={compact ? '88px' : undefined}
-              showFooter={!compact}
-              key={label}
-              label={t(label)}
-              signatureUrl={label === 'Service Demandeur' ? getImageUrl(user?.signaturePath) : null}
-              stampUrl={label === 'Service Demandeur' ? getImageUrl(user?.stampPath) : null}
-              zoneIndex={i + 1}
-            />
-          ))}
-        </div>
-      </div>
+      <OrdreDeMissionApercu formData={formData} pdfContainerRef={pdfContainerRef} />
     </div>
   );
 };

@@ -1,13 +1,14 @@
 // frontend/src/components/chat/CarteDocument.jsx
 // Carte de suivi d'un document créé depuis la Discussion, hors demande de travaux
-// (26/12/2026 : demande de permission). État en direct (socket
+// (26/12/2026 : demande de permission, ordre de mission). État en direct (socket
 // « chat:carte_updated ») : en attente de validation, validée, refusée, expirée ;
-// résumé (périodes, jours, type, intérim) et étapes du circuit.
+// résumé (permission : périodes, jours, type, intérim ; ordre de mission : n°,
+// type, objet, missionnaires, conducteur, dates, véhicule, frais) et étapes.
 // Qui ne peut pas lire le document voit seulement sa catégorie et son état.
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router-dom';
-import { CalendarDays, ExternalLink } from 'lucide-react';
+import { CalendarDays, Car, ExternalLink } from 'lucide-react';
 import { getSocket } from '../../services/api';
 import chatService from '../../services/chatService';
 import { IconeEtape } from './CarteDT';
@@ -20,6 +21,25 @@ const COULEURS = {
   expiree: 'var(--fg-muted)',
 };
 const jjmm = (iso) => (iso ? iso.slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '');
+const ICONES = { 'Ordre de mission': Car };
+const moment = (m) => (m ? `${jjmm(m.date)}${m.heure ? ` ${m.heure}` : ''}` : '');
+
+// Résumé d'un ordre de mission
+function ResumeOM({ r }) {
+  const { t } = useTranslation();
+  const depart = moment(r.depart);
+  const retour = moment(r.retour);
+  return (
+    <>
+      {(r.numero || r.type) && <div style={{ color: 'var(--fg-muted)' }}>{[r.numero, r.type && t(r.type), r.service].filter(Boolean).join(' · ')}</div>}
+      {r.objet && <div style={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{r.objet}</div>}
+      {r.missionnaires?.length > 0 && <div>{t('Missionnaire(s)')} : {r.missionnaires.join(', ')}</div>}
+      {(depart || retour) && <div>{depart}{retour && retour !== depart ? ` → ${retour}` : ''}</div>}
+      {(r.conducteur || r.vehicule) && <div style={{ color: 'var(--fg-muted)' }}>{[r.conducteur, r.vehicule].filter(Boolean).join(' · ')}</div>}
+      {r.frais && <div style={{ color: 'var(--fg-muted)' }}>{t('Avec frais de mission')}</div>}
+    </>
+  );
+}
 
 export default function CarteDocument({ documentId }) {
   const { t } = useTranslation();
@@ -43,8 +63,9 @@ export default function CarteDocument({ documentId }) {
     width: 'min(340px, 72vw)', border: '1px solid var(--border)', borderRadius: 10, background: 'var(--surface)',
     padding: 10, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12.5, color: 'var(--fg)',
   };
+  const Icone = ICONES[data?.categorie] || CalendarDays;
   const entete = (texte, couleur) => (
-    <span style={{ display: 'flex', gap: 6, alignItems: 'center', color: couleur }}><CalendarDays size={14} /> {texte}</span>
+    <span style={{ display: 'flex', gap: 6, alignItems: 'center', color: couleur }}><Icone size={14} /> {texte}</span>
   );
   if (erreur) return <div style={cadre}>{entete(t('Document'))}<span style={{ color: 'var(--fg-muted)' }}>{t('Suivi indisponible.')}</span></div>;
   if (!data) return <div style={cadre}>{entete(t('Chargement…'), 'var(--fg-muted)')}</div>;
@@ -55,12 +76,13 @@ export default function CarteDocument({ documentId }) {
   return (
     <div style={cadre}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-        <CalendarDays size={14} color={couleur} />
+        <Icone size={14} color={couleur} />
         <strong style={{ flex: 1, minWidth: 0 }}>{t(data.categorie)}</strong>
         <span style={{ padding: '1px 8px', borderRadius: 999, fontSize: 11.5, fontWeight: 700, color: couleur, border: `1px solid ${couleur}`, whiteSpace: 'nowrap' }}>{t(data.libelleEtat)}</span>
       </div>
       {data.accessible ? (
         <>
+          {data.categorie === 'Ordre de mission' ? <ResumeOM r={r} /> : (<>
           {(r.demandeur || r.service) && (
             <div style={{ color: 'var(--fg-muted)' }}>{[r.demandeur, r.service].filter(Boolean).join(' · ')}</div>
           )}
@@ -72,6 +94,7 @@ export default function CarteDocument({ documentId }) {
           )}
           {r.type && <div>{t(r.type)}{r.evenement ? ` — ${t(r.evenement)}` : ''}</div>}
           {r.interim && <div style={{ color: 'var(--fg-muted)' }}>{t('Intérim')} : {r.interim}</div>}
+          </>)}
           {(data.etapes || []).length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3, paddingTop: 4, borderTop: '1px solid var(--border)' }}>
               {data.etapes.map((e) => (
@@ -85,7 +108,7 @@ export default function CarteDocument({ documentId }) {
             </div>
           )}
           <Link to={`/documents/${data.documentId}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: 'var(--brand)', fontWeight: 600, textDecoration: 'none' }}>
-            <ExternalLink size={12} /> {t('Ouvrir la demande')}
+            <ExternalLink size={12} /> {data.categorie === 'Ordre de mission' ? t('Ouvrir l’ordre de mission') : t('Ouvrir la demande')}
           </Link>
         </>
       ) : (

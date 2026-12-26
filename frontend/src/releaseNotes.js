@@ -2256,6 +2256,18 @@ const RELEASE_NOTES = [
       'La demande apparaît en carte de suivi, mise à jour en direct : en attente de validation, validée ou refusée, avec l’intérim une fois renseigné. Elle figure aussi dans la discussion du document.',
     ],
   },
+  {
+    id: '2026-12-26-discussion-ordre-mission',
+    date: '2026-12-26',
+    target: '/chat',
+    title: 'Discussion : créer un ordre de mission',
+    items: [
+      'Dans une conversation, tapez « /om » (ou 📎 › Ordre de mission) : choisissez le type de mission, les dates, l’objet, les missionnaires, le conducteur et le véhicule, puis envoyez.',
+      'Le circuit est celui de la page habituelle (selon le type de mission, plus la comptable si la mission ouvre droit aux frais) ; s’il y a plusieurs titulaires pour un poste, vous choisissez dans le formulaire.',
+      'Même PDF et même numéro d’ordre que la page « Créer un document » ; les indemnités de repas estimées s’affichent quand vous cochez les frais de mission.',
+      'L’ordre de mission apparaît en carte de suivi dans la conversation et dans la discussion du document, mise à jour en direct à chaque validation.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

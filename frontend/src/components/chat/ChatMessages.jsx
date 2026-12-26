@@ -5,7 +5,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  User, Hash, Send, X, Trash2, Edit2, FileText, Loader, Paperclip, Copy, Check, CheckCheck, Reply, Wrench, CalendarDays,
+  User, Hash, Send, X, Trash2, Edit2, FileText, Loader, Paperclip, Copy, Check, CheckCheck, Reply, Wrench, CalendarDays, Car,
 } from 'lucide-react';
 import { getSocket } from '../../services/api';
 import chatService from '../../services/chatService';
@@ -16,6 +16,7 @@ import CarteDT from './CarteDT';
 import DtDepuisDiscussion from './DtDepuisDiscussion';
 import CarteDocument from './CarteDocument';
 import PermissionDepuisDiscussion from './PermissionDepuisDiscussion';
+import OrdreMissionDepuisDiscussion from './OrdreMissionDepuisDiscussion';
 
 // « Créer une DT » sur un message : la zone de saisie de la même conversation ouvre le formulaire
 export const EVT_CREER_DT = 'ged:chat-creer-dt';
@@ -25,6 +26,7 @@ const demanderDT = (conversationId, description) => window.dispatchEvent(new Cus
 const COMMANDES = [
   { cmd: 'dt', label: 'Demande de travaux', aide: 'Créer une DT (Biomédical, Moyens Généraux, Informatique)', Icone: Wrench },
   { cmd: 'permission', label: 'Demande de permission', aide: 'Demander une permission d’absence', Icone: CalendarDays },
+  { cmd: 'om', label: 'Ordre de mission', aide: 'Créer un ordre de mission et l’envoyer en validation', Icone: Car },
 ];
 
 // Types acceptés par le serveur (utils/chatAttachments.js) : refus immédiat sinon
@@ -613,6 +615,8 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
   const [dtForm, setDtForm] = useState(null);
   // Demande de permission depuis la discussion (formulaire ouvert)
   const [permForm, setPermForm] = useState(false);
+  // Ordre de mission depuis la discussion (formulaire ouvert)
+  const [omForm, setOmForm] = useState(false);
   const [cmdIdx, setCmdIdx] = useState(0);
   const textareaRef = useRef(null);
   const typingRef = useRef(false);
@@ -653,6 +657,7 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
     if (c.cmd === 'dt') setDtForm({ description: reste });
     else if (c.cmd === 'permission') setPermForm(true);
+    else if (c.cmd === 'om') setOmForm(true);
   };
 
   // Fichiers déposés sur le fil de messages (glisser-déposer)
@@ -912,6 +917,7 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
               [FileText, t('Document de la GED'), () => setShowGedPicker(true)],
               [Wrench, t('Demande de travaux'), () => setDtForm({ description: '' })],
               [CalendarDays, t('Demande de permission'), () => setPermForm(true)],
+              [Car, t('Ordre de mission'), () => setOmForm(true)],
             ].map(([Icon, label, action]) => (
               <button key={label} type="button" onClick={() => { setAttachMenu(false); action(); }}
                 style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '10px 12px', border: 'none', background: 'transparent', color: 'var(--fg)', fontSize: 13, cursor: 'pointer', textAlign: 'left' }}
@@ -985,10 +991,11 @@ export const MessageInput = ({ onSend, convId, disabled, members = [], droppedFi
         </button>
       </div>
       <div className="chat-hint" style={{ fontSize: 11, color: 'var(--fg-muted)', marginTop: 4, paddingLeft: 12 }}>
-        {t('@ pour mentionner · / pour créer une demande (travaux, permission) · Maj+Entrée pour retour à la ligne · 📎 ou glisser un fichier pour le joindre')}
+        {t('@ pour mentionner · / pour créer une demande (travaux, permission, mission) · Maj+Entrée pour retour à la ligne · 📎 ou glisser un fichier pour le joindre')}
       </div>
       {dtForm && <DtDepuisDiscussion conversationId={convId} description={dtForm.description} onClose={() => setDtForm(null)} />}
       {permForm && <PermissionDepuisDiscussion conversationId={convId} onClose={() => setPermForm(false)} />}
+      {omForm && <OrdreMissionDepuisDiscussion conversationId={convId} onClose={() => setOmForm(false)} />}
     </div>
   );
 };

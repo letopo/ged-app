@@ -5,8 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { documentsAPI, postesAPI, workflowAPI, blocAPI } from '../services/api';
 import { Loader, Send, Save, RotateCcw, X, Link2 } from 'lucide-react';
 import useDraftAutoSave from '../hooks/useDraftAutoSave';
-import html2canvas from 'html2canvas';
-import jsPDF from 'jspdf';
+import { capturerFormulaireEnPdf } from '../utils/captureFormulairePdf';
 import { pdf } from '@react-pdf/renderer';
 
 // Importer les composants de modèle MANUELS
@@ -367,102 +366,14 @@ const CreateFromTemplate = () => {
         }
 
     } else {
-        // 2. Fallback (Génération HTML2CANVAS pour les autres templates)
-        const notPrintable = pdfContainerRef.current?.querySelectorAll('.not-printable');
-        const printOnly = pdfContainerRef.current?.querySelectorAll('.print-only');
-
-        notPrintable?.forEach(el => el.style.display = 'none');
-        printOnly?.forEach(el => el.style.display = 'block');
-
-        // ── ANCRAGE DES ZONES DE SIGNATURE ──────────────────────────────────
-        // Mesure la position réelle des cadres translucides dans le DOM
-        // APRÈS masquage des éléments not-printable (le layout correspond alors
-        // exactement à ce que html2canvas va capturer).
-        const sigZoneEls = pdfContainerRef.current?.querySelectorAll('[data-sig-zone]');
-        if (sigZoneEls && sigZoneEls.length > 0) {
-            const container   = pdfContainerRef.current;
-            const containerRect = container.getBoundingClientRect();
-            const containerW  = container.offsetWidth;
-            const containerH  = container.offsetHeight;
-            // Facteur de conversion px → pt (A4 = 595.28 × 841.89 pt)
-            const scaleX = 595.28 / containerW;
-            const scaleY = 841.89 / containerH;
-
-            signatureZones = Array.from(sigZoneEls).map(el => {
-                const rect   = el.getBoundingClientRect();
-                const topPx  = rect.top  - containerRect.top;
-                const leftPx = rect.left - containerRect.left;
-                const wPx    = el.offsetWidth;
-                const hPx    = el.offsetHeight;
-                // Emplacement du titre du signataire (rempli par le serveur à la soumission)
-                const labelEl = container.querySelector(`[data-sig-label="${el.dataset.sigZone}"]`);
-                let label = null;
-                if (labelEl) {
-                    const lr = labelEl.getBoundingClientRect();
-                    const lTop = lr.top - containerRect.top;
-                    label = {
-                        x:      (lr.left - containerRect.left) * scaleX,
-                        y:      841.89 - (lTop + labelEl.offsetHeight) * scaleY,
-                        width:  labelEl.offsetWidth * scaleX,
-                        height: labelEl.offsetHeight * scaleY,
-                    };
-                }
-                return {
-                    index:  parseInt(el.dataset.sigZone),
-                    x:      leftPx * scaleX,
-                    // pdf-lib: Y = 0 en bas de page → convertir depuis le haut
-                    y:      841.89 - (topPx + hPx) * scaleY,
-                    width:  wPx * scaleX,
-                    height: hPx * scaleY,
-                    ...(label ? { label } : {}),
-                };
-            }).sort((a, b) => a.index - b.index);
-
-            console.log('📐 Zones de signature calculées:', signatureZones);
-        }
-        // ────────────────────────────────────────────────────────────────────
-
+        // 2. Fallback (capture HTML → PDF pour les autres templates) : même
+        // capture que la Discussion (utils/captureFormulairePdf.js)
         try {
-            // scale: 2 = qualité A4 suffisante (300 DPI effectif) sans exploser la mémoire
-            // scale: 3 produisait un canvas de ~55 MB bloquant le thread 5-8s sur tablette
-            setGenStep(t('Capture du document…'));
-            // Laisser le navigateur afficher le message avant de bloquer le thread
-            await new Promise(r => setTimeout(r, 50));
-
-            const isLandscape = templateName === 'Planning Opératoire';
-            const canvas = await html2canvas(pdfContainerRef.current, {
-                scale: 2,
-                useCORS: true,
-                logging: false,
-                backgroundColor: '#ffffff',
-                windowWidth: isLandscape ? 1697 : 1200,
-                windowHeight: isLandscape ? 1200 : 1697,
-                imageTimeout: 0,
-                // Le titre du signataire n'est pas écrit dans le PDF : seule la place est réservée
-                onclone: (doc) => doc.querySelectorAll('[data-sig-label-hint]').forEach(el => { el.style.visibility = 'hidden'; }),
-            });
-
-            notPrintable?.forEach(el => el.style.display = 'block');
-            printOnly?.forEach(el => el.style.display = 'none');
-
-            setGenStep(t('Compression PDF…'));
-            await new Promise(r => setTimeout(r, 30));
-
-            // JPEG au lieu de PNG : 5-10× plus léger, imperceptible sur A4 imprimé
-            const imgData = canvas.toDataURL('image/jpeg', 0.92);
-
-            const pdfGenerator = new jsPDF({
-                orientation: isLandscape ? 'landscape' : 'portrait',
-                unit: 'pt',
-                format: 'a4',
-                compress: true,   // était false → active la compression zlib
-            });
-
-            const pdfWidth = pdfGenerator.internal.pageSize.getWidth();
-            const pdfHeight = pdfGenerator.internal.pageSize.getHeight();
-
-            pdfGenerator.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight, '', 'FAST');
-            pdfBlob = pdfGenerator.output('blob');
+            ({ blob: pdfBlob, signatureZones } = await capturerFormulaireEnPdf(pdfContainerRef.current, {
+                paysage: templateName === 'Planning Opératoire',
+                onEtape: (etape) => setGenStep(etape === 'capture' ? t('Capture du document…') : t('Compression PDF…')),
+            }));
+            if (signatureZones) console.log('📐 Zones de signature calculées:', signatureZones);
 
             // Mise à jour du titre pour les autres documents
             if (formData.noms_prenoms) {
@@ -482,8 +393,6 @@ const CreateFromTemplate = () => {
         } catch (err) {
             setError(t("Erreur lors de la génération HTML2CANVAS."));
             console.error('❌ Erreur détaillée HTML2CANVAS:', err);
-            notPrintable?.forEach(el => el.style.display = 'block');
-            printOnly?.forEach(el => el.style.display = 'none');
             setLoading(false);
             setGenStep('');
             return;
