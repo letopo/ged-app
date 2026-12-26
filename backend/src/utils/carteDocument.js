@@ -1,15 +1,16 @@
 // backend/src/utils/carteDocument.js
 // Cartes de suivi des documents créés depuis la Discussion (26/12/2026).
 //  - Demande de travaux : carte « dt » (utils/dtDiscussion.js, état du Suivi technique).
-//  - Demande de permission : carte « doc », générique : en attente de validation,
-//    validée, refusée ou expirée, avec les étapes du circuit et un résumé
-//    (périodes, jours ouvrables, type de permission, intérim).
+//  - Demande de permission et ordre de mission : carte « doc », générique : en
+//    attente de validation, validée, refusée ou expirée, avec les étapes du
+//    circuit et un résumé (permission : périodes, jours, type, intérim ; ordre
+//    de mission : n°, type, objet, missionnaires, conducteur, dates, véhicule).
 //  - Chaque changement de circuit passe par postDocumentEvent
 //    (utils/documentChatEvents.js), qui appelle signalerCartes : les conversations
 //    qui montrent une carte du document reçoivent « chat:carte_updated ».
 //  - Qui ne peut pas lire le document voit seulement sa catégorie et son état.
 import { QueryTypes } from 'sequelize';
-import { sequelize, Document, Workflow, User, Service } from '../models/index.js';
+import { sequelize, Document, Workflow, User, Service, OrdreMissionType } from '../models/index.js';
 import Conversation from '../models/Conversation.js';
 import ChatMessage from '../models/ChatMessage.js';
 import ChatMember from '../models/ChatMember.js';
@@ -19,8 +20,9 @@ import { currentCycleSteps } from './workflowEngine.js';
 
 export const CARTE_DOC = 'doc';
 export const CATEGORIE_PERMISSION = 'Demande de permission';
+export const CATEGORIE_OM = 'Ordre de mission';
 /** Catégories qui peuvent être postées en carte « doc » (créées depuis la Discussion). */
-export const CATEGORIES_CARTE_DOC = [CATEGORIE_PERMISSION];
+export const CATEGORIES_CARTE_DOC = [CATEGORIE_PERMISSION, CATEGORIE_OM];
 
 export const LIBELLES_ETAT_DOC = {
   brouillon: 'Non envoyée',
@@ -61,7 +63,32 @@ export function resumePermission(meta = {}) {
   };
 }
 
-const RESUMES = { [CATEGORIE_PERMISSION]: resumePermission };
+/** Résumé d'un ordre de mission d'après ses métadonnées (fonction pure). */
+export function resumeOrdreMission(meta = {}, libelleType = null) {
+  const missionnaires = (Array.isArray(meta.missionnaires) && meta.missionnaires.some((m) => m?.nom?.trim())
+    ? meta.missionnaires.map((m) => m?.nom?.trim())
+    : String(meta.nom_missionnaire || '').split(',').map((n) => n.trim())).filter(Boolean);
+  return {
+    numero: meta.numero_ordre || null,
+    type: libelleType || meta.type_mission || null,
+    objet: meta.objet_mission || null,
+    service: meta.service_demandeur || null,
+    missionnaires,
+    conducteur: meta.nom_conducteur || null,
+    depart: meta.date_depart ? { date: meta.date_depart, heure: meta.heure_depart || null } : null,
+    retour: meta.date_retour ? { date: meta.date_retour, heure: meta.heure_retour || null } : null,
+    vehicule: meta.vehicule_label || meta.immat_vehicule || null,
+    frais: meta.frais_mission === true,
+  };
+}
+
+const RESUMES = {
+  [CATEGORIE_PERMISSION]: async (meta) => resumePermission(meta),
+  [CATEGORIE_OM]: async (meta) => {
+    const type = meta.type_mission ? await OrdreMissionType.findOne({ where: { code: meta.type_mission }, attributes: ['label'] }) : null;
+    return resumeOrdreMission(meta, type?.label || null);
+  },
+};
 
 const nomComplet = (u) => (u ? `${u.firstName || ''} ${u.lastName || ''}`.trim() : null);
 
@@ -104,7 +131,7 @@ export async function suiviDocument(documentId, user) {
   return {
     ...base,
     titre: doc.title,
-    resume: RESUMES[doc.category] ? RESUMES[doc.category](doc.metadata || {}) : null,
+    resume: RESUMES[doc.category] ? await RESUMES[doc.category](doc.metadata || {}) : null,
     etapes: etapes.map((s) => ({
       step: s.step,
       statut: s.status,

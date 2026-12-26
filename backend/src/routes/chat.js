@@ -20,6 +20,7 @@ import {
   getSuiviDT,
   getSuiviDocument,
   getDernierCircuit,
+  getCircuitOrdreMission,
   uploadAttachment,
   downloadAttachment,
   requireConversationMember,
@@ -41,6 +42,7 @@ router.use(authenticate);
 router.get('/dt/:documentId',                       getSuiviDT);
 router.get('/suivi/:documentId',                    getSuiviDocument);
 router.get('/dernier-circuit',                      getDernierCircuit);
+router.get('/circuit-om',                           getCircuitOrdreMission);
 router.get('/unread-count',                         getUnreadCount);
 router.get('/search',                               searchMessages);
 router.get('/conversations',                        listConversations);

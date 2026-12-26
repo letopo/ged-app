@@ -18,6 +18,7 @@ import { tenantNamespace } from '../config/database.js';
 import { transmitToRecipients } from './documentTransmissionController.js';
 import { Op } from 'sequelize';
 import { suiviDT, CARTE_DT, CATEGORIE_DT } from '../utils/dtDiscussion.js';
+import { resolveOrdreMissionChain } from '../utils/ordreMissionChain.js';
 import { suiviDocument, dernierCircuit, publierCarteDansFilDocument, CARTE_DOC, CATEGORIES_CARTE_DOC } from '../utils/carteDocument.js';
 
 // @identifiant dans un message (les identifiants HSJM contiennent des tirets : F-YANKEU)
@@ -964,6 +965,21 @@ export const getDernierCircuit = async (req, res, next) => {
     const categorie = String(req.query.categorie || '');
     if (!CATEGORIES_CARTE_DOC.includes(categorie)) return res.status(400).json({ success: false, error: 'Catégorie non prise en charge.' });
     res.json({ success: true, data: await dernierCircuit(req.user.id, categorie) });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// GET /api/chat/circuit-om?type=…&frais=1 — circuit d'un ordre de mission avant sa
+// création (même calcul que l'aperçu de « Soumettre ») : postes, titulaires,
+// titulaire retenu ou à choisir
+export const getCircuitOrdreMission = async (req, res, next) => {
+  try {
+    const type = String(req.query.type || '');
+    if (!/^[a-z_]{1,40}$/.test(type)) return res.status(400).json({ success: false, error: 'Type d’ordre de mission invalide.' });
+    const { steps, error } = await resolveOrdreMissionChain({ metadata: { type_mission: type, frais_mission: req.query.frais === '1' } });
+    if (error) return res.status(400).json({ success: false, error });
+    res.json({ success: true, data: steps });
   } catch (error) {
     next(error);
   }
