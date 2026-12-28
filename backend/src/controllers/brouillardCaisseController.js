@@ -28,8 +28,9 @@ import { montantPc, datePc } from '../utils/pieceCaisseSage.js';
 import { estXls, lireXls } from '../utils/xlsLecture.js';
 import {
   calculer, recettesSage, rapprocherRecettesSage, lireClasseur, feuillesExcelJs, parseMontant, moisPrecedent,
-  nbJours, isoJour, joursDuMois, libelleMois, JOURNAL_RECETTES, COMPTE_CAISSE,
+  nbJours, isoJour, libelleMois, JOURNAL_RECETTES, COMPTE_CAISSE,
   JOURNAUX, journalValide, cumulAu, etatEnvoi, jourBloquePar,
+  estRecetteDuJour, foliosManquants,
 } from '../utils/brouillardCaisse.js';
 import { buildJourPdf, jourTitre } from '../utils/brouillardJourPdf.js';
 import { buildBrouillardPdf, brouillardSignatureLabels, brouillardTitre } from '../utils/brouillardCaissePdf.js';
@@ -177,8 +178,8 @@ export async function foliosDuMois(tenantId, annee, mois) {
   return out;
 }
 
-/** 1er jour où la caisse a tenu ses folios dans la GED (avant : folios papier). */
-const debutFolios = async (tenantId) => (await CaisseFolio.min('date', { where: { tenantId } })) || null;
+/** 1er folio envoyé au DG par la GED (avant : folios papier, même si un folio a été ouvert). */
+const debutFolios = async (tenantId) => (await CaisseFolio.min('date', { where: { tenantId, statut: 'envoye' } })) || null;
 
 /**
  * Reprend dans le brouillard (mois ouvert) chaque folio signé par le DG :
@@ -202,6 +203,9 @@ export async function synchroniserFolios(tenantId, m) {
   const marques = new Map((await BrouillardJour.findAll({ where: { tenantId, moisId: m.id } })).map((j) => [`${j.date}|${j.journal}`, j]));
   // Lignes reprises avant les marques (brouillard tenu avant le 24/12/2026) : déjà reprises
   const avecLignes = new Set(existantes.filter((l) => signes.has(l.folioId)).map((l) => `${l.folioId}|${l.journal || 'caisse'}`));
+  // Jours déjà repris du classeur Excel ou saisis à la main : le folio ne s'y ajoute pas en double
+  const dejaTenus = new Set((await BrouillardLigne.findAll({ where: { tenantId, moisId: m.id, journal: 'caisse', type: 'recette', origine: ['import', 'manuel'] } }))
+    .filter(estRecetteDuJour).map((l) => l.date));
   let n = 0;
   for (const [folioId, date] of signes) {
     const aFaire = ['caisse', 'om'].filter((jr) => marques.get(`${date}|${jr}`)?.folioId !== folioId);
@@ -210,7 +214,7 @@ export async function synchroniserFolios(tenantId, m) {
     const lignes = await CaisseFolioLigne.findAll({ where: { tenantId, folioId } });
     const calc = calculerFolio(f, lignes.map((l) => ({ type: l.type, libelle: l.libelle, piece: l.piece, montant: Number(l.montant), documentId: l.documentId, ordre: l.ordre })));
     for (const journal of aFaire) {
-      if (!avecLignes.has(`${folioId}|${journal}`)) {
+      if (!avecLignes.has(`${folioId}|${journal}`) && !(journal === 'caisse' && dejaTenus.has(date))) {
         let nouvelles;
         if (journal === 'caisse') {
           await BrouillardLigne.destroy({ where: { tenantId, moisId: m.id, journal: 'caisse', date, origine: 'sage' } });
@@ -536,7 +540,7 @@ export const soumettre = guard(async (req, res) => {
   if (debut) {
     const folios = await foliosDuMois(req.tenantId, m.annee, m.mois);
     const fin = [dernierJour, today()].sort()[0];
-    const manquants = joursDuMois(m.annee, m.mois).filter((d) => d >= debut && d <= fin && folios[d]?.etat !== 'signe');
+    const manquants = foliosManquants(m.annee, m.mois, folios, debut, fin);
     if (manquants.length) {
       const liste = manquants.map((d) => Number(d.slice(8))).join(', ');
       throw httpError(409, `Folios pas encore signés par le DG : ${manquants.length > 1 ? 'jours' : 'jour'} ${liste}. Le brouillard du mois part quand tous les folios sont signés.`);
@@ -708,7 +712,7 @@ async function feuillesDuFichier(buffer) {
 // POST /api/brouillard-caisse/import?appliquer=1&remplacer=1 (fichier : champ « file », .xls ou .xlsx)
 export const importer = guard(async (req, res) => {
   if (!req.file) throw httpError(400, 'Choisissez le classeur Excel du brouillard (.xls ou .xlsx).');
-  const lu = lireClasseur(await feuillesDuFichier(req.file.buffer));
+  const lu = lireClasseur(await feuillesDuFichier(req.file.buffer), { aujourdhui: today() });
   const existant = await BrouillardMois.findOne({ where: { tenantId: req.tenantId, annee: lu.annee, mois: lu.mois } });
   const nbExistantes = existant ? await BrouillardLigne.count({ where: { tenantId: req.tenantId, moisId: existant.id, journal: 'caisse' } }) : 0;
   const recettes = lu.lignes.filter((l) => l.type === 'recette').reduce((a, l) => a + l.montant, 0);

@@ -8,6 +8,7 @@
 //  - l'onglet « C » : centralisation journalière (recettes, dépenses, solde) et
 //    état des recettes / dépenses par jour de la semaine et par semaine.
 import sql from 'mssql';
+import { jourChome } from './caissePermanence.js';
 
 export const MOIS = ['JANVIER', 'FÉVRIER', 'MARS', 'AVRIL', 'MAI', 'JUIN', 'JUILLET', 'AOÛT', 'SEPTEMBRE', 'OCTOBRE', 'NOVEMBRE', 'DÉCEMBRE'];
 export const JOURS_COURTS = ['lun', 'mar', 'mer', 'jeu', 'ven', 'sam', 'dim'];
@@ -59,7 +60,7 @@ export function calculer(m, lignes) {
       return { ...l, montant: mt, solde };
     });
     recettes += r; depenses += d;
-    return { date, jourSemaine: jourSemaine(date), report, recettes: r, depenses: d, solde, lignes: ls };
+    return { date, jourSemaine: jourSemaine(date), chome: jourChome(date), report, recettes: r, depenses: d, solde, lignes: ls };
   });
   // Semaines du lundi au dimanche (la 1re commence le 1er du mois)
   const semaines = [];
@@ -83,6 +84,21 @@ export function calculer(m, lignes) {
       joursAvecRecette,
     },
   };
+}
+
+/**
+ * Jours dont le folio manque pour clôturer le mois. La caisse principale est fermée
+ * les samedis, dimanches et jours fériés (les recettes sont comptées le jour ouvré
+ * suivant) : ces jours restent vides et ne bloquent pas, sauf folio envoyé non signé.
+ * @param {Record<string, { etat: string }>} folios
+ */
+export function foliosManquants(annee, mois, folios, debut, fin) {
+  return joursDuMois(annee, mois).filter((d) => {
+    if (d < debut || d > fin) return false;
+    const etat = folios[d]?.etat;
+    if (etat === 'signe') return false;
+    return !jourChome(d) || etat === 'en_signature' || etat === 'refuse';
+  });
 }
 
 // ── Sage : recette du jour = total du journal CAI1 sur le compte caisse ─────
@@ -155,9 +171,11 @@ function colonnes(rows) {
 /**
  * Lit un classeur « brouillard de caisse » déjà réduit en tableaux de valeurs.
  * @param {Array<{ name: string, rows: any[][] }>} feuilles  (rows[r][c], 0-indexé : A = 0)
+ * Les onglets des jours à venir (après `aujourdhui`) sont ignorés : le classeur est
+ * recopié d'un mois à l'autre et ils contiennent encore les chiffres du mois d'avant.
  * @returns {{ annee, mois, caissier, soldeOuverture, lignes: [{ date, type, libelle, piece, codeCompta, montant, origine }], jours: number, avertissements: string[] }}
  */
-export function lireClasseur(feuilles) {
+export function lireClasseur(feuilles, { aujourdhui = null } = {}) {
   const avertissements = [];
   const jours = feuilles.filter((f) => /^\d{1,2}$/.test(String(f.name).trim()) && Number(f.name) >= 1 && Number(f.name) <= 31)
     .sort((a, b) => Number(a.name) - Number(b.name));
@@ -190,15 +208,20 @@ export function lireClasseur(feuilles) {
     }
     return null;
   };
-  let soldeOuverture = c ? reportDe(c.rows) : null;
-  if (!soldeOuverture) soldeOuverture = reportDe(jours[0].rows) || 0;
+  // (l'onglet C peut dater du mois d'avant : la feuille du 1er jour fait foi)
+  const reportC = c ? reportDe(c.rows) : null;
+  const report1 = reportDe(jours[0].rows);
+  const soldeOuverture = report1 || reportC || 0;
+  if (report1 && reportC && report1 !== reportC) avertissements.push(`Report d’ouverture : ${report1} sur l’onglet ${jours[0].name}, ${reportC} sur l’onglet C. Celui de l’onglet ${jours[0].name} est retenu.`);
 
   const lignes = [];
   const max = nbJours(annee, mois);
+  const futurs = [];
   for (const f of jours) {
     const j = Number(f.name);
     if (j > max) { avertissements.push(`Onglet ${f.name} ignoré : ${libelleMois(annee, mois)} n’a que ${max} jours.`); continue; }
     const date = isoJour(annee, mois, j);
+    if (aujourdhui && date > aujourdhui) { futurs.push(j); continue; }
     const col = colonnes(f.rows);
     if (!col) { avertissements.push(`Onglet ${f.name} ignoré : en-tête « RECETTES / DEPENSES » introuvable.`); continue; }
     let rec0 = 0, dep0 = 0;
@@ -229,6 +252,7 @@ export function lireClasseur(feuilles) {
       rec0 += rec; dep0 += dep;
     }
   }
+  if (futurs.length) avertissements.push(`Onglets ${futurs[0]} à ${futurs[futurs.length - 1]} ignorés : ces jours ne sont pas encore arrivés.`);
   return { annee, mois, caissier, soldeOuverture, lignes, jours: jours.length, avertissements };
 }
 

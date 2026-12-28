@@ -466,6 +466,7 @@ export default function BrouillardCaisse() {
                           <td style={{ ...td, fontWeight: sel ? 700 : 500, color: vide ? 'var(--fg-subtle)' : 'var(--fg)' }}>
                             {jourDe(x.date)} <span style={small}>{t(JOURS[x.jourSemaine])}</span>
                             {x.date === todayIso() && <span style={tag('var(--brand)')}>{t('auj.')}</span>}
+                            {x.chome && vide && <span style={small} title={t('La caisse est fermée : les recettes sont comptées le jour ouvré suivant.')}> · {t(x.jourSemaine >= 5 ? 'week-end' : 'férié')}</span>}
                             {envois[x.date] ? <span title={t('Feuille du jour envoyée au DG')} style={tag(ETATS_ENVOI[envois[x.date].etat][1])}>{t(ETATS_ENVOI[envois[x.date].etat][0])}</span>
                               : data.folios?.[x.date] && <span title={t('Folio de la caisse')} style={tag(ETATS_FOLIO[data.folios[x.date].etat][1])}>{t(ETATS_FOLIO[data.folios[x.date].etat][0])}</span>}
                           </td>

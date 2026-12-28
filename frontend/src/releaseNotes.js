@@ -2268,6 +2268,19 @@ const RELEASE_NOTES = [
       'L’ordre de mission apparaît en carte de suivi dans la conversation et dans la discussion du document, mise à jour en direct à chaque validation.',
     ],
   },
+  {
+    id: '2026-12-28-brouillard-week-ends',
+    date: '2026-12-28',
+    target: '/brouillard-caisse',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).includes('brouillard_caisse')),
+    title: 'Brouillard de caisse : week-ends et reprise de décembre',
+    items: [
+      'Les samedis, dimanches et jours fériés restent vides : ils sont signalés dans la liste et n’empêchent plus d’envoyer le brouillard du mois.',
+      'La caisse de décembre est alignée sur vos feuilles, du 1er au 24, y compris celle du 22 qui manquait. Une dépense de 50 000 du 9 n’a pas de libellé sur la feuille : à préciser.',
+      'Un jour déjà repris d’Excel ou saisi à la main n’est plus compté en double quand le folio de la caissière est signé.',
+      'À l’import d’un classeur Excel, les onglets des jours à venir sont ignorés : ils contiennent encore les chiffres du mois précédent.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
