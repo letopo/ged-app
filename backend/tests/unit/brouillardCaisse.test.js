@@ -115,7 +115,7 @@ test('PDF du mois : récapitulatif, folios, cadres de signature', async () => {
 });
 
 // ── Brouillard journalier (24/12/2026) ─────────────────────────────────────
-import { cumulAu, jourBloquePar, etatEnvoi, journalValide } from '../../src/utils/brouillardCaisse.js';
+import { cumulAu, jourBloquePar, etatEnvoi, journalValide, foliosManquants } from '../../src/utils/brouillardCaisse.js';
 import { buildJourPdf, jourTitre } from '../../src/utils/brouillardJourPdf.js';
 import { lignesOmDuFolio } from '../../src/utils/caisseFolio.js';
 
@@ -180,4 +180,24 @@ test('journalier : PDF du jour (brouillard et payement OM), visa du Directeur se
   assert.equal(out.signaturePage, out.pageCount - 1);
   assert.equal(jourTitre('om', '2026-12-23'), 'Payement OM du 23/12/2026');
   assert.equal(jourTitre('caisse', '2026-12-03'), 'Brouillard de caisse du 03/12/2026');
+});
+
+test('clôture : week-ends et jours fériés vides ne bloquent pas', () => {
+  const folios = { '2026-12-23': { etat: 'signe' }, '2026-12-24': { etat: 'signe' }, '2026-12-25': { etat: 'ouvert' }, '2026-12-28': { etat: 'signe' } };
+  // 25 = Noël, 26-27 = week-end ; le 22 est avant le 1er folio envoyé ; le 29 manque
+  assert.deepEqual(foliosManquants(2026, 12, folios, '2026-12-23', '2026-12-29'), ['2026-12-29']);
+  // un folio de week-end envoyé mais pas signé bloque
+  assert.deepEqual(foliosManquants(2026, 12, { ...folios, '2026-12-26': { etat: 'en_signature' } }, '2026-12-23', '2026-12-28'), ['2026-12-26']);
+});
+
+test('classeur Excel : jours à venir ignorés, report du 1er onglet retenu', () => {
+  const c = { ...folio(3, [], { report: 9999 }), name: 'C' };
+  const lu = lireClasseur([
+    folio(3, [['Recette du 3', 4000, 0]], { report: 1000 }),
+    folio(4, [['Recette du 4', 2000, 0]]),
+    folio(5, [['Recette du 5', 7000, 0]]), c,
+  ], { aujourdhui: '2026-08-04' });
+  assert.deepEqual(lu.lignes.map((l) => l.date), ['2026-08-03', '2026-08-04']);
+  assert.equal(lu.soldeOuverture, 1000);
+  assert.equal(lu.avertissements.length, 2);
 });
