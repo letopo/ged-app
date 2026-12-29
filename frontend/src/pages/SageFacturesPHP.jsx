@@ -9,6 +9,7 @@ import { Link } from 'react-router-dom';
 import { Loader, RefreshCw, Download, Search, FileText, AlertCircle, CheckCircle, Clock, XCircle, FileSignature, Eye, Send, Users, FileWarning } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { sageBlAPI, sageFactureAPI } from '../services/phpService';
+import { showPdfPreview } from '../components/PdfPreviewModal';
 import Pagination, { usePageSize } from '../components/Pagination';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -37,16 +38,8 @@ const GED = {
   expired:     { label: 'Expirée', color: 'var(--danger)', bg: 'var(--danger-soft)', icon: XCircle },
 };
 
-const openPdf = async (fn, t) => {
-  try {
-    const res = await fn();
-    window.open(URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' })), '_blank');
-  } catch (err) {
-    let msg = t('PDF indisponible.');
-    try { msg = JSON.parse(await err.response.data.text()).message || msg; } catch { /* non JSON */ }
-    toast.error(msg);
-  }
-};
+// Liasse et relevé : dans la visionneuse de la GED, par-dessus la page (pas de nouvel onglet)
+const openPdf = (fn, title, fileName) => showPdfPreview({ title, fileName, load: () => fn().then((r) => r.data) });
 
 function Kpi({ label, value, sub, color = 'var(--fg)', active, onClick, icon: Icon }) {
   return (
@@ -189,7 +182,7 @@ export default function SageFacturesPHP() {
               <div style={{ fontSize: 12, color: 'var(--fg-muted)' }}>{t('Liste des factures PHP du jour, à faire signer par le DG en fin de journée.')}</div>
             </div>
             <input type="date" value={releveDate} max={iso(new Date())} onChange={e => setReleveDate(e.target.value)} style={sel} />
-            <button style={btn} onClick={() => openPdf(() => sageBlAPI.relevePdf(releveDate), t)}><Eye size={14} /> {t('Aperçu')}</button>
+            <button style={btn} onClick={() => openPdf(() => sageBlAPI.relevePdf(releveDate), `${t('Relevé journalier des factures arrêtées')} — ${fmtDate(releveDate)}`, `releve-php-${releveDate}.pdf`)}><Eye size={14} /> {t('Aperçu')}</button>
             <button style={{ ...btn, background: 'var(--brand)', color: '#fff', borderColor: 'var(--brand)' }} onClick={() => createReleve(false)} disabled={busy === 'releve'}>
               {busy === 'releve' ? <Loader size={14} className="animate-spin" /> : <Send size={14} />} {t('Créer et envoyer en signature')}
             </button>
@@ -269,7 +262,7 @@ export default function SageFacturesPHP() {
                   </span>
                   <span className="fphp-amount">{fmtMoney(f.total)}</span>
                   <span className="fphp-actions">
-                    <button style={{ ...btn, height: 30, padding: '0 9px' }} title={t('Liasse PDF')} onClick={() => openPdf(() => sageBlAPI.facturePdf(f.piece), t)}><FileText size={14} /> {t('Liasse')}</button>
+                    <button style={{ ...btn, height: 30, padding: '0 9px' }} title={t('Liasse PDF')} onClick={() => openPdf(() => sageBlAPI.facturePdf(f.piece), `${t('Liasse')} ${f.piece}`, `liasse-${f.piece}.pdf`)}><FileText size={14} /> {t('Liasse')}</button>
                     {f.ged?.documentId && <Link to={`/documents/${f.ged.documentId}`} style={{ ...btn, height: 30, padding: '0 9px', textDecoration: 'none' }} title={t('Ouvrir dans la GED')}><Eye size={14} /></Link>}
                   </span>
                 </div>
