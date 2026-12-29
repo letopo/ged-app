@@ -29,7 +29,7 @@ import { estXls, lireXls } from '../utils/xlsLecture.js';
 import {
   calculer, recettesSage, rapprocherRecettesSage, lireClasseur, feuillesExcelJs, parseMontant, moisPrecedent,
   nbJours, isoJour, libelleMois, JOURNAL_RECETTES, COMPTE_CAISSE,
-  JOURNAUX, journalValide, cumulAu, etatEnvoi, jourBloquePar,
+  JOURNAUX, journalValide, etatEnvoi, jourBloquePar,
   estRecetteDuJour, foliosManquants,
 } from '../utils/brouillardCaisse.js';
 import { buildJourPdf, jourTitre } from '../utils/brouillardJourPdf.js';
@@ -637,7 +637,7 @@ function jourDemande(m, q) {
 async function pdfDuJour(req, m, journal, date, opts = {}) {
   const calcul = await calculJournal(req.tenantId, m, journal);
   const jour = calcul.jours.find((j) => j.date === date);
-  const out = await buildJourPdf({ annee: m.annee, mois: m.mois, caissierNom: m.caissierNom }, journal, jour, cumulAu(calcul, date), { etabliPar: fullName(req.user), ...opts });
+  const out = await buildJourPdf({ annee: m.annee, mois: m.mois, caissierNom: m.caissierNom }, journal, jour, { etabliPar: fullName(req.user), ...opts });
   return { ...out, jour };
 }
 

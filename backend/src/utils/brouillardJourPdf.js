@@ -1,138 +1,188 @@
 // backend/src/utils/brouillardJourPdf.js
-// Feuille du jour (24/12/2026) que la comptable tenait sous Excel et faisait viser
-// par le DG : « BROUILLARD DE CAISSE » ou « PAYEMENT OM », Folio N° = jour du mois.
-// Report de la veille, opérations avec solde courant, totaux du folio, totaux
-// cumulés du mois, mémo du jour ; une seule signature : le Directeur.
+// Feuille du jour que la comptable tenait sous Excel et faisait viser par le DG :
+// « BROUILLARD DE CAISSE » ou « PAYEMENT OM ». Présentation reprise de son
+// classeur (29/12/2026, à sa demande) : A4 paysage, mêmes colonnes et mêmes
+// bandes grises, solde final en vert, MEMO NADINE, VISA COMPTABLE à gauche et
+// VISA DIRECTEUR à droite. Dans la GED, seul le Directeur signe.
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
-import { montantEnLettres } from './montantEnLettres.js';
 import { MOIS, JOURNAUX } from './brouillardCaisse.js';
 
-const W = 595.28, H = 841.89, M = 36;
-const INK = rgb(0.11, 0.13, 0.17);
-const MUTED = rgb(0.42, 0.45, 0.5);
-const LINE = rgb(0.82, 0.84, 0.88);
-const BRAND = rgb(0.106, 0.227, 0.42);
-const SOFT = rgb(0.95, 0.96, 0.98);
-const RED = rgb(0.72, 0.15, 0.15);
-const BLANC = rgb(1, 1, 1);
+const W = 841.89, H = 595.28;
+const NOIR = rgb(0, 0, 0);
+const DISCRET = rgb(0.45, 0.45, 0.45);
+const GRIS = rgb(0.753, 0.753, 0.753);
+const FIN = rgb(0.62, 0.62, 0.62);
+const VERT = rgb(0, 1, 0);
 
 export const TITRES_PDF = { caisse: 'BROUILLARD DE CAISSE', om: 'PAYEMENT OM' };
-const fmtNum = (n) => (n == null ? '' : Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 0 }).replace(/[  ]/g, ' '));
+const MEMO = 'MEMO NADINE'; // libellé du classeur
+const fmtNum = (n) => Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 0 }).replace(/[\u00a0\u202f]/g, ' ').replace('\u2212', '-');
+const fmtTotal = (n) => (Number(n) ? fmtNum(n) : '-');
 const fmtDate = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
-const fmtJour = (iso) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 const fmtStamp = (d) => new Date(d).toLocaleString('fr-FR', { timeZone: 'Africa/Douala', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const safe = (s) => String(s ?? '').normalize('NFC').replace(/[^\x20-\x7e\xa0-\xff’…–—]/g, '');
+const majuscules = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
 
 /** Titre du document de la GED : « Brouillard de caisse du 23/12/2026 ». */
 export const jourTitre = (journal, date) => `${JOURNAUX[journal]} du ${fmtDate(date)}`;
+
+// Bords des colonnes du classeur : N° pièce, date, libellés, code, recettes, dépenses, solde
+const X = [39, 82, 141, 442, 484, 604, 705, 816];
+const [PIECE, DATE, LIBELLE, CODE, RECETTE, DEPENSE, SOLDE] = [0, 1, 2, 3, 4, 5, 6];
+const HAUT_TABLE = H - 132, H_TETE = 34, H_LIGNE = 11.6;
+const LIGNES_MINI = 16;     // grille du classeur, même un jour calme
+const LIGNES_DERNIERE = 20; // place gardée sous le tableau pour les totaux et les visas
+const LIGNES_PLEINE = 33;
+
+/** Répartit les lignes par page : la dernière garde la place des totaux et des visas. */
+export function repartirLignes(nb) {
+  const pages = [];
+  let reste = nb;
+  while (reste > LIGNES_DERNIERE) {
+    const n = Math.min(LIGNES_PLEINE, reste - 1); // au moins une ligne avec les totaux
+    pages.push(n); reste -= n;
+  }
+  pages.push(reste);
+  return pages;
+}
 
 /**
  * @param {{ annee, mois, caissierNom }} m
  * @param {'caisse'|'om'} journal
  * @param {{ date, report, recettes, depenses, solde, lignes }} jour  (un jour de calculer())
- * @param {{ recettes, depenses }} cumul  cumul du mois jusqu'au jour (cumulAu)
  * @returns {Promise<{ buffer, signatureZones, signaturePage, pageCount }>}
  */
-export async function buildJourPdf(m, journal, jour, cumul, { etabliPar = null, genereLe = new Date(), provisoire = false } = {}) {
+export async function buildJourPdf(m, journal, jour, { etabliPar = null, genereLe = new Date(), provisoire = false } = {}) {
   const pdf = await PDFDocument.create();
   pdf.setTitle(jourTitre(journal, jour.date));
   pdf.setProducer('GED — brouillard de caisse journalier');
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const pages = [];
+  const romain = await pdf.embedFont(StandardFonts.TimesRoman);
+  const italique = await pdf.embedFont(StandardFonts.TimesRomanItalic);
+  const sans = await pdf.embedFont(StandardFonts.Helvetica);
   let page, y;
-  const text = (s, x, yy, { size = 9, b = false, color = INK, align = 'left', maxW } = {}) => {
-    const fnt = b ? bold : font;
+  const text = (s, x, yy, { size = 10, font = romain, color = NOIR, align = 'left', maxW } = {}) => {
     let str = safe(s);
-    if (maxW) while (str.length > 1 && fnt.widthOfTextAtSize(str, size) > maxW) str = `${str.slice(0, -2)}…`;
-    const w = fnt.widthOfTextAtSize(str, size);
-    page.drawText(str, { x: align === 'right' ? x - w : align === 'center' ? x - w / 2 : x, y: yy, size, font: fnt, color });
+    if (maxW) while (str.length > 1 && font.widthOfTextAtSize(str, size) > maxW) str = `${str.slice(0, -2)}…`;
+    const w = font.widthOfTextAtSize(str, size);
+    page.drawText(str, { x: align === 'right' ? x - w : align === 'center' ? x - w / 2 : x, y: yy, size, font, color });
   };
-  const box = (x, yy, w, h, { fill, border = LINE, bw = 0.8 } = {}) => page.drawRectangle({ x, y: yy, width: w, height: h, color: fill, borderColor: border, borderWidth: bw });
+  const trait = (x1, y1, x2, y2, thickness = 0.8, color = NOIR) => page.drawLine({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, thickness, color });
+  const cadre = (x, yy, w, h, { fill, bw = 0.8 } = {}) => page.drawRectangle({ x, y: yy, width: w, height: h, color: fill, borderColor: NOIR, borderWidth: bw });
+  const fond = (c1, c2, yy, h, color) => page.drawRectangle({ x: X[c1], y: yy, width: X[c2 + 1] - X[c1], height: h, color });
+  const milieu = (c) => (X[c] + X[c + 1]) / 2;
+  const montant = (s, c, yy, o = {}) => text(s, X[c + 1] - 17, yy, { align: 'right', ...o });
   const n = Number(jour.date.slice(8));
-  const BAS = M + 24;
 
-  // Colonnes : N° pièce, libellé, (code compta pour la caisse), recettes, dépenses, solde
-  const cols = [
-    { t: 'N° pièce', w: 54 }, { t: 'Libellés des opérations', w: 0 },
-    ...(journal === 'caisse' ? [{ t: 'Code', w: 46 }] : []),
-    { t: 'Recettes', w: 78, right: true }, { t: 'Dépenses', w: 78, right: true }, { t: 'Solde', w: 86, right: true },
+  // Lignes du tableau, dans l'ordre du classeur
+  const lignes = [
+    { date: fmtDate(jour.date), recette: '-', depense: '-' },
+    { piece: 'D', libelle: n === 1 ? 'Report du mois précédent' : `Report du ${String(n - 1).padStart(2, '0')}`, solde: fmtNum(jour.report), it: true, report: true },
+    ...jour.lignes.map((l) => {
+      const recetteDuJour = /^recette du/i.test(l.libelle || '');
+      return {
+        piece: l.piece || (recetteDuJour ? 'D' : ''), libelle: l.libelle, code: l.codeCompta || '', it: recetteDuJour,
+        recette: l.type === 'recette' ? fmtNum(l.montant) : '', depense: l.type === 'depense' ? fmtNum(l.montant) : '', solde: fmtNum(l.solde),
+      };
+    }),
   ];
-  const libre = W - 2 * M - cols.reduce((s, c) => s + c.w, 0);
-  const cs = cols.map((c) => ({ ...c, w: c.w || libre }));
-  const xs = cs.reduce((acc, c, i) => { acc.push(i ? acc[i - 1] + cs[i - 1].w : M); return acc; }, []);
-  const tete = () => {
-    box(M, y - 16, W - 2 * M, 16, { fill: BRAND, border: BRAND });
-    cs.forEach((c, i) => text(c.t, c.right ? xs[i] + c.w - 4 : xs[i] + 4, y - 11, { size: 7.5, b: true, color: BLANC, align: c.right ? 'right' : 'left' }));
-    y -= 16;
-  };
-  const ligne = (vals, { b = false, fill, h = 14 } = {}) => {
-    if (fill) box(M, y - h, W - 2 * M, h, { fill, border: fill, bw: 0 });
-    cs.forEach((c, i) => {
-      const v = vals[i];
-      if (v == null || v === '') return;
-      const s = typeof v === 'object' ? v.s : v;
-      text(s, c.right ? xs[i] + c.w - 4 : xs[i] + 4, y - h + 4.2, { size: 8.5, b, color: (typeof v === 'object' && v.color) || INK, align: c.right ? 'right' : 'left', maxW: c.w - 6 });
-    });
-    y -= h;
-    page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.4, color: LINE });
-  };
-  const rangee = ({ piece = '', libelle = '', code = '', recette = '', depense = '', solde = '' }) => (journal === 'caisse'
-    ? [piece, libelle, code, recette, depense, solde] : [piece, libelle, recette, depense, solde]);
+  while (lignes.length < LIGNES_MINI) lignes.push({});
+  const parPage = repartirLignes(lignes.length);
 
-  const entete = (suite) => {
-    page = pdf.addPage([W, H]); pages.push(page); y = H - M;
-    text('HÔPITAL SAINT JEAN DE MALTE', M, y - 12, { size: 12, b: true, color: BRAND });
-    text('B.P. 56 Njombé', M, y - 25, { size: 8.5, color: MUTED });
-    text(`Exercice ${m.annee}`, M, y - 37, { size: 8.5, color: MUTED });
-    const infos = [['Exercice', String(m.annee)], ['Mois de', MOIS[m.mois - 1]], ['Folio N°', String(n)], ['Caissier', m.caissierNom || '—']];
-    infos.forEach(([k, v], i) => {
-      text(`${k} :`, W - M - 120, y - 12 - i * 12, { size: 8.5, color: MUTED });
-      text(v, W - M, y - 12 - i * 12, { size: 8.5, b: true, align: 'right', maxW: 110 });
+  const entete = () => {
+    page = pdf.addPage([W, H]);
+    const cx = 426;
+    text('Hôpital Saint Jean De Malte', cx, H - 48, { font: italique, align: 'center' });
+    text('BP 56 NJOMBE', cx, H - 60, { font: italique, align: 'center' });
+    text(`EXERCICE ${m.annee}`, cx, H - 72, { font: italique, align: 'center' });
+    [['Exercice :', String(m.annee)], ['Mois de :', majuscules(MOIS[m.mois - 1])], ['Folio N° :', String(n)], ['Caissier :', m.caissierNom || 'DG']].forEach(([k, v], i) => {
+      const yy = HAUT_TABLE + (3 - i) * 11.5;
+      cadre(X[DEPENSE], yy, X[SOLDE] - X[DEPENSE], 11.5); cadre(X[SOLDE], yy, X[7] - X[SOLDE], 11.5);
+      text(k, milieu(DEPENSE), yy + 2.6, { font: italique, align: 'center' });
+      text(v, milieu(SOLDE), yy + 2.6, { font: italique, align: 'center', maxW: X[7] - X[SOLDE] - 6 });
     });
-    y -= 68;
-    text(TITRES_PDF[journal] + (suite ? ' (suite)' : ''), W / 2, y, { size: 16, b: true, align: 'center' });
-    text(fmtJour(jour.date) + (provisoire ? '  ·  APERÇU (pas encore envoyé au DG)' : ''), W / 2, y - 15, { size: 9, color: MUTED, align: 'center' });
-    y -= 28;
-    tete();
+    cadre(X[LIBELLE], HAUT_TABLE, X[CODE] - X[LIBELLE], 34.5, { fill: GRIS, bw: 1.6 });
+    text(TITRES_PDF[journal], milieu(LIBELLE), HAUT_TABLE + 13.5, { size: 11, font: italique, align: 'center' });
+    // En-têtes des colonnes
+    const bas = HAUT_TABLE - H_TETE;
+    const titre = (c, l1, l2, size = 10) => {
+      if (l2) { text(l1, milieu(c), bas + 20, { size, font: italique, align: 'center' }); text(l2, milieu(c), bas + 9, { size, font: italique, align: 'center' }); }
+      else text(l1, milieu(c), bas + 13, { size, font: italique, align: 'center' });
+    };
+    titre(PIECE, 'N°', 'PIECE'); titre(DATE, 'DATE'); titre(LIBELLE, 'LIBELLES DES OPERATIONS'); titre(CODE, 'CODE', 'COMPTA', 8.5);
+    titre(RECETTE, 'RECETTES'); titre(DEPENSE, 'DEPENSES'); titre(SOLDE, 'SOLDE');
+    y = bas;
   };
 
-  entete(false);
-  ligne(rangee({ piece: 'D', libelle: n === 1 ? 'Report du mois précédent' : `Report du ${String(n - 1).padStart(2, '0')}`, solde: fmtNum(jour.report) }), { fill: SOFT, b: true });
-  for (const l of jour.lignes) {
-    if (y - 14 < BAS + 150) entete(true);
-    ligne(rangee({
-      piece: l.piece || (/^recette du/i.test(l.libelle || '') ? 'D' : ''), libelle: l.libelle, code: l.codeCompta || '',
-      recette: l.type === 'recette' ? fmtNum(l.montant) : '', depense: l.type === 'depense' ? { s: fmtNum(l.montant), color: RED } : '',
-      solde: { s: fmtNum(l.solde), color: l.solde < 0 ? RED : INK },
-    }));
-  }
-  if (!jour.lignes.length) ligne(rangee({ libelle: { s: 'Aucune opération ce jour', color: MUTED }, solde: fmtNum(jour.solde) }));
-  if (y - 150 < BAS) entete(true);
-  ligne(rangee({ libelle: 'TOTAUX FOLIO', recette: fmtNum(jour.recettes), depense: { s: fmtNum(jour.depenses), color: RED }, solde: fmtNum(jour.solde) }), { b: true, fill: SOFT, h: 16 });
-  ligne(rangee({ piece: String(n), libelle: 'TOTAUX CUMULÉS', recette: fmtNum(cumul.recettes), depense: { s: fmtNum(cumul.depenses), color: RED }, solde: fmtNum(jour.solde) }), { b: true, fill: SOFT, h: 16 });
+  let index = 0;
+  parPage.forEach((nb) => {
+    entete();
+    const haut = y;
+    for (const l of lignes.slice(index, index + nb)) {
+      const bas = y - H_LIGNE, yy = bas + 2.8;
+      if (l.report) fond(CODE, DEPENSE, bas, H_LIGNE, GRIS);
+      const font = l.it ? italique : romain;
+      if (l.piece) text(l.piece, X[1] - 3, yy, { font, align: 'right', maxW: X[1] - X[0] - 5 });
+      if (l.date) text(l.date, milieu(DATE), yy, { align: 'center' });
+      if (l.libelle) text(l.libelle, X[LIBELLE] + 3, yy, { font, maxW: X[CODE] - X[LIBELLE] - 6 });
+      if (l.code) text(l.code, milieu(CODE), yy, { size: 9, align: 'center', maxW: X[RECETTE] - X[CODE] - 4 });
+      if (l.recette) montant(l.recette, RECETTE, yy);
+      if (l.depense) montant(l.depense, DEPENSE, yy);
+      if (l.solde) montant(l.solde, SOLDE, yy);
+      y = bas;
+      trait(X[0], y, X[7], y, 0.4, FIN);
+    }
+    index += nb;
+    for (let c = 1; c < 7; c += 1) trait(X[c], HAUT_TABLE, X[c], y);
+    trait(X[0], haut, X[7], haut, 2);
+    cadre(X[0], y, X[7] - X[0], HAUT_TABLE - y, { bw: 1.6 });
+  });
+
+  // Totaux du folio (bande grise), totaux cumulés (solde en vert), bande grise
+  const basLignes = y;
+  const hTotal = 15.5;
+  fond(LIBELLE, SOLDE, y - hTotal, hTotal, GRIS);
+  text('TOTAUX FOLIO', X[LIBELLE] + 3, y - hTotal + 4.4, { font: italique });
+  montant(fmtTotal(jour.recettes), RECETTE, y - hTotal + 4.4, { size: 10.5 });
+  montant(fmtTotal(jour.depenses), DEPENSE, y - hTotal + 4.4, { size: 10.5 });
+  y -= hTotal;
+  trait(X[LIBELLE], y, X[7], y);
+  fond(SOLDE, SOLDE, y - hTotal, hTotal, VERT);
+  text(String(n), X[DATE] + 3, y - hTotal + 4.4);
+  text('TOTAUX CUMULES', X[LIBELLE] + 3, y - hTotal + 4.4, { font: italique });
+  montant(fmtNum(jour.solde), SOLDE, y - hTotal + 4.4, { size: 10.5 });
+  trait(X[DATE], y, X[DATE], y - hTotal);
+  y -= hTotal;
+  trait(X[DATE], y, X[7], y, 1.6);
+  for (const c of [RECETTE, DEPENSE, SOLDE]) trait(X[c], basLignes, X[c], y);
+  fond(LIBELLE, SOLDE, y - hTotal, hTotal, GRIS);
+  y -= hTotal;
+  trait(X[LIBELLE], y + hTotal, X[7], y + hTotal, 1.6);
+  cadre(X[LIBELLE], y, X[7] - X[LIBELLE], basLignes - y, { bw: 1.6 });
+
+  // Mémo : recettes, dépenses et différence du jour
   y -= 10;
   const net = jour.recettes - jour.depenses;
-  text(`Mémo du jour : recettes ${fmtNum(jour.recettes)}  −  dépenses ${fmtNum(jour.depenses)}  =  ${fmtNum(net)} FCFA`, M, y, { size: 8.5, color: MUTED });
-  y -= 13;
-  text(`Solde au soir du ${fmtDate(jour.date)} : ${jour.solde < 0 ? 'moins ' : ''}${montantEnLettres(Math.abs(jour.solde))} (${fmtNum(jour.solde)} FCFA)`, M, y, { size: 9, b: true, maxW: W - 2 * M });
-  y -= 22;
+  text(MEMO, 213, y, { size: 9, font: sans });
+  montant(fmtTotal(jour.recettes), RECETTE, y, { size: 9, font: sans });
+  montant(fmtTotal(jour.depenses), DEPENSE, y, { size: 9, font: sans });
+  if (net < 0) text('-', X[SOLDE] + 2, y, { size: 9, font: sans });
+  montant(fmtTotal(Math.abs(net)), SOLDE, y, { size: 9, font: sans });
 
-  // Visa : le Directeur seul ; la comptable qui a établi la feuille est nommée
-  if (etabliPar) text(`Établi par : ${etabliPar}`, M, y - 10, { size: 8.5, color: MUTED });
-  const zw = 220, zh = 88, zx = W - M - zw;
-  text('VISA DIRECTEUR', zx + zw / 2, y - 10, { size: 8.5, b: true, align: 'center' });
-  box(zx, y - 16 - zh, zw, zh);
-  const signatureZones = [{ index: 1, label: 'Visa Directeur', x: zx, y: y - 16 - zh, width: zw, height: zh }];
-  const signaturePage = pages.length - 1;
+  // Visas : la comptable qui a établi la feuille est nommée, le Directeur signe
+  y -= 20;
+  text('VISA COMPTABLE', 128, y, { font: italique, align: 'center' });
+  if (etabliPar) text(etabliPar, 128, y - 13, { size: 9, align: 'center', maxW: 176 });
+  text('VISA DIRECTEUR', 529, y, { font: italique, align: 'center' });
+  const zw = 220, zh = 88;
+  const signatureZones = [{ index: 1, label: 'Visa Directeur', x: 529 - zw / 2, y: y - 6 - zh, width: zw, height: zh }];
 
+  const pages = pdf.getPages();
   const stamp = fmtStamp(genereLe);
   pages.forEach((pg, i) => {
     page = pg;
-    page.drawLine({ start: { x: M, y: M + 12 }, end: { x: W - M, y: M + 12 }, thickness: 0.5, color: LINE });
-    text(`${jourTitre(journal, jour.date)}  ·  généré par la GED le ${stamp}`, M, M + 2, { size: 7.5, color: MUTED });
-    text(`Page ${i + 1} / ${pages.length}`, W - M, M + 2, { size: 7.5, color: MUTED, align: 'right' });
+    const suite = pages.length > 1 ? `  ·  page ${i + 1} / ${pages.length}` : '';
+    text(`${jourTitre(journal, jour.date)}  ·  GED, ${stamp}${suite}${provisoire ? '  ·  APERÇU (pas encore envoyé au DG)' : ''}`, X[0], 16, { size: 7, font: sans, color: DISCRET });
   });
   const bytes = await pdf.save({ useObjectStreams: false });
-  return { buffer: Buffer.from(bytes), signatureZones, signaturePage, pageCount: pages.length };
+  return { buffer: Buffer.from(bytes), signatureZones, signaturePage: pages.length - 1, pageCount: pages.length };
 }
