@@ -2290,7 +2290,18 @@ const RELEASE_NOTES = [
     items: [
       'La carte reste sous la souris pendant le déplacement et garde la place où vous la posez.',
       'Avec le filtre « Mes tâches », c’est bien la carte choisie qui se déplace.',
-      'La carte d’une demande de travaux change de colonne toute seule, quand la demande est prise en charge, mise en attente ou terminée. Si vous la déplacez à la main, elle revient à sa place et un lien ouvre la demande.',
+    ],
+  },
+  {
+    id: '2026-12-29-suivi-technique-actions',
+    date: '2026-12-29',
+    target: '/kanban',
+    access: (user) => hasModule(user, 'trello') && (['admin', 'superadmin', 'director'].includes(user?.role) || (user?.postes || []).includes('kanban')),
+    title: 'Suivi technique : faites avancer une demande en glissant sa carte',
+    items: [
+      'Glissez une demande dans « En cours » pour la prendre, ou pour la reprendre si elle était bloquée : une confirmation vous est demandée.',
+      'Glissez votre demande dans « Bloqué » pour la mettre en attente avec son motif, ou dans « Terminé » pour ouvrir le rapport d’intervention à remplir.',
+      'Seuls les membres du service qui traite la demande peuvent la faire avancer.',
     ],
   },
 ];

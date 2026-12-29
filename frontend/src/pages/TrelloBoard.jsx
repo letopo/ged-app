@@ -8,6 +8,7 @@ import TrelloList from '../components/TrelloList';
 import TrelloCardModal from '../components/TrelloCardModal';
 import { Loader, AlertTriangle, Monitor, Wrench, HeartPulse, User, RefreshCw, Lock, BarChart3, LayoutGrid } from 'lucide-react';
 import { deplacerCarte } from '../utils/kanban';
+import ActionGlissement from '../components/dt/ActionGlissement';
 import TableauDeBordDT from '../components/dt/TableauDeBordDT';
 import toast from 'react-hot-toast';
 
@@ -76,6 +77,7 @@ const TrelloBoard = () => {
   const [onlyMyTasks, setOnlyMyTasks] = useState(false);
   const [syncing, setSyncing]       = useState(false);
   const [selectedCard, setSelectedCard] = useState(null);
+  const [actionDT, setActionDT] = useState(null); // demande glissée vers une autre colonne : à confirmer
   // Pas de rechargement pendant un glissement ou son enregistrement : la carte sauterait
   const enGlisse = useRef(false);
   const envoisEnCours = useRef(0);
@@ -160,8 +162,9 @@ const TrelloBoard = () => {
       await trelloAPI.moveCard(draggableId, { newListId: destination.droppableId, avantId: deplacement.avantId });
     } catch (err) {
       setBoardData(avant);
-      const { message, code, documentId } = err.response?.data || {};
-      if (code === 'DT_SUIT_CIRCUIT') {
+      const { message, code, documentId, action } = err.response?.data || {};
+      if (action) setActionDT({ action, titre: boardData.lists.flatMap(l => l.cards).find(c => c.id === draggableId)?.title });
+      else if (code === 'DT_SUIT_CIRCUIT') {
         toast((x) => (
           <span style={{ fontSize: 13 }}>
             {message}{' '}
@@ -293,6 +296,11 @@ const TrelloBoard = () => {
           </div>
         </div>
       </DragDropContext>}
+
+      {actionDT && (
+        <ActionGlissement {...actionDT} user={user} onFermer={() => setActionDT(null)}
+          onFini={() => { setActionDT(null); setTimeout(() => fetchBoard(true), 700); /* la carte est replacée juste après la réponse */ }} />
+      )}
 
       {selectedCard && (
         <TrelloCardModal

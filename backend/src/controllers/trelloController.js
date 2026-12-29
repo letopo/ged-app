@@ -5,7 +5,8 @@ import {
   TrelloAttachment, TrelloActivityLog, User, Document,
   Service, ServiceMember, Workflow
 } from '../models/index.js';
-import { etatDepuisCircuit } from '../utils/dtSuiviTechnique.js';
+import { actionPourGlissement, etatDepuisCircuit } from '../utils/dtSuiviTechnique.js';
+import { isPoolMember } from '../utils/workflowPool.js';
 import { ORDRE_CARTES, PAS, ordreApres, statutDeListe } from '../utils/kanbanPositions.js';
 import { getIO } from '../utils/socketManager.js';
 import { Op } from 'sequelize';
@@ -169,13 +170,18 @@ export const moveCard = async (req, res) => {
     if (!newList || newList.boardId !== oldList?.boardId) return await refus(400, { message: 'Colonne introuvable sur ce tableau.' });
 
     // La carte d'une demande de travaux suit son circuit (utils/dtSuiviTechnique.js) :
-    // la changer de colonne à la main serait annulé à la prochaine synchronisation.
+    // elle ne bouge pas ici. On indique l'action à faire sur la demande ; l'écran la
+    // confirme et l'appelle, puis la carte suit toute seule.
     if (oldListId !== newListId && card.linkedWorkRequestId) {
       const etapes = await Workflow.findAll({ where: { documentId: card.linkedWorkRequestId }, transaction: t });
-      if (etatDepuisCircuit(etapes)) {
+      const calcul = etatDepuisCircuit(etapes);
+      if (calcul) {
+        const membre = await isPoolMember(userId, calcul.etape.poolServiceId);
+        const { action, message } = actionPourGlissement(calcul, statutDeListe(newList.name), { userId, membre });
         return await refus(409, {
           code: 'DT_SUIT_CIRCUIT', documentId: card.linkedWorkRequestId,
-          message: 'Cette carte suit sa demande de travaux : elle change de colonne quand la demande est prise en charge, mise en attente ou terminée.',
+          message: message || 'Cette carte suit sa demande de travaux.',
+          ...(action ? { action: { type: action, taskId: calcul.etape.id, serviceId: calcul.etape.poolServiceId } } : {}),
         });
       }
     }

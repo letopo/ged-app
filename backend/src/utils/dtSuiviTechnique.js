@@ -63,6 +63,32 @@ export function etatDepuisCircuit(etapes) {
   }
 }
 
+/**
+ * Carte d'une demande glissée vers une autre colonne : l'action à faire sur la
+ * demande, ou la raison pour laquelle elle ne bouge pas.
+ * @param calcul   résultat de etatDepuisCircuit
+ * @param cible    statut de la colonne d'arrivée (todo, in_progress, blocked, completed)
+ * @param qui      { userId, membre } : membre = fait partie du service qui traite
+ * @returns {{ action?: 'prendre'|'reprendre'|'bloquer'|'terminer', message?: string }}
+ */
+export function actionPourGlissement({ etat, etape }, cible, { userId, membre }) {
+  const aMoi = etape.validatorId === userId;
+  if (etat === 'termine') return { message: 'Cette demande est déjà traitée par le service : sa carte ne change plus de colonne à la main.' };
+  if (!membre && !aMoi) return { message: 'Seuls les membres du service qui traite la demande peuvent la faire avancer.' };
+  if (cible === 'in_progress') {
+    if (etat === 'a_faire' && membre) return { action: 'prendre' };
+    if (etat === 'bloque') return { action: 'reprendre' };
+  }
+  if (cible === 'blocked' || cible === 'completed') {
+    if (etat === 'a_faire') return { message: 'Prenez d’abord la demande : glissez-la dans « En cours ».' };
+    if (etat === 'bloque') return { message: 'La demande est en attente : reprenez-la d’abord en la glissant dans « En cours ».' };
+    if (!aMoi) return { message: 'Un collègue s’occupe de cette demande : lui seul peut la mettre en attente ou la terminer.' };
+    return { action: cible === 'blocked' ? 'bloquer' : 'terminer' };
+  }
+  if (cible === 'todo') return { message: 'Une demande déjà prise en charge ne revient pas dans « À faire ».' };
+  return { message: 'Cette carte suit sa demande de travaux : elle change de colonne quand la demande avance.' };
+}
+
 /** Texte du motif de blocage enregistré sur la demande (metadata.blocage). */
 export function texteBlocage(blocage) {
   if (!blocage) return null;
