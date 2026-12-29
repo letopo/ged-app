@@ -2318,6 +2318,16 @@ const RELEASE_NOTES = [
       'Sur téléphone, le crayon d’une carte permet de la déplacer sans la glisser.',
     ],
   },
+  {
+    id: '2026-12-29-factures-php-liasse',
+    date: '2026-12-29',
+    target: '/sage-factures-php',
+    access: (user) => isAdmin(user) || !!user?.canSeeSageBl,
+    title: 'Factures PHP : la liasse s’ouvre sur la même page',
+    items: [
+      'La liasse d’une facture et l’aperçu du relevé journalier s’affichent par-dessus la page, sans nouvel onglet. Vous pouvez les imprimer ou les télécharger, puis fermer pour retrouver votre liste.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
