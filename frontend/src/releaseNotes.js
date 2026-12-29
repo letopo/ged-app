@@ -2328,6 +2328,17 @@ const RELEASE_NOTES = [
       'La liasse d’une facture et l’aperçu du relevé journalier s’affichent par-dessus la page, sans nouvel onglet. Vous pouvez les imprimer ou les télécharger, puis fermer pour retrouver votre liste.',
     ],
   },
+  {
+    id: '2026-12-29-brouillard-modele',
+    date: '2026-12-29',
+    target: '/brouillard-caisse',
+    access: (user) => hasModule(user, 'sage') && (user?.role === 'superadmin' || (user?.postes || []).includes('brouillard_caisse')),
+    title: 'Feuille du jour : la présentation de votre classeur',
+    items: [
+      'La feuille du jour du brouillard de caisse et du payement OM reprend votre modèle Excel : page en paysage, mêmes colonnes, totaux du folio, solde en vert, mémo et les deux visas.',
+      'Le cachet et la signature du Directeur se placent sous « VISA DIRECTEUR ». Les feuilles déjà envoyées gardent leur ancienne présentation.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

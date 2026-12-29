@@ -115,18 +115,17 @@ test('PDF du mois : récapitulatif, folios, cadres de signature', async () => {
 });
 
 // ── Brouillard journalier (24/12/2026) ─────────────────────────────────────
-import { cumulAu, jourBloquePar, etatEnvoi, journalValide, foliosManquants } from '../../src/utils/brouillardCaisse.js';
-import { buildJourPdf, jourTitre } from '../../src/utils/brouillardJourPdf.js';
+import { jourBloquePar, etatEnvoi, journalValide, foliosManquants } from '../../src/utils/brouillardCaisse.js';
+import { buildJourPdf, jourTitre, repartirLignes } from '../../src/utils/brouillardJourPdf.js';
 import { lignesOmDuFolio } from '../../src/utils/caisseFolio.js';
 
-test('journalier : cumul du mois au jour, journaux', () => {
+test('journalier : solde du jour, journaux', () => {
   const b = calculer({ annee: 2026, mois: 12, soldeOuverture: 30869813 - 1457025 }, [
     L('2026-12-22', 'recette', 1457025, { libelle: 'Recette du 22' }),
     L('2026-12-23', 'recette', 1457025, { libelle: 'Recette du 23' }),
     L('2026-12-23', 'depense', 6680000, { libelle: "prime fin d'année" }),
     L('2026-12-24', 'depense', 5),
   ]);
-  assert.deepEqual(cumulAu(b, '2026-12-23'), { recettes: 2914050, depenses: 6680000 });
   assert.equal(b.jours[22].solde, 30869813 + 1457025 - 6680000);
   assert.equal(journalValide('om'), 'om');
   assert.equal(journalValide('autre'), null);
@@ -165,21 +164,33 @@ test('journalier : PDF du jour (brouillard et payement OM), visa du Directeur se
   ]);
   const jour = b.jours.find((j) => j.date === '2026-12-23');
   for (const journal of ['caisse', 'om']) {
-    const out = await buildJourPdf({ annee: 2026, mois: 12, caissierNom: 'DG' }, journal, jour, cumulAu(b, jour.date), { etabliPar: 'Comptable' });
+    const out = await buildJourPdf({ annee: 2026, mois: 12, caissierNom: 'DG' }, journal, jour, { etabliPar: 'Comptable' });
     const pdf = await PDFDocument.load(out.buffer);
     assert.equal(pdf.getPageCount(), 1);
     assert.equal(out.signatureZones.length, 1);
     assert.equal(out.signatureZones[0].label, 'Visa Directeur');
     assert.equal(out.signaturePage, 0);
+    const { width, height } = pdf.getPage(0).getSize();
+    assert.ok(width > height, 'A4 paysage, comme la feuille de la comptable');
+    const z = out.signatureZones[0];
+    assert.ok(z.y > 30 && z.x > 0 && z.x + z.width < width, 'cadre du visa dans la page');
   }
   // Beaucoup de lignes : plusieurs pages, signature sur la dernière
   const long = calculer({ annee: 2026, mois: 12, soldeOuverture: 0 }, Array.from({ length: 70 }, (_, i) => L('2026-12-05', 'depense', 100 + i, { ordre: i })));
   const j5 = long.jours[4];
-  const out = await buildJourPdf({ annee: 2026, mois: 12 }, 'caisse', j5, cumulAu(long, j5.date));
+  const out = await buildJourPdf({ annee: 2026, mois: 12 }, 'caisse', j5);
   assert.ok(out.pageCount >= 2);
   assert.equal(out.signaturePage, out.pageCount - 1);
   assert.equal(jourTitre('om', '2026-12-23'), 'Payement OM du 23/12/2026');
   assert.equal(jourTitre('caisse', '2026-12-03'), 'Brouillard de caisse du 03/12/2026');
+});
+
+test('journalier : lignes réparties, la dernière page garde la place des visas', () => {
+  for (let n = 1; n < 150; n += 1) {
+    const pages = repartirLignes(n);
+    assert.equal(pages.reduce((a, x) => a + x, 0), n);
+    assert.ok(pages.at(-1) >= 1 && pages.at(-1) <= 20 && pages.every((x) => x <= 33), `${n} lignes : ${pages}`);
+  }
 });
 
 test('clôture : week-ends et jours fériés vides ne bloquent pas', () => {

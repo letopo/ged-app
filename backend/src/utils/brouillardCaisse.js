@@ -286,16 +286,6 @@ export function feuillesExcelJs(workbook) {
 export const JOURNAUX = { caisse: 'Brouillard de caisse', om: 'Payement OM' };
 export const journalValide = (j) => (Object.hasOwn(JOURNAUX, j) ? j : null);
 
-/** Cumul du mois jusqu'au jour inclus (« TOTAUX CUMULÉS » de la feuille du jour). */
-export function cumulAu(b, date) {
-  let recettes = 0, depenses = 0;
-  for (const j of b.jours) {
-    if (j.date > date) break;
-    recettes += j.recettes; depenses += j.depenses;
-  }
-  return { recettes, depenses };
-}
-
 /** État d'un envoi au DG d'après le document : en_signature, signe, refuse. */
 export const etatEnvoi = (status) => (status === 'approved' ? 'signe' : status === 'rejected' ? 'refuse' : 'en_signature');
 
