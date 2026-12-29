@@ -8,6 +8,7 @@ import {
 import { actionPourGlissement, etatDepuisCircuit } from '../utils/dtSuiviTechnique.js';
 import { isPoolMember } from '../utils/workflowPool.js';
 import { ORDRE_CARTES, PAS, ordreApres, statutDeListe } from '../utils/kanbanPositions.js';
+import { carteAccessible, colonneAccessible, colonneFixe, etiquettesDuTableau, fondDuTableau } from '../utils/kanbanTableau.js';
 import { getIO } from '../utils/socketManager.js';
 import { Op } from 'sequelize';
 import sequelize from '../config/database.js';
@@ -50,8 +51,8 @@ export const getBoardByService = async (req, res) => {
               where: { isArchived: false },
               required: false,
               include: [
-                { model: User, as: 'assignee', attributes: ['id', 'firstName', 'lastName', 'signaturePath'] },
-                { model: Document, as: 'workRequest', attributes: ['id', 'title', 'category', 'status', 'filePath', 'fileType', 'metadata'] },
+                { model: User, as: 'assignee', attributes: ['id', 'firstName', 'lastName'] },
+                { model: Document, as: 'workRequest', attributes: ['id', 'title', 'category', 'status', 'filePath', 'fileType', 'metadata', 'createdAt'] },
                 { model: TrelloAttachment, as: 'attachments' },
                 { model: TrelloComment, as: 'comments', include: [{ model: User, as: 'author', attributes: ['id', 'firstName', 'lastName'] }] }
               ]
@@ -96,7 +97,13 @@ export const getBoardByService = async (req, res) => {
       return getBoardByService(req, res);
     }
 
-    res.json({ success: true, data: board });
+    const donnees = board.toJSON();
+    res.json({ success: true, data: {
+      ...donnees,
+      lists: donnees.lists.map((l) => ({ ...l, fixe: colonneFixe(l) })),
+      etiquettes: etiquettesDuTableau(board.settings),
+      fond: fondDuTableau(board),
+    } });
   } catch (error) {
     console.error('❌ Erreur getBoard:', error);
     res.status(500).json({ success: false, message: 'Erreur serveur.' });
@@ -111,6 +118,10 @@ export const createCard = async (req, res) => {
   try {
     const { listId, title, description, priority, assignedTo, dueDate, linkedWorkRequestId } = req.body;
     const userId = req.user.id;
+    if (!String(title || '').trim() || !await colonneAccessible(listId, { transaction: t })) {
+      await t.rollback();
+      return res.status(400).json({ success: false, message: 'Titre ou liste invalide.' });
+    }
 
     const maxPos = await TrelloCard.max('position', { where: { listId }, transaction: t });
     const position = (maxPos || 0) + 1000; 
@@ -125,7 +136,7 @@ export const createCard = async (req, res) => {
       linkedWorkRequestId,
       createdBy: userId,
       position,
-      status: 'todo'
+      status: statutDeListe((await TrelloList.findByPk(listId, { transaction: t })).name) || 'todo'
     }, { transaction: t });
 
     await logActivity(userId, card.id, 'card_created', { title }, t);
@@ -139,7 +150,7 @@ export const createCard = async (req, res) => {
     });
 
     const io = getIO();
-    if (io) io.emit('trello_card_created', fullCard);
+    if (io) io.emit('trello_card_created', { cardId: card.id });
 
     res.status(201).json({ success: true, data: fullCard });
   } catch (error) {
@@ -163,7 +174,7 @@ export const moveCard = async (req, res) => {
     const { newListId, avantId = null } = req.body;
     const userId = req.user.id;
 
-    const card = await TrelloCard.findByPk(cardId, { transaction: t });
+    const card = (await carteAccessible(cardId, { transaction: t }))?.card;
     if (!card) return await refus(404, { message: 'Carte introuvable.' });
     const oldListId = card.listId;
     const [oldList, newList] = await Promise.all([oldListId, newListId].map((id) => TrelloList.findByPk(id, { transaction: t })));
@@ -217,190 +228,124 @@ export const moveCard = async (req, res) => {
 };
 
 // ==========================================
-// 4. Mettre à jour une carte (AVEC HISTORIQUE DE DATE)
+// 4. Mettre à jour une carte (seuls les champs ci-dessous)
 // ==========================================
+const PRIORITES = ['low', 'medium', 'high', 'urgent'];
+const enDate = (v) => (v === null || v === '' ? null : new Date(v));
+const LECTURE = {
+  title: (v) => (String(v || '').trim() ? String(v).trim().slice(0, 255) : undefined),
+  description: (v) => String(v ?? '').slice(0, 20000),
+  priority: (v) => (PRIORITES.includes(v) ? v : undefined),
+  dueDate: (v) => (Number.isNaN(enDate(v)?.getTime()) ? undefined : enDate(v)),
+  dates: (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : undefined),
+  labels: (v) => (Array.isArray(v) && v.length <= 40 ? v : undefined),
+  checklists: (v) => (Array.isArray(v) && v.length <= 50 ? v : undefined),
+  assignedTo: (v) => v || null,
+  isArchived: (v) => (typeof v === 'boolean' ? v : undefined),
+};
+
 export const updateCard = async (req, res) => {
   const t = await sequelize.transaction();
+  const refus = async (code, message) => { await t.rollback(); return res.status(code).json({ success: false, message }); };
   try {
-    const { cardId } = req.params;
-    const updates = req.body;
     const userId = req.user.id;
+    const acces = await carteAccessible(req.params.cardId, { transaction: t });
+    if (!acces) return await refus(404, 'Carte introuvable.');
+    const { card, list } = acces;
 
-    const card = await TrelloCard.findByPk(cardId, { transaction: t });
-    if (!card) throw new Error('Carte introuvable');
-
-    // --- LOGIQUE DE GESTION DE L'HISTORIQUE DES DATES ---
-    if (updates.dueDate) {
-        const newDate = new Date(updates.dueDate);
-        const oldDate = card.dueDate ? new Date(card.dueDate) : null;
-
-        // Si une ancienne date existait et qu'elle est différente de la nouvelle
-        if (oldDate && newDate.getTime() !== oldDate.getTime()) {
-            const currentHistory = card.dateHistory || [];
-            
-            // On crée l'entrée d'historique
-            const historyEntry = {
-                previousDate: oldDate,
-                changedAt: new Date(),
-                changedBy: userId
-            };
-
-            // On ajoute à l'historique existant
-            updates.dateHistory = [...currentHistory, historyEntry];
-        }
-    }
-    // ----------------------------------------------------
-
-    if (updates.status && updates.status !== card.status) {
-      await logActivity(userId, card.id, 'status_changed', { old: card.status, new: updates.status }, t);
+    const maj = {};
+    for (const [champ, lire] of Object.entries(LECTURE)) {
+      if (req.body[champ] === undefined) continue;
+      const v = lire(req.body[champ]);
+      if (v === undefined) return await refus(400, 'Valeur invalide.');
+      maj[champ] = v;
     }
 
-    await card.update(updates, { transaction: t });
+    // Demande de travaux : le membre et la fin du travail viennent de son circuit
+    if (card.linkedWorkRequestId) {
+      if ('assignedTo' in maj && maj.assignedTo !== card.assignedTo) {
+        return await refus(409, 'Le membre d’une demande de travaux est la personne qui la prend : glissez la carte dans « En cours ».');
+      }
+      if (maj.isArchived && !['completed', 'cancelled'].includes(card.status)) {
+        return await refus(409, 'Cette demande de travaux n’est pas terminée : sa carte reste sur le tableau.');
+      }
+    }
+    if (maj.assignedTo && !await User.findByPk(maj.assignedTo, { attributes: ['id'], transaction: t })) return await refus(400, 'Membre introuvable.');
+    if (maj.isArchived === false && list.isArchived) return await refus(409, `La liste « ${list.name} » est archivée : restaurez-la d’abord.`);
+
+    // Historique : une ligne par changement réel
+    const log = (type, data = {}) => logActivity(userId, card.id, type, data, t);
+    const temps = (d) => (d ? new Date(d).getTime() : null);
+    if ('dueDate' in maj && temps(maj.dueDate) !== temps(card.dueDate)) {
+      if (card.dueDate) maj.dateHistory = [...(card.dateHistory || []), { previousDate: card.dueDate, changedAt: new Date(), changedBy: userId }];
+      await log('due_date_set', { date: maj.dueDate });
+    }
+    if (maj.priority && maj.priority !== card.priority) await log('priority_changed', { old: card.priority, new: maj.priority });
+    if ('assignedTo' in maj && maj.assignedTo !== card.assignedTo) await log(maj.assignedTo ? 'card_assigned' : 'card_unassigned', { userId: maj.assignedTo || card.assignedTo });
+    if ('isArchived' in maj && maj.isArchived !== card.isArchived) await log('card_archived', maj.isArchived ? {} : { restauree: true });
+    if (maj.title && maj.title !== card.title) await log('card_updated', { champ: 'title', ancien: card.title });
+    if ('description' in maj && maj.description !== (card.description || '')) await log('card_updated', { champ: 'description' });
+
+    await card.update(maj, { transaction: t });
     await t.commit();
-
-    const updatedCard = await TrelloCard.findByPk(cardId, {
-      include: [
-        { model: User, as: 'assignee', attributes: ['id', 'firstName', 'lastName'] },
-        { 
-            model: Document, 
-            as: 'workRequest',
-            attributes: ['id', 'title', 'filePath', 'fileType', 'metadata', 'category', 'status'] 
-        }
-      ]
-    });
-
-    const io = getIO();
-    if (io) io.emit('trello_card_updated', updatedCard);
-
-    res.json({ success: true, data: updatedCard });
+    getIO()?.emit('trello_card_updated', { cardId: card.id });
+    res.json({ success: true, data: card });
   } catch (error) {
-    await t.rollback();
+    if (!t.finished) await t.rollback();
     console.error('❌ Erreur updateCard:', error);
     res.status(500).json({ success: false, message: 'Erreur mise à jour.' });
   }
 };
 
 // ==========================================
-// 5. Ajouter un commentaire
+// 5. Commentaires (modifiés et supprimés par leur auteur seulement)
 // ==========================================
+const AUTEUR = { model: User, as: 'author', attributes: ['id', 'firstName', 'lastName'] };
+const erreurCommentaire = (res, error) => {
+  console.error('❌ Erreur commentaire:', error.message);
+  res.status(500).json({ success: false, message: 'Le commentaire n’a pas pu être enregistré.' });
+};
+const refusCommentaire = (res, code, message) => res.status(code).json({ success: false, message });
+
 export const addComment = async (req, res) => {
   try {
-    const { cardId } = req.params;
-    const { content } = req.body;
-    const userId = req.user.id;
-
-    const comment = await TrelloComment.create({ cardId, userId, content });
-
-    const fullComment = await TrelloComment.findByPk(comment.id, {
-      include: [{ model: User, as: 'author', attributes: ['id', 'firstName', 'lastName', 'signaturePath'] }]
-    });
-
-     // ✅ CONVERTIR LE COMMENTAIRE POUR L'AFFICHAGE FRONTEND
-     const commentForFrontend = {
-      ...fullComment.toJSON(), // Convertir l'objet Sequelize en objet simple
-      type: 'comment',         // AJOUTER LA PROPRIÉTÉ MANQUANTE
-      text: fullComment.content, // AJOUTER L'ALIAS 'text' que le frontend utilise
-      authorName: `${fullComment.author.firstName} ${fullComment.author.lastName}` // AJOUTER L'ALIAS 'authorName'
-  };
-
-
-    const io = getIO();
-    if (io) io.emit('trello_comment_added', fullComment);
-
-    res.status(201).json({ success: true, data: fullComment });
-  } catch (error) {
-    console.error('❌ Erreur addComment:', error);
-    res.status(500).json({ success: false, message: 'Erreur ajout commentaire.' });
-  }
+    const content = String(req.body.content || '').trim();
+    if (!content) return refusCommentaire(res, 400, 'Le commentaire est vide.');
+    const acces = await carteAccessible(req.params.cardId);
+    if (!acces) return refusCommentaire(res, 404, 'Carte introuvable.');
+    const comment = await TrelloComment.create({ cardId: acces.card.id, userId: req.user.id, content });
+    getIO()?.emit('trello_comment_added', { cardId: acces.card.id });
+    res.status(201).json({ success: true, data: await TrelloComment.findByPk(comment.id, { include: [AUTEUR] }) });
+  } catch (error) { erreurCommentaire(res, error); }
 };
 
-// ==========================================
-// 5.1. Mettre à jour un commentaire
-// ==========================================
+async function monCommentaire(req, res) {
+  const comment = await TrelloComment.findByPk(req.params.commentId);
+  if (!comment || !await carteAccessible(comment.cardId)) { refusCommentaire(res, 404, 'Commentaire introuvable.'); return null; }
+  if (comment.userId !== req.user.id) { refusCommentaire(res, 403, 'Seul l’auteur peut changer ce commentaire.'); return null; }
+  return comment;
+}
+
 export const updateComment = async (req, res) => {
   try {
-    const { commentId } = req.params;
-    const { content } = req.body;
-    const userId = req.user.id;
-
-    // 1. Trouver le commentaire et vérifier les droits (l'utilisateur est-il l'auteur ?)
-    const comment = await TrelloComment.findByPk(commentId);
-
-    if (!comment) {
-      return res.status(404).json({ success: false, message: 'Commentaire introuvable.' });
-    }
-    
-    // Vérification des droits : seul l'auteur peut modifier
-    if (comment.userId !== userId) {
-      return res.status(403).json({ success: false, message: 'Non autorisé à modifier ce commentaire.' });
-    }
-
-    // 2. Mettre à jour le contenu et marquer comme édité
-    await comment.update({
-      content: content,
-      isEdited: true,
-      // La colonne editedAt (ajoutée à TrelloComment.js) n'existe pas encore dans ce modèle que j'ai vu, 
-      // mais on peut utiliser un champ temporaire ou s'appuyer sur updatedAt. Pour être cohérent
-      // avec le plan, nous allons utiliser un champ que nous allons ajouter à TrelloComment.js :
-      // editedAt: new Date() // Si la migration pour TrelloComment a réussi
-    });
-
-    // 3. Recharger pour inclure l'auteur (nécessaire pour la MAJ temps réel)
-    const updatedComment = await TrelloComment.findByPk(commentId, {
-      include: [{ model: User, as: 'author', attributes: ['id', 'firstName', 'lastName'] }]
-    });
-
-    // 4. Enregistrer l'activité
-    await logActivity(userId, comment.cardId, 'comment_edited', { newContent: content });
-    
-    // 5. Notifier les clients via Socket.IO
-    const io = getIO();
-    if (io) io.emit('trello_comment_updated', updatedComment); 
-
-    res.json({ success: true, data: updatedComment });
-  } catch (error) {
-    console.error('❌ Erreur updateComment:', error);
-    res.status(500).json({ success: false, message: 'Erreur modification commentaire.' });
-  }
+    const content = String(req.body.content || '').trim();
+    if (!content) return refusCommentaire(res, 400, 'Le commentaire est vide.');
+    const comment = await monCommentaire(req, res);
+    if (!comment) return;
+    await comment.update({ content, isEdited: true });
+    getIO()?.emit('trello_refresh_needed');
+    res.json({ success: true, data: await TrelloComment.findByPk(comment.id, { include: [AUTEUR] }) });
+  } catch (error) { erreurCommentaire(res, error); }
 };
 
-// ==========================================
-// 5.2. Supprimer un commentaire
-// ==========================================
 export const deleteComment = async (req, res) => {
   try {
-    const { commentId } = req.params;
-    const userId = req.user.id;
-    
-    // 1. Trouver le commentaire et vérifier les droits
-    const comment = await TrelloComment.findByPk(commentId);
-
-    if (!comment) {
-      return res.status(404).json({ success: false, message: 'Commentaire introuvable.' });
-    }
-    
-    // Vérification des droits : seul l'auteur peut supprimer
-    if (comment.userId !== userId) {
-        return res.status(403).json({ success: false, message: 'Non autorisé à supprimer ce commentaire.' });
-    }
-
-    const cardId = comment.cardId; // Garder l'ID de la carte pour le log
-    
-    // 2. Supprimer de la BDD
+    const comment = await monCommentaire(req, res);
+    if (!comment) return;
     await comment.destroy();
-
-    // 3. Enregistrer l'activité
-    await logActivity(userId, cardId, 'comment_deleted', { content: comment.content });
-    
-    // 4. Notifier les clients via Socket.IO
-    const io = getIO();
-    if (io) io.emit('trello_comment_deleted', { commentId: commentId, cardId: cardId }); 
-
-    res.json({ success: true, message: 'Commentaire supprimé.' });
-  } catch (error) {
-    console.error('❌ Erreur deleteComment:', error);
-    res.status(500).json({ success: false, message: 'Erreur suppression commentaire.' });
-  }
+    getIO()?.emit('trello_refresh_needed');
+    res.json({ success: true });
+  } catch (error) { erreurCommentaire(res, error); }
 };
 
 // ==========================================
@@ -411,6 +356,7 @@ export const addAttachment = async (req, res) => {
     const { cardId } = req.params;
     const userId = req.user.id;
     if (!req.file) return res.status(400).json({ message: 'Aucun fichier fourni' });
+    if (!await carteAccessible(cardId)) return res.status(404).json({ success: false, message: 'Carte introuvable.' });
 
     const attachment = await TrelloAttachment.create({
       cardId,
@@ -422,12 +368,14 @@ export const addAttachment = async (req, res) => {
       attachmentType: req.body.attachmentType || 'other'
     });
 
+    await logActivity(userId, cardId, 'attachment_added', { fichier: req.file.originalname });
+
     const fullAttachment = await TrelloAttachment.findByPk(attachment.id, {
         include: [{ model: User, as: 'uploader', attributes: ['id', 'firstName', 'lastName'] }]
     });
 
     const io = getIO();
-    if (io) io.emit('trello_attachment_added', fullAttachment);
+    if (io) io.emit('trello_attachment_added', { cardId });
 
     res.status(201).json({ success: true, data: fullAttachment });
   } catch (error) {
@@ -497,7 +445,7 @@ export const syncOldDocuments = async (req, res) => {
               createdBy: doc.uploadedBy || req.user.id,
               position: 65535,
               status: 'todo',
-              dueDate: doc.createdAt
+              dueDate: null
             });
             createdCount++;
           }
@@ -528,6 +476,7 @@ export const deleteAttachment = async (req, res) => {
     const { cardId, attachmentId } = req.params;
     
     // 1. Trouver la pièce jointe
+    if (!await carteAccessible(cardId)) return res.status(404).json({ message: 'Carte introuvable.' });
     const attachment = await TrelloAttachment.findOne({
       where: { id: attachmentId, cardId }
     });

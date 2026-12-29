@@ -304,7 +304,7 @@ const RELEASE_NOTES = [
     target: '/kanban',
     title: 'Suivi technique sur téléphone',
     items: [
-      'Sur téléphone, chaque colonne (À faire, En cours…) occupe la largeur de l’écran : glissez pour passer à la suivante. Le bouton « Toutes / Mes tâches » est de nouveau visible.',
+      'Sur téléphone, chaque colonne (À faire, En cours…) occupe la largeur de l’écran : glissez pour passer à la suivante.',
       'La fiche d’une carte s’ouvre en plein écran, les commentaires en dessous de la description.',
     ],
   },
@@ -2289,7 +2289,7 @@ const RELEASE_NOTES = [
     title: 'Suivi technique : glisser-déposer corrigé',
     items: [
       'La carte reste sous la souris pendant le déplacement et garde la place où vous la posez.',
-      'Avec le filtre « Mes tâches », c’est bien la carte choisie qui se déplace.',
+      'Avec un filtre actif, c’est bien la carte choisie qui se déplace.',
     ],
   },
   {
@@ -2302,6 +2302,20 @@ const RELEASE_NOTES = [
       'Glissez une demande dans « En cours » pour la prendre, ou pour la reprendre si elle était bloquée : une confirmation vous est demandée.',
       'Glissez votre demande dans « Bloqué » pour la mettre en attente avec son motif, ou dans « Terminé » pour ouvrir le rapport d’intervention à remplir.',
       'Seuls les membres du service qui traite la demande peuvent la faire avancer.',
+    ],
+  },
+  {
+    id: '2026-12-29-suivi-technique-tableau',
+    date: '2026-12-29',
+    target: '/kanban',
+    access: (user) => hasModule(user, 'trello') && (['admin', 'superadmin', 'director'].includes(user?.role) || (user?.postes || []).includes('kanban')),
+    title: 'Suivi technique : un nouveau tableau',
+    items: [
+      'Nouvelle présentation : chaque carte montre le service, le motif de la demande, la priorité, l’échéance, l’avancement des checklists et le motif d’une attente.',
+      'Filtrez par mot-clé, membre, échéance, priorité ou étiquette ; cliquez sur la pastille d’un collègue pour ne voir que ses cartes.',
+      'Dans une carte : étiquettes en couleur, dates, checklists, photos et pièces jointes, commentaires et historique. Vous pouvez envoyer le lien d’une carte à un collègue.',
+      'Ajoutez vos propres listes, triez-les, archivez les cartes terminées et retrouvez-les dans le menu « … » du tableau, où l’on choisit aussi le fond.',
+      'Sur téléphone, le crayon d’une carte permet de la déplacer sans la glisser.',
     ],
   },
 ];
