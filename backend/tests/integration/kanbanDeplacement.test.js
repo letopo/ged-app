@@ -64,3 +64,45 @@ test('carte d’une demande de travaux : la colonne suit le circuit, l’ordre r
   assert.equal((await deplacer(cartes[1], faire)).status, 200);
   assert.equal((await colonne(faire)).at(-1), 'deux');
 });
+
+test('glisser une demande : prendre, bloquer, reprendre, terminer ; la carte suit', async () => {
+  const membre = await f.user({}), etranger = await f.user({});
+  await f.member(membre, service);
+  let bloque, fini, doc, tache;
+  await f.run(async () => {
+    bloque = await TrelloList.create({ boardId: faire.boardId, name: '⏸️ Bloqué', position: 2 });
+    fini = await TrelloList.create({ boardId: faire.boardId, name: '✅ Terminé', position: 3 });
+    doc = await Document.create({ title: 'DT 2', fileName: 'dt2.pdf', originalName: 'dt2.pdf', filePath: 'uploads/dt2.pdf', fileSize: 1, fileType: 'application/pdf', userId: user.id, category: 'Demande de travaux', status: 'in_progress', metadata: { type: serviceType } });
+    tache = await Workflow.create({ documentId: doc.id, validatorId: membre.id, step: 1, status: 'pending', poolServiceId: service.id });
+    await cartes[2].update({ linkedWorkRequestId: doc.id });
+  });
+  const c = cartes[2];
+  const glisser = (qui, l) => request(app).put(`/api/trello/cards/${c.id}/move`).set(authHeaders(f.tenant, qui)).send({ newListId: l.id });
+  // La carte est replacée juste après la réponse de l'action
+  const attendre = async (l) => {
+    for (let i = 0; i < 50; i += 1) {
+      if ((await f.run(() => TrelloCard.findByPk(c.id))).listId === l.id) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.fail(`la carte n’est pas arrivée dans « ${l.name} »`);
+  };
+  const h2 = authHeaders(f.tenant, membre);
+
+  let r = await glisser(etranger, cours);
+  assert.equal(r.status, 409); assert.equal(r.body.action, undefined);
+  r = await glisser(membre, cours);
+  assert.deepEqual(r.body.action, { type: 'prendre', taskId: tache.id, serviceId: service.id });
+  assert.equal((await request(app).post(`/api/workflows/${tache.id}/prendre`).set(h2)).status, 200);
+  await attendre(cours);
+
+  assert.equal((await glisser(membre, bloque)).body.action.type, 'bloquer');
+  r = await request(app).put(`/api/workflows/${tache.id}/validate`).set(h2).send({ status: 'en_pause', validationType: 'pause', comment: 'x', blocage: { motif: 'piece' } });
+  assert.equal(r.status, 200, r.body.message);
+  await attendre(bloque);
+
+  assert.equal((await glisser(membre, fini)).body.action, undefined, 'bloquée : à reprendre d’abord');
+  assert.equal((await glisser(membre, cours)).body.action.type, 'reprendre');
+  assert.equal((await request(app).post(`/api/workflows/${tache.id}/reprise`).set(h2)).status, 200);
+  await attendre(cours);
+  assert.equal((await glisser(membre, fini)).body.action.type, 'terminer');
+});
