@@ -2339,6 +2339,16 @@ const RELEASE_NOTES = [
       'Le cachet et la signature du Directeur se placent sous « VISA DIRECTEUR ». Les feuilles déjà envoyées gardent leur ancienne présentation.',
     ],
   },
+  {
+    id: '2026-12-29-reglages-sage-liasse',
+    date: '2026-12-29',
+    target: '/settings',
+    access: (user) => user?.role === 'superadmin' && hasModule(user, 'sage'),
+    title: 'Réglages Sage : la liasse s’ouvre sur la même page',
+    items: [
+      'Dans Intégrations › Sage, l’aperçu PDF d’une liasse s’affiche par-dessus les réglages, sans nouvel onglet.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

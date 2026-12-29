@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Loader, Database, Save, Eye, EyeOff, CheckCircle, AlertCircle, Info, Plug, Search, RefreshCw } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { integrationsAPI } from '../services/api';
+import { showPdfPreview } from './PdfPreviewModal';
 import { inputStyle, hintStyle, btn, Field, Notice, SectionTitle, EnableToggle } from './SettingsFormParts';
 
 const FILTER_LABELS = {
@@ -31,7 +32,7 @@ export default function SageSettingsPanel({ tenantId = null }) {
   const [adminCanManage, setAdminCanManage] = useState(false);
   const [secret, setSecret] = useState('');
   const [showSecret, setShowSecret] = useState(false);
-  const [busy, setBusy] = useState(null);      // 'save' | 'test' | 'preview' | 'sync' | 'pdf'
+  const [busy, setBusy] = useState(null);      // 'save' | 'test' | 'preview' | 'sync'
   const [pdfPiece, setPdfPiece] = useState('');
   const [result, setResult] = useState(null);  // { kind, ok, message, rows? }
 
@@ -221,19 +222,12 @@ export default function SageSettingsPanel({ tenantId = null }) {
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <input style={{ ...inputStyle, flex: '1 1 200px', fontFamily: 'var(--font-mono)' }} placeholder="FA00000317014" value={pdfPiece} onChange={e => setPdfPiece(e.target.value.toUpperCase())} />
               <button type="button" disabled={busy || !pdfPiece.trim() || !cfg.host || !hasPassword}
-                onClick={async () => {
-                  setBusy('pdf');
-                  try {
-                    const res = await integrationsAPI.facturePdf({ ...payload(), piece: pdfPiece.trim() });
-                    window.open(URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' })), '_blank');
-                  } catch (err) {
-                    let msg = t('Aperçu impossible.');
-                    try { msg = JSON.parse(await err.response.data.text()).message || msg; } catch { /* réponse non JSON */ }
-                    toast.error(msg);
-                  } finally { setBusy(null); }
+                onClick={() => {
+                  const piece = pdfPiece.trim();
+                  showPdfPreview({ title: `${t('Liasse')} ${piece}`, fileName: `liasse-${piece}.pdf`, load: () => integrationsAPI.facturePdf({ ...payload(), piece }).then((r) => r.data) });
                 }}
                 style={{ ...btn(false), opacity: busy || !pdfPiece.trim() || !cfg.host || !hasPassword ? 0.6 : 1 }}>
-                {busy === 'pdf' ? <Loader size={13} className="animate-spin" /> : <Search size={13} />} {t('Aperçu PDF')}
+                <Search size={13} /> {t('Aperçu PDF')}
               </button>
             </div>
           </Field>
