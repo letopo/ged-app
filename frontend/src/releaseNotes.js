@@ -2281,6 +2281,18 @@ const RELEASE_NOTES = [
       'À l’import d’un classeur Excel, les onglets des jours à venir sont ignorés : ils contiennent encore les chiffres du mois précédent.',
     ],
   },
+  {
+    id: '2026-12-29-suivi-technique-glisser',
+    date: '2026-12-29',
+    target: '/kanban',
+    access: (user) => hasModule(user, 'trello') && (['admin', 'superadmin', 'director'].includes(user?.role) || (user?.postes || []).includes('kanban')),
+    title: 'Suivi technique : glisser-déposer corrigé',
+    items: [
+      'La carte reste sous la souris pendant le déplacement et garde la place où vous la posez.',
+      'Avec le filtre « Mes tâches », c’est bien la carte choisie qui se déplace.',
+      'La carte d’une demande de travaux change de colonne toute seule, quand la demande est prise en charge, mise en attente ou terminée. Si vous la déplacez à la main, elle revient à sa place et un lien ouvre la demande.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

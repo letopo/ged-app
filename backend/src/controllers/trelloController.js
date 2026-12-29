@@ -3,8 +3,10 @@
 import { 
   TrelloBoard, TrelloList, TrelloCard, TrelloComment, 
   TrelloAttachment, TrelloActivityLog, User, Document,
-  Service, ServiceMember // ✅ Assurez-vous d'importer Service et ServiceMember
+  Service, ServiceMember, Workflow
 } from '../models/index.js';
+import { etatDepuisCircuit } from '../utils/dtSuiviTechnique.js';
+import { ORDRE_CARTES, PAS, ordreApres, statutDeListe } from '../utils/kanbanPositions.js';
 import { getIO } from '../utils/socketManager.js';
 import { Op } from 'sequelize';
 import sequelize from '../config/database.js';
@@ -58,7 +60,7 @@ export const getBoardByService = async (req, res) => {
       ],
       order: [
         [{ model: TrelloList, as: 'lists' }, 'position', 'ASC'],
-        [{ model: TrelloList, as: 'lists' }, { model: TrelloCard, as: 'cards' }, 'position', 'ASC']
+        ...ORDRE_CARTES.map((o) => [{ model: TrelloList, as: 'lists' }, { model: TrelloCard, as: 'cards' }, ...o])
       ]
     });
 
@@ -149,40 +151,60 @@ export const createCard = async (req, res) => {
 // ==========================================
 // 3. Déplacer une carte
 // ==========================================
+// Corps : { newListId, avantId } — la carte est posée devant `avantId` (null = fin).
+// Les positions de la colonne sont renumérotées : beaucoup de cartes partageaient
+// la même, et la carte déposée réapparaissait ailleurs au rechargement.
 export const moveCard = async (req, res) => {
   const t = await sequelize.transaction();
+  const refus = async (code, body) => { await t.rollback(); return res.status(code).json({ success: false, ...body }); };
   try {
     const { cardId } = req.params;
-    const { newListId, newPosition } = req.body;
+    const { newListId, avantId = null } = req.body;
     const userId = req.user.id;
 
     const card = await TrelloCard.findByPk(cardId, { transaction: t });
-    if (!card) throw new Error('Carte introuvable');
-
+    if (!card) return await refus(404, { message: 'Carte introuvable.' });
     const oldListId = card.listId;
-    
-    await card.update({
-      listId: newListId,
-      position: newPosition
-    }, { transaction: t });
+    const [oldList, newList] = await Promise.all([oldListId, newListId].map((id) => TrelloList.findByPk(id, { transaction: t })));
+    if (!newList || newList.boardId !== oldList?.boardId) return await refus(400, { message: 'Colonne introuvable sur ce tableau.' });
 
-    await logActivity(userId, card.id, 'card_moved', { fromList: oldListId, toList: newListId }, t);
-    await t.commit();
-
-    const io = getIO();
-    if (io) {
-      io.emit('trello_card_moved', {
-        cardId,
-        oldListId,
-        newListId,
-        newPosition,
-        updatedAt: new Date()
-      });
+    // La carte d'une demande de travaux suit son circuit (utils/dtSuiviTechnique.js) :
+    // la changer de colonne à la main serait annulé à la prochaine synchronisation.
+    if (oldListId !== newListId && card.linkedWorkRequestId) {
+      const etapes = await Workflow.findAll({ where: { documentId: card.linkedWorkRequestId }, transaction: t });
+      if (etatDepuisCircuit(etapes)) {
+        return await refus(409, {
+          code: 'DT_SUIT_CIRCUIT', documentId: card.linkedWorkRequestId,
+          message: 'Cette carte suit sa demande de travaux : elle change de colonne quand la demande est prise en charge, mise en attente ou terminée.',
+        });
+      }
     }
 
+    // Deux dépôts en même temps dans la colonne : l'un après l'autre
+    await TrelloList.findByPk(newListId, { transaction: t, lock: t.LOCK.UPDATE });
+    const cartes = await TrelloCard.findAll({ where: { listId: newListId }, order: ORDRE_CARTES, transaction: t });
+    const parId = new Map(cartes.map((c) => [c.id, c]));
+    parId.set(card.id, card);
+    const ordre = ordreApres(cartes.map((c) => c.id), card.id, avantId);
+    const changement = { listId: newListId };
+    if (oldListId !== newListId) {
+      const statut = statutDeListe(newList.name);
+      if (statut) Object.assign(changement, { status: statut, completedAt: statut === 'completed' ? new Date() : null });
+    }
+    for (const [i, id] of ordre.entries()) {
+      const c = parId.get(id);
+      const position = (i + 1) * PAS;
+      if (id === card.id) await c.update({ ...changement, position }, { transaction: t });
+      else if (c.position !== position) await c.update({ position }, { transaction: t, silent: true });
+    }
+
+    if (oldListId !== newListId) await logActivity(userId, card.id, 'card_moved', { fromList: oldListId, toList: newListId }, t);
+    await t.commit();
+
+    getIO()?.emit('trello_card_moved', { cardId, oldListId, newListId, newPosition: card.position, updatedAt: new Date() });
     res.json({ success: true, data: card });
   } catch (error) {
-    await t.rollback();
+    if (!t.finished) await t.rollback();
     console.error('❌ Erreur moveCard:', error);
     res.status(500).json({ success: false, message: 'Erreur déplacement carte.' });
   }

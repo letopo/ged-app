@@ -908,10 +908,12 @@ a.kpi-card:active { transform: scale(0.98); }
 }
 
 /* Suivi technique (Kanban) — téléphone : une colonne par écran, défilement aimanté ; fiche d'une carte en plein écran */
+.kb-page { height: calc(100vh - 53px); height: calc(100dvh - 53px); } /* 53px = barre du haut : une seule zone défile */
 .kb-tabs { scrollbar-width: none; }
 .kb-tabs::-webkit-scrollbar { display: none; }
 @media (max-width: 860px) {
   .kb-header { padding: 8px 12px !important; }
+  .kb-page { height: calc(100dvh - 53px - 88px - env(safe-area-inset-bottom, 0px)); }
   .kb-board { scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
   .kb-board .kb-list { width: min(320px, calc(100vw - 56px)) !important; scroll-snap-align: start; scroll-margin-left: 12px; }
   .kb-modal-backdrop { padding-top: 0 !important; align-items: stretch !important; }
