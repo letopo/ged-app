@@ -1,5 +1,6 @@
 // frontend/src/components/TrelloCard.jsx
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { Draggable } from '@hello-pangea/dnd';
 import { Clock, FileText, Pencil, AlignLeft } from 'lucide-react';
 
@@ -19,22 +20,24 @@ const TrelloCard = ({ card, index, onClick }) => {
 
   return (
     <Draggable draggableId={card.id} index={index}>
-      {(provided, snapshot) => (
+      {(provided, snapshot) => {
+        const style = provided.draggableProps.style;
+        const carte = (
         <div
           ref={provided.innerRef}
           {...provided.draggableProps}
           {...provided.dragHandleProps}
           onClick={() => onClick(card)}
           style={{
-            ...provided.draggableProps.style,
             position: 'relative',
+            ...style, // en dernier : « position: fixed » pendant le glissement, sinon la carte part loin de la souris
             background: 'var(--surface)',
             borderRadius: 'var(--radius-2)',
             boxShadow: snapshot.isDragging ? 'var(--shadow-3)' : 'var(--shadow-1)',
             border: snapshot.isDragging ? '1.5px solid var(--brand)' : '1px solid var(--border)',
             marginBottom: 8,
-            cursor: 'pointer',
-            transform: snapshot.isDragging ? `${provided.draggableProps.style?.transform} rotate(2deg)` : provided.draggableProps.style?.transform,
+            cursor: snapshot.isDragging ? 'grabbing' : 'pointer',
+            transform: snapshot.isDragging && !snapshot.isDropAnimating && style?.transform ? `${style.transform} rotate(2deg)` : style?.transform,
           }}
           onMouseEnter={e => { if (!snapshot.isDragging) e.currentTarget.style.borderColor = 'var(--brand)'; }}
           onMouseLeave={e => { if (!snapshot.isDragging) e.currentTarget.style.borderColor = 'var(--border)'; }}
@@ -109,7 +112,10 @@ const TrelloCard = ({ card, index, onClick }) => {
             )}
           </div>
         </div>
-      )}
+        );
+        // Sortie du cadre défilant et de ses animations pendant le glissement
+        return snapshot.isDragging ? createPortal(carte, document.body) : carte;
+      }}
     </Draggable>
   );
 };

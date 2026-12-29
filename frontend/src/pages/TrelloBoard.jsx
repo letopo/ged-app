@@ -1,5 +1,5 @@
 // frontend/src/pages/TrelloBoard.jsx
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { DragDropContext } from '@hello-pangea/dnd';
 import { useParams, useNavigate } from 'react-router-dom';
 import { trelloAPI, getSocket } from '../services/api';
@@ -7,6 +7,7 @@ import { useAuth } from '../contexts/AuthContext';
 import TrelloList from '../components/TrelloList';
 import TrelloCardModal from '../components/TrelloCardModal';
 import { Loader, AlertTriangle, Monitor, Wrench, HeartPulse, User, RefreshCw, Lock, BarChart3, LayoutGrid } from 'lucide-react';
+import { deplacerCarte } from '../utils/kanban';
 import TableauDeBordDT from '../components/dt/TableauDeBordDT';
 import toast from 'react-hot-toast';
 
@@ -75,12 +76,19 @@ const TrelloBoard = () => {
   const [onlyMyTasks, setOnlyMyTasks] = useState(false);
   const [syncing, setSyncing]       = useState(false);
   const [selectedCard, setSelectedCard] = useState(null);
+  // Pas de rechargement pendant un glissement ou son enregistrement : la carte sauterait
+  const enGlisse = useRef(false);
+  const envoisEnCours = useRef(0);
+  const aRecharger = useRef(false);
 
   useEffect(() => {
     fetchBoard();
     const socket = getSocket();
     if (socket) {
-      const refresh = () => fetchBoard(true);
+      const refresh = () => {
+        if (enGlisse.current || envoisEnCours.current) { aRecharger.current = true; return; }
+        fetchBoard(true);
+      };
       socket.on('trello_card_moved',       refresh);
       socket.on('trello_card_created',     refresh);
       socket.on('trello_card_updated',     refresh);
@@ -111,8 +119,10 @@ const TrelloBoard = () => {
     try {
       if (!isBackground) setLoading(true);
       const response = await trelloAPI.getBoard(serviceType || 'MG');
+      // Arrivé pendant un glissement : affiché à la fin
+      if (isBackground && (enGlisse.current || envoisEnCours.current)) { aRecharger.current = true; return; }
       setBoardData(response.data.data);
-    } catch { setError('Impossible de charger le tableau.'); }
+    } catch { if (!isBackground) setError('Impossible de charger le tableau.'); }
     finally { if (!isBackground) setLoading(false); }
   };
 
@@ -127,26 +137,46 @@ const TrelloBoard = () => {
     finally { setSyncing(false); }
   };
 
+  const colonnesVisibles = (lists) => lists.map(list => ({
+    ...list,
+    cards: onlyMyTasks ? list.cards.filter(c => c.assignedTo === user.id) : list.cards,
+  }));
+
   const onDragEnd = async (result) => {
+    enGlisse.current = false;
     const { destination, source, draggableId } = result;
-    if (!destination) return;
-    if (destination.droppableId === source.droppableId && destination.index === source.index) return;
+    const immobile = !destination || (destination.droppableId === source.droppableId && destination.index === source.index);
+    const deplacement = immobile ? null : deplacerCarte(boardData.lists, colonnesVisibles(boardData.lists), result);
+    if (!deplacement) {
+      // Une mise à jour est arrivée pendant le glissement : on l'affiche maintenant
+      if (aRecharger.current) { aRecharger.current = false; fetchBoard(true); }
+      return;
+    }
+    const avant = boardData;
+    setBoardData({ ...boardData, lists: deplacement.lists });
 
-    const startList  = boardData.lists.find(l => l.id === source.droppableId);
-    const finishList = boardData.lists.find(l => l.id === destination.droppableId);
-    const newLists   = [...boardData.lists];
-    const startCards = Array.from(startList.cards);
-    const movedCard  = startCards[source.index];
-    startCards.splice(source.index, 1);
-    const finishCards = source.droppableId === destination.droppableId ? startCards : Array.from(finishList.cards);
-    finishCards.splice(destination.index, 0, movedCard);
-    startList.cards  = startCards;
-    finishList.cards = finishCards;
-    setBoardData({ ...boardData, lists: newLists });
-
+    envoisEnCours.current += 1;
     try {
-      await trelloAPI.moveCard(draggableId, { newListId: destination.droppableId, newPosition: destination.index * 1000 + 500 });
-    } catch { fetchBoard(true); }
+      await trelloAPI.moveCard(draggableId, { newListId: destination.droppableId, avantId: deplacement.avantId });
+    } catch (err) {
+      setBoardData(avant);
+      const { message, code, documentId } = err.response?.data || {};
+      if (code === 'DT_SUIT_CIRCUIT') {
+        toast((x) => (
+          <span style={{ fontSize: 13 }}>
+            {message}{' '}
+            <button type="button" onClick={() => { toast.dismiss(x.id); navigate(`/documents/${documentId}`); }}
+              style={{ background: 'none', border: 'none', padding: 0, color: 'var(--brand)', fontWeight: 600, cursor: 'pointer' }}>
+              Ouvrir la demande
+            </button>
+          </span>
+        ), { duration: 8000 });
+      } else toast.error(message || 'La carte n’a pas pu être déplacée.');
+      aRecharger.current = true;
+    } finally {
+      envoisEnCours.current -= 1;
+      if (!enGlisse.current && !envoisEnCours.current && aRecharger.current) { aRecharger.current = false; fetchBoard(true); }
+    }
   };
 
   const handleAddCard = async (listId, title) => {
@@ -167,10 +197,7 @@ const TrelloBoard = () => {
     </div>
   );
 
-  const displayLists = boardData?.lists.map(list => ({
-    ...list,
-    cards: onlyMyTasks ? list.cards.filter(c => c.assignedTo === user.id) : list.cards,
-  }));
+  const displayLists = boardData ? colonnesVisibles(boardData.lists) : [];
 
   const canSync = ['admin', 'director', 'validator'].includes(user?.role);
 
@@ -195,7 +222,7 @@ const TrelloBoard = () => {
   });
 
   return (
-    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--surface-2)', overflow: 'hidden' }}>
+    <div className="kb-page" style={{ display: 'flex', flexDirection: 'column', background: 'var(--surface-2)', overflow: 'hidden' }}>
 
       {/* Header */}
       <div className="kb-header" style={{
@@ -251,7 +278,7 @@ const TrelloBoard = () => {
       )}
 
       {/* Kanban board */}
-      {vue === 'tableau' && <DragDropContext onDragEnd={onDragEnd}>
+      {vue === 'tableau' && <DragDropContext onDragStart={() => { enGlisse.current = true; }} onDragEnd={onDragEnd}>
         <div className="kb-board" style={{ flex: 1, overflowX: 'auto', overflowY: 'hidden', background: 'var(--brand-soft)' }}>
           <div style={{ display: 'flex', height: '100%', alignItems: 'flex-start', padding: '12px', gap: 10, minWidth: 'max-content' }}>
             {displayLists?.map(list => (

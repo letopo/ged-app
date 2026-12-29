@@ -144,8 +144,7 @@ export default function TrelloList({ list, cards, onCardClick, onAddCard }) {
             {...provided.droppableProps}
             ref={provided.innerRef}
             style={{
-              flex: 1, padding: '0 6px', overflowY: 'auto', minHeight: 50,
-              maxHeight: 'calc(100vh - 200px)',
+              flex: 1, padding: '2px 6px 0', overflowY: 'auto', minHeight: 80,
               background: snapshot.isDraggingOver ? 'var(--brand-soft)' : 'transparent',
               transition: 'background .15s',
             }}
