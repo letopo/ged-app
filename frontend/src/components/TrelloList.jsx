@@ -1,219 +1,104 @@
 // frontend/src/components/TrelloList.jsx
-import React, { useState, useRef, useEffect } from 'react';
+// Une liste (colonne) du Suivi technique.
+import React, { useEffect, useRef, useState } from 'react';
 import { Droppable } from '@hello-pangea/dnd';
+import { Archive, ArrowLeft, ArrowRight, ArrowUpDown, ChevronsLeftRight, ChevronsRightLeft, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
 import TrelloCard from './TrelloCard';
-import { Plus, MoreHorizontal, X, ArrowLeftToLine, ArrowRightToLine, Copy, Archive, ArrowRight } from 'lucide-react';
+import { Bulle, Ligne } from './kanban/Base';
 
-export default function TrelloList({ list, cards, onCardClick, onAddCard }) {
-  const [isAdding, setIsAdding]         = useState(false);
-  const [newCardTitle, setNewCardTitle] = useState('');
-  const [isCollapsed, setIsCollapsed]   = useState(false);
-  const [showMenu, setShowMenu]         = useState(false);
-  const menuRef    = useRef(null);
-  const textareaRef = useRef(null);
+const TRIS = [
+  ['recentes', 'Les plus récentes d’abord'], ['anciennes', 'Les plus anciennes d’abord'],
+  ['echeance', 'Par échéance'], ['priorite', 'Par priorité'], ['titre', 'Par ordre alphabétique'],
+];
 
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (menuRef.current && !menuRef.current.contains(e.target)) setShowMenu(false);
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
-  useEffect(() => {
-    if (isAdding && textareaRef.current) {
-      textareaRef.current.focus();
-      textareaRef.current.style.height = 'auto';
-    }
-  }, [isAdding]);
-
-  const handleInput = (e) => {
-    e.target.style.height = 'auto';
-    e.target.style.height = `${e.target.scrollHeight}px`;
-    setNewCardTitle(e.target.value);
+function NouvelleCarte({ onAjouter, onFermer }) {
+  const [titre, setTitre] = useState('');
+  const [envoi, setEnvoi] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => { ref.current?.focus(); ref.current?.scrollIntoView({ block: 'nearest' }); }, []);
+  const ajouter = async () => {
+    if (!titre.trim() || envoi) return;
+    setEnvoi(true);
+    if (await onAjouter(titre.trim())) setTitre('');
+    setEnvoi(false);
+    ref.current?.focus();
   };
-
-  const handleSubmit = async () => {
-    if (!newCardTitle.trim()) return;
-    await onAddCard(list.id, newCardTitle);
-    setNewCardTitle('');
-    setIsAdding(true);
-    if (textareaRef.current) textareaRef.current.focus();
-  };
-
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit(); }
-    if (e.key === 'Escape') setIsAdding(false);
-  };
-
-  const iconBtnStyle = {
-    padding: '5px', background: 'none', border: 'none', cursor: 'pointer',
-    color: 'var(--fg-muted)', borderRadius: 'var(--radius-2)', display: 'flex',
-  };
-
-  // ── Collapsed ──
-  if (isCollapsed) {
-    return (
-      <div
-        onClick={() => setIsCollapsed(false)}
-        style={{
-          display: 'flex', flexDirection: 'column', alignItems: 'center',
-          width: 44, flexShrink: 0, background: 'var(--surface-2)',
-          border: '1px solid var(--border)', borderRadius: 'var(--radius-3)',
-          padding: '10px 0', cursor: 'pointer', gap: 8,
-        }}
-      >
-        <ArrowRightToLine size={18} color="var(--fg-muted)" />
-        <span style={{
-          fontWeight: 600, fontSize: 13, color: 'var(--fg)',
-          writingMode: 'vertical-rl', textOrientation: 'mixed', flex: 1,
-        }}>
-          {list.name}
-        </span>
-        <span style={{
-          background: 'var(--brand-soft)', color: 'var(--brand)',
-          fontSize: 11, fontWeight: 700, padding: '2px 5px', borderRadius: 999,
-        }}>
-          {cards.length}
-        </span>
+  return (
+    <div className="kb-ajout">
+      <textarea ref={ref} rows={2} maxLength={255} value={titre} aria-label="Titre de la carte" placeholder="Saisissez un titre…"
+        onChange={(e) => setTitre(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ajouter(); }
+          if (e.key === 'Escape') { e.stopPropagation(); onFermer(); }
+        }} />
+      <div className="kb-rang">
+        <button type="button" className="kb-btn plein" disabled={envoi} onClick={ajouter}>Ajouter une carte</button>
+        <button type="button" className="kb-ico" aria-label="Annuler" onClick={onFermer}><X size={18} /></button>
       </div>
+    </div>
+  );
+}
+
+export default function TrelloList({ list, total, reduite, onReduire, premiere, derniere, fixe, carteProps, onAjouter, onAction }) {
+  const [ajout, setAjout] = useState(false);
+  const [menu, setMenu] = useState(null); // { ancre, vue }
+  const [renomme, setRenomme] = useState(null);
+  const cards = list.cards;
+  const compte = cards.length === total ? total : `${cards.length} / ${total}`;
+  const agir = (action, valeur) => { setMenu(null); onAction(list, action, valeur); };
+  const finRenommer = () => {
+    const nom = renomme?.trim();
+    setRenomme(null);
+    if (nom && nom !== list.name) onAction(list, 'renommer', nom);
+  };
+
+  if (reduite) {
+    return (
+      <button type="button" className="kb-list kb-reduite" onClick={onReduire} title="Agrandir la liste">
+        <ChevronsLeftRight size={16} /><span className="nom">{list.name}</span><span>{compte}</span>
+      </button>
     );
   }
-
-  // ── Full ──
   return (
-    <div className="kb-list" style={{
-      display: 'flex', flexDirection: 'column', width: 272, flexShrink: 0,
-      maxHeight: '100%', background: 'var(--surface-2)',
-      border: '1px solid var(--border)', borderRadius: 'var(--radius-3)',
-      position: 'relative',
-    }}>
+    <section className="kb-list" aria-label={list.name}>
+      <header className="kb-liste-tete">
+        {renomme !== null ? (
+          <input className="kb-champ" autoFocus maxLength={60} value={renomme} aria-label="Nom de la liste" onChange={(e) => setRenomme(e.target.value)} onBlur={finRenommer}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.stopPropagation(); setRenomme(null); } }} />
+        ) : <h2 onDoubleClick={() => { if (!fixe) setRenomme(list.name); }}>{list.name}</h2>}
+        <span className="kb-compte" title="Nombre de cartes">{compte}</span>
+        <button type="button" className="kb-ico" onClick={onReduire} aria-label="Réduire la liste" title="Réduire la liste"><ChevronsRightLeft size={15} /></button>
+        <button type="button" className="kb-ico" aria-label="Actions de la liste" onClick={(e) => setMenu(menu ? null : { ancre: e.currentTarget, vue: 'menu' })}><MoreHorizontal size={16} /></button>
+      </header>
 
-      {/* Header */}
-      <div style={{ padding: '10px 10px 6px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-        <div style={{ flex: 1, fontWeight: 600, fontSize: 13, color: 'var(--fg)', padding: '4px 6px', borderRadius: 'var(--radius-2)' }}>
-          {list.name}
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <button onClick={() => setIsCollapsed(true)} style={iconBtnStyle} title="Réduire">
-            <ArrowLeftToLine size={14} />
-          </button>
-          <div ref={menuRef} style={{ position: 'relative' }}>
-            <button onClick={() => setShowMenu(v => !v)} style={iconBtnStyle}>
-              <MoreHorizontal size={14} />
-            </button>
-            {showMenu && (
-              <div style={{
-                position: 'absolute', right: 0, top: 28, width: 220, zIndex: 50,
-                background: 'var(--surface)', border: '1px solid var(--border)',
-                borderRadius: 'var(--radius-3)', boxShadow: 'var(--shadow-3)', overflow: 'hidden',
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', borderBottom: '1px solid var(--border)' }}>
-                  <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--fg-muted)' }}>Actions</span>
-                  <button onClick={() => setShowMenu(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--fg-subtle)', display: 'flex' }}><X size={12} /></button>
-                </div>
-                {[
-                  { Icon: Plus,    label: 'Ajouter une carte',  action: () => { setIsAdding(true); setShowMenu(false); }, danger: false },
-                  { Icon: Copy,    label: 'Copier la liste',    action: () => setShowMenu(false), danger: false },
-                  { Icon: ArrowRight, label: 'Déplacer la liste', action: () => setShowMenu(false), danger: false },
-                  { Icon: Archive, label: 'Archiver cette liste', action: () => setShowMenu(false), danger: true },
-                ].map(({ Icon, label, action, danger }) => (
-                  <button
-                    key={label} onClick={action}
-                    style={{
-                      width: '100%', display: 'flex', alignItems: 'center', gap: 8,
-                      padding: '8px 12px', background: 'none', border: 'none', cursor: 'pointer',
-                      fontSize: 13, color: danger ? 'var(--danger)' : 'var(--fg)', textAlign: 'left',
-                    }}
-                    onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-2)'}
-                    onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                  >
-                    <Icon size={13} /> {label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* Cards */}
       <Droppable droppableId={list.id}>
         {(provided, snapshot) => (
-          <div
-            {...provided.droppableProps}
-            ref={provided.innerRef}
-            style={{
-              flex: 1, padding: '2px 6px 0', overflowY: 'auto', minHeight: 80,
-              background: snapshot.isDraggingOver ? 'var(--brand-soft)' : 'transparent',
-              transition: 'background .15s',
-            }}
-          >
-            {cards.map((card, index) => (
-              <TrelloCard key={card.id} card={{ ...card, listName: list.name }} index={index} onClick={onCardClick} />
-            ))}
+          <div {...provided.droppableProps} ref={provided.innerRef} className={`kb-cartes${snapshot.isDraggingOver ? ' survol' : ''}`}>
+            {cards.map((card, index) => <TrelloCard key={card.id} card={card} index={index} {...carteProps} />)}
             {provided.placeholder}
-
-            {isAdding && (
-              <div style={{ marginBottom: 6 }}>
-                <div style={{
-                  background: 'var(--surface)', border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-2)', padding: 8, marginBottom: 6,
-                }}>
-                  <textarea
-                    ref={textareaRef}
-                    value={newCardTitle}
-                    onChange={handleInput}
-                    onKeyDown={handleKeyDown}
-                    placeholder="Saisissez un titre…"
-                    style={{
-                      width: '100%', resize: 'none', background: 'transparent',
-                      border: 'none', outline: 'none', fontSize: 13, color: 'var(--fg)',
-                      minHeight: 60, overflow: 'hidden', lineHeight: 1.5,
-                    }}
-                    rows={1}
-                  />
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <button
-                    onClick={handleSubmit}
-                    style={{
-                      height: 30, padding: '0 12px', borderRadius: 'var(--radius-2)', border: 'none',
-                      background: 'var(--brand)', color: '#fff', fontSize: 12, fontWeight: 500, cursor: 'pointer',
-                    }}
-                  >
-                    Ajouter une carte
-                  </button>
-                  <button
-                    onClick={() => setIsAdding(false)}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--fg-muted)', display: 'flex', padding: 4 }}
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
-              </div>
-            )}
+            {ajout && <NouvelleCarte onAjouter={(t) => onAjouter(list.id, t)} onFermer={() => setAjout(false)} />}
           </div>
         )}
       </Droppable>
+      {!ajout && <button type="button" className="kb-ajouter" onClick={() => setAjout(true)}><Plus size={16} /> Ajouter une carte</button>}
 
-      {!isAdding && (
-        <div style={{ padding: '4px 6px 8px' }}>
-          <button
-            onClick={() => setIsAdding(true)}
-            style={{
-              width: '100%', display: 'flex', alignItems: 'center', gap: 6,
-              padding: '6px 8px', background: 'none', border: 'none', cursor: 'pointer',
-              color: 'var(--fg-muted)', fontSize: 12, fontWeight: 500, borderRadius: 'var(--radius-2)',
-              textAlign: 'left',
-            }}
-            onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-3)'}
-            onMouseLeave={e => e.currentTarget.style.background = 'none'}
-          >
-            <Plus size={14} /> Ajouter une carte
-          </button>
-        </div>
+      {menu?.vue === 'menu' && (
+        <Bulle ancre={menu.ancre} titre="Actions de la liste" onFermer={() => setMenu(null)}>
+          <Ligne Icone={Plus} onClick={() => { setMenu(null); setAjout(true); }}>Ajouter une carte</Ligne>
+          <Ligne Icone={ArrowUpDown} onClick={() => setMenu({ ...menu, vue: 'tri' })}>Trier les cartes…</Ligne>
+          {!premiere && <Ligne Icone={ArrowLeft} onClick={() => agir('gauche')}>Déplacer la liste à gauche</Ligne>}
+          {!derniere && <Ligne Icone={ArrowRight} onClick={() => agir('droite')}>Déplacer la liste à droite</Ligne>}
+          {!fixe && <Ligne Icone={Pencil} onClick={() => { setMenu(null); setRenomme(list.name); }}>Renommer la liste</Ligne>}
+          <hr />
+          <Ligne Icone={Archive} onClick={() => agir('archiverCartes')}>Archiver les cartes de la liste</Ligne>
+          {!fixe && <Ligne Icone={Archive} danger onClick={() => agir('archiver')}>Archiver la liste</Ligne>}
+        </Bulle>
       )}
-    </div>
+      {menu?.vue === 'tri' && (
+        <Bulle ancre={menu.ancre} titre="Trier la liste" onRetour={() => setMenu({ ...menu, vue: 'menu' })} onFermer={() => setMenu(null)}>
+          {TRIS.map(([cle, nom]) => <Ligne key={cle} onClick={() => agir('trier', cle)}>{nom}</Ligne>)}
+        </Bulle>
+      )}
+    </section>
   );
 }

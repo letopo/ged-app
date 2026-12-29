@@ -562,6 +562,13 @@ export const onPositionUpdate = (callback) => {
 export const trelloAPI = {
   getBoard: (serviceType) => api.get(`/trello/board/${serviceType}`),
   tableauDeBord: (serviceType, jours) => api.get(`/trello/tableau-de-bord/${serviceType}`, { params: { jours } }),
+  reglerTableau: (serviceType, data) => api.put(`/trello/board/${serviceType}`, data),
+  archives: (serviceType) => api.get(`/trello/board/${serviceType}/archives`),
+  creerListe: (serviceType, name) => api.post(`/trello/board/${serviceType}/lists`, { name }),
+  modifierListe: (listId, data) => api.put(`/trello/lists/${listId}`, data),
+  trierListe: (listId, par) => api.put(`/trello/lists/${listId}/trier`, { par }),
+  archiverCartes: (listId) => api.post(`/trello/lists/${listId}/archiver-cartes`),
+  historique: (cardId) => api.get(`/trello/cards/${cardId}/activity`),
   createCard: (data) => api.post('/trello/cards', data),
   moveCard: (cardId, data) => api.put(`/trello/cards/${cardId}/move`, data),
   updateCard: (cardId, data) => api.put(`/trello/cards/${cardId}`, data),

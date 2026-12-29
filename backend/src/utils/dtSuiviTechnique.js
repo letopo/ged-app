@@ -162,7 +162,8 @@ export async function synchroniserCarteDT(documentId, { auteurId = null, creerSi
         dueDate: null,
       });
       getIO()?.emit('trello_card_created', { cardId: carte.id });
-    } else if (carte.listId !== liste.id || carte.status !== statut || (carte.assignedTo || null) !== assigne || carte.isArchived) {
+    } else if (carte.listId !== liste.id || carte.status !== statut || (carte.assignedTo || null) !== assigne || (carte.isArchived && etat !== 'termine')) {
+      // (une demande terminée dont la carte a été archivée reste archivée)
       await carte.update({
         listId: liste.id,
         status: statut,
