@@ -8,6 +8,7 @@
 // Les Agents des Services Hospitaliers (« ROT/ASH ») ont en plus une colonne
 // Services et un rythme par ligne : W = samedi, dimanche ou jour férié travaillé
 // (case grisée) ; l'alternance sur deux semaines se poursuit d'un mois à l'autre.
+// Biomédical et radiologie (« ROT/BIOMED-RAD ») : `service` est le titre du tableau (RADIO…).
 import { Op } from 'sequelize';
 import { Schedule, ServiceMember, User } from '../models/index.js';
 
@@ -27,10 +28,32 @@ export const PROGRAMMES_MENSUELS = {
       ligneAsh("SALLE NMP / SALLE D'ATTENTE PHP / INTERNAT", '', 'alterneB'),
     ],
   },
+  biomed_radio: {
+    codes: ['J', 'J°', 'J/A', 'J°/A', 'A', 'R'],
+    services: true,
+    modele: ['alterneA', 'alterneB', 'alterneB', 'alterneA'].map((rythme) => ({ service: 'RADIO', nom: '', rythme })),
+  },
 };
 export const estProgrammeMensuel = (type) => Object.hasOwn(PROGRAMMES_MENSUELS, type);
 
-const RYTHMES = ['equipe', 'alterneA', 'alterneB'];
+const EQUIPE = ['J', 'J', 'J', 'J', 'J', 'W', 'W'];
+const SEMAINE = ['J', 'J', 'J', 'J', 'J', 'R', 'R'];
+const REPOS_V = ['J', 'J', 'J', 'J°', 'R', 'R', 'R'];
+const ASTREINTE = ['J°/A', 'J°/A', 'J°/A', 'J/A', 'J/A', 'A', 'A'];
+/** Rythmes par type : [semaine impaire, semaine paire], du lundi au dimanche ; le premier est celui par défaut. */
+const RYTHMES = {
+  hospital_services_agents: {
+    equipe: [EQUIPE, EQUIPE],
+    alterneA: [['P', 'P', 'P', 'P', 'P', 'W', 'W'], ['J°', 'J°', 'J°', 'J°', 'J°', 'R', 'R']],
+    alterneB: [['J°', 'J°', 'J°', 'J°', 'J°', 'R', 'R'], ['P', 'P', 'P', 'P', 'P', 'W', 'W']],
+  },
+  biomed_radio: {
+    semaine: [SEMAINE, SEMAINE],
+    alterneA: [REPOS_V, ASTREINTE],
+    alterneB: [ASTREINTE, REPOS_V],
+  },
+};
+const rythmeValide = (type, rythme) => (Object.hasOwn(RYTHMES[type], rythme) ? rythme : Object.keys(RYTHMES[type])[0]);
 const MAX_LIGNES = 60;
 const MAX_CONGES = 4;
 const texte = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -46,20 +69,16 @@ const dateIso = (v) => {
 export const joursOuvres = (annee, mois) => Array.from({ length: COLONNES }, (_, i) => (
   [0, 6].includes(new Date(Date.UTC(annee, mois - 1, i + 1)).getUTCDay()) ? 'R' : 'J'));
 
-/**
- * Jours d'un rythme ASH : « equipe » = J en semaine, week-end travaillé ;
- * « alterneA / B » = une semaine P + week-end travaillé, une semaine J° + repos.
- */
-export const joursRythme = (rythme, annee, mois) => Array.from({ length: COLONNES }, (_, i) => {
-  const jour = Date.UTC(annee, mois - 1, i + 1) / 86400000;
-  const weekEnd = [0, 6].includes(new Date(jour * 86400000).getUTCDay());
-  if (!RYTHMES.includes(rythme) || rythme === 'equipe') return weekEnd ? 'W' : 'J';
-  const impaire = Math.floor((jour - 4) / 7) % 2 === 1; // semaines comptées depuis le lundi 05/01/1970
-  if (impaire === (rythme === 'alterneA')) return weekEnd ? 'W' : 'P';
-  return weekEnd ? 'R' : 'J°';
-});
+/** Jours d'un rythme : les semaines sont comptées depuis le lundi 05/01/1970, l'alternance suit donc d'un mois à l'autre. */
+export const joursRythme = (rythme, annee, mois, type = 'hospital_services_agents') => {
+  const semaines = RYTHMES[type][rythmeValide(type, rythme)];
+  return Array.from({ length: COLONNES }, (_, i) => {
+    const n = Date.UTC(annee, mois - 1, i + 1) / 86400000 - 4;
+    return semaines[Math.floor(n / 7) % 2 === 1 ? 0 : 1][n % 7];
+  });
+};
 const joursParDefaut = (type, ligne, annee, mois) => (
-  PROGRAMMES_MENSUELS[type].services ? joursRythme(ligne.rythme, annee, mois) : joursOuvres(annee, mois));
+  PROGRAMMES_MENSUELS[type].services ? joursRythme(ligne.rythme, annee, mois, type) : joursOuvres(annee, mois));
 
 function normaliserConge(c) {
   const du = dateIso(c?.du); const au = dateIso(c?.au);
@@ -76,7 +95,7 @@ export function normaliserMensuel(mensuel, annee, mois, type = 'majors') {
     version: 1,
     mois: cleMois(annee, mois),
     lignes: mensuel.lignes.slice(0, MAX_LIGNES).map((l) => ({
-      ...(services ? { service: texte(l?.service, 60), rythme: RYTHMES.includes(l?.rythme) ? l.rythme : 'equipe' } : {}),
+      ...(services ? { service: texte(l?.service, 60), rythme: rythmeValide(type, String(l?.rythme)) } : {}),
       nom: texte(l?.nom, 60),
       jours: Array.from({ length: COLONNES }, (_, i) => (codes.includes(l?.jours?.[i]) ? l.jours[i] : '')),
       conges: (Array.isArray(l?.conges) ? l.conges : []).map(normaliserConge).filter(Boolean).slice(0, MAX_CONGES),

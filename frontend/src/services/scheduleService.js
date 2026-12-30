@@ -182,6 +182,7 @@ const scheduleService = {
     'paramedical_services': 'Paramédical - Services Hospitaliers',
     'paramedical_pharmacy': 'Paramédical - Services & Pharmacie',
     'majors': 'Programme des majors',
+    'biomed_radio': 'Biomédical et Radiologie',
     'medical_duties': 'Médecins - Astreintes et Consultations',
     'hospital_services_agents': 'Agents Services Hospitaliers',
     'general_services': 'Personnel Moyens Généraux',

@@ -3,9 +3,10 @@
 // paysage) : logo, 31 colonnes, repos grisés, congés en une seule case, légende,
 // puis Directrice des Soins (gauche) et Directeur Général (droite).
 // « ROT/ASH » (agents des services hospitaliers) : en-tête texte, colonne Services.
+// « ROT/BIOMED-RAD » : un tableau par service (RADIO…), son nom au-dessus.
 import jsPDF from 'jspdf';
 import logoUrl from '../../assets/logo-ordre-malte.png';
-import { casesLigne, colonnesMensuel, fusionServices, modeleDe, titresMensuel } from './mensuelRegles';
+import { casesLigne, colonnesMensuel, fusionServices, modeleDe, tableauxMensuel, titresMensuel } from './mensuelRegles';
 
 const W = 841.89; const H = 595.28; const M = 40;
 const GRIS = { R: [184, 184, 184], W: [140, 140, 140] };
@@ -20,7 +21,9 @@ const chargerImage = (src) => new Promise((resolve, reject) => {
 /** @returns {Promise<{ blob: Blob, signatureZones: object[] }>} zones en points pdf-lib (origine en bas) */
 export async function construireMensuelPdf(schedule, mensuel) {
   const pdf = new jsPDF({ orientation: 'l', unit: 'pt', format: 'a4' });
-  const { legende, services, entete, gris, signataires } = modeleDe(schedule);
+  const modele = modeleDe(schedule);
+  const { legende, services, sections, entete, gris, signataires, note } = modele;
+  const tableaux = tableauxMensuel(modele, mensuel.lignes);
   const colonnes = colonnesMensuel(schedule.year, schedule.month);
   pdf.setLineWidth(0.6);
   const police = (taille, gras) => { pdf.setFont('helvetica', gras ? 'bold' : 'normal'); pdf.setFontSize(taille); };
@@ -38,30 +41,34 @@ export async function construireMensuelPdf(schedule, mensuel) {
   titres.forEach((x, i) => centre(x, 0, (titres.length > 1 ? 64 : 76) + i * 14, W, titres.length > 1 ? 10.5 : 12, true));
 
   const top = titres.length > 1 ? 110 : 98; const hTete = 13;
-  const colService = services ? 112 : 0; const colNom = colService + 74;
+  const colService = services && !sections ? 112 : 0; const colNom = colService + 74;
   const colJ = (W - 2 * M - colNom) / colonnes.length;
   const xJ = (i) => M + colNom + i * colJ;
-  const bas = legende.length * 11 + 106; // légende + signatures
-  const hLigne = Math.max(8, Math.min(17, (H - 14 - bas - top - 2 * hTete) / (mensuel.lignes.length || 1)));
+  const bas = (legende.length + (note ? 1 : 0)) * 11 + 106; // légende + signatures
+  const hLigne = Math.max(8, Math.min(17, (H - 14 - bas - top - tableaux.length * (2 * hTete + (sections ? 20 : 0))) / (mensuel.lignes.length || 1)));
   const taille = Math.min(8.5, hLigne * 0.62);
 
   let y = top;
-  for (const [titre, cle, titreService] of (services ? [['Dates', 'lettre', ''], ['Noms', 'jour', 'SERVICES']] : [['JOURS', 'lettre'], ['DATES', 'jour']])) {
-    if (services) { pdf.rect(M, y, colService, hTete); if (titreService) gauche(titreService, M + 3, y + hTete / 2, colService - 5, 8.5, true); }
-    pdf.rect(M + colService, y, colNom - colService, hTete); gauche(titre, M + colService + 3, y + hTete / 2, colNom - colService - 5, 8.5, true);
-    for (const c of colonnes) { pdf.rect(xJ(c.index), y, colJ, hTete); centre(String(c[cle]), xJ(c.index), y + hTete / 2, colJ, 8, true); }
-    y += hTete;
-  }
-  const fusion = fusionServices(mensuel.lignes);
-  for (const [i, l] of mensuel.lignes.entries()) {
-    if (services && fusion[i]) { const h = fusion[i] * hLigne; pdf.rect(M, y, colService, h); gauche(l.service, M + 3, y + h / 2, colService - 5, taille); }
-    pdf.rect(M + colService, y, colNom - colService, hLigne); gauche(l.nom, M + colService + 3, y + hLigne / 2, colNom - colService - 5, taille, services);
-    for (const c of casesLigne(l, colonnes)) {
-      const w = c.nb * colJ;
-      if (c.code && c.code === gris) { pdf.setFillColor(...GRIS[gris]); pdf.rect(xJ(c.index), y, w, hLigne, 'FD'); } else pdf.rect(xJ(c.index), y, w, hLigne);
-      centre(c.texte, xJ(c.index), y + hLigne / 2, w, taille);
+  for (const tab of tableaux) {
+    if (sections) { gauche(tab.titre, M + 1, y + 6, 300, 8.5, true); y += 12; }
+    for (const [titre, cle, titreService] of (services ? [['Dates', 'lettre', ''], ['Noms', 'jour', 'SERVICES']] : [['JOURS', 'lettre'], ['DATES', 'jour']])) {
+      if (colService) { pdf.rect(M, y, colService, hTete); if (titreService) gauche(titreService, M + 3, y + hTete / 2, colService - 5, 8.5, true); }
+      pdf.rect(M + colService, y, colNom - colService, hTete); gauche(titre, M + colService + 3, y + hTete / 2, colNom - colService - 5, 8.5, true);
+      for (const c of colonnes) { pdf.rect(xJ(c.index), y, colJ, hTete); centre(String(c[cle]), xJ(c.index), y + hTete / 2, colJ, 8, true); }
+      y += hTete;
     }
-    y += hLigne;
+    const fusion = fusionServices(tab.lignes);
+    for (const [i, l] of tab.lignes.entries()) {
+      if (colService && fusion[i]) { const h = fusion[i] * hLigne; pdf.rect(M, y, colService, h); gauche(l.service, M + 3, y + h / 2, colService - 5, taille); }
+      pdf.rect(M + colService, y, colNom - colService, hLigne); gauche(l.nom, M + colService + 3, y + hLigne / 2, colNom - colService - 5, taille, colService > 0);
+      for (const c of casesLigne(l, colonnes)) {
+        const w = c.nb * colJ;
+        if (c.code && c.code === gris) { pdf.setFillColor(...GRIS[gris]); pdf.rect(xJ(c.index), y, w, hLigne, 'FD'); } else pdf.rect(xJ(c.index), y, w, hLigne);
+        centre(c.texte, xJ(c.index), y + hLigne / 2, w, taille);
+      }
+      y += hLigne;
+    }
+    if (sections) y += 8;
   }
 
   y += 9;
@@ -70,6 +77,7 @@ export async function construireMensuelPdf(schedule, mensuel) {
     gauche(`= ${sens}`, M + colNom + (services ? 26 : 9), y, 400, 8);
     y += 11;
   }
+  if (note) { gauche(note, M + colNom, y, 400, 8); y += 11; }
 
   // Signatures sous les libellés ; le coin bas droit reste libre pour le QR de vérification
   const roles = (schedule.validations?.length

@@ -2416,6 +2416,17 @@ const RELEASE_NOTES = [
       'Chaque nouveau mois reprend les services et les noms, et l’alternance continue toute seule.',
     ],
   },
+  {
+    id: '2026-12-30-planning-biomed-radio',
+    date: '2026-12-30',
+    target: '/schedules',
+    title: 'Nouveau planning : rotation Biomédical et Radiologie',
+    items: [
+      'Dans « Nouveau Planning », choisissez « Biomédical et Radiologie » : le tableau RADIO est prêt, il reste à saisir les noms.',
+      'Le rythme choisi remplit le mois : une semaine d’astreinte, une semaine avec repos du vendredi au dimanche. Un clic sur un jour le corrige.',
+      'Chaque nouveau mois reprend les noms et les congés en cours, et l’alternance continue toute seule.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
