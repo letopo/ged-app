@@ -45,7 +45,8 @@ export const BrouillardJour = sequelize.define('BrouillardJour', {
   tenantId:     { type: DataTypes.UUID, allowNull: false },
   moisId:       { type: DataTypes.UUID, allowNull: false },
   date:         { type: DataTypes.DATEONLY, allowNull: false },
-  journal:      { type: DataTypes.STRING(6), allowNull: false, validate: { isIn: [['caisse', 'om']] } },
+  // 'regl' : liste des règlements clients du jour (30/12/2026), lue dans Sage, sans lignes saisies
+  journal:      { type: DataTypes.STRING(6), allowNull: false, validate: { isIn: [['caisse', 'om', 'regl']] } },
   folioId:      { type: DataTypes.UUID, allowNull: true },
   documentId:   { type: DataTypes.UUID, allowNull: true },
   envoyeAt:     { type: DataTypes.DATE, allowNull: true },

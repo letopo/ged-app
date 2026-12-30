@@ -14,6 +14,7 @@ import { Op } from 'sequelize';
 import { sequelize, Workflow, Document, User } from '../models/index.js';
 import { sendNotificationEmail } from './mailer.js';
 import { getTenantSettings } from './tenantSettings.js';
+import { gardeSesSignatures, PC_CATEGORY } from './pieceCaisseRelances.js';
 
 // ─── Échéance d'une étape de validation ──────────────────────────────────────
 // Délai réglé par tenant (Paramètres › Délais et session, 7 jours par défaut).
@@ -54,9 +55,14 @@ export async function expireOverdueWorkflows() {
     // Grouper par document pour traiter par document.
     // Les demandes de travaux n'expirent plus (25/12/2026) : elles sont relancées
     // (utils/dtRelances.js) au lieu d'être remises en brouillon.
+    // Une pièce de caisse déjà signée n'expire plus non plus (30/12/2026) : le circuit
+    // s'arrêtait chez la comptable ou la caissière et la pièce signée par le DG
+    // repassait en brouillon (utils/pieceCaisseRelances.js relance à la place).
     const byDocument = {};
     for (const step of expiredSteps) {
       if (step.document?.category === 'Demande de travaux') continue;
+      if (step.document?.category === PC_CATEGORY
+        && gardeSesSignatures(step.document, await Workflow.findAll({ where: { documentId: step.documentId } }))) continue;
       const docId = step.documentId;
       if (!byDocument[docId]) byDocument[docId] = { doc: step.document, steps: [] };
       byDocument[docId].steps.push(step);

@@ -2470,6 +2470,28 @@ const RELEASE_NOTES = [
       'Le type « Personnel Administratif » n’est plus proposé : l’administration n’a pas de programme.',
     ],
   },
+  {
+    id: '2026-12-30-liste-reglements',
+    date: '2026-12-30',
+    target: '/brouillard-caisse',
+    title: 'La liste des règlements clients, sans passer par Sage',
+    items: [
+      'Un nouvel onglet « Liste des règlements » montre les règlements clients du jour, lus dans la Gestion commerciale de Sage : plus besoin d’imprimer en PDF puis d’importer.',
+      'Choisissez le jour, vérifiez l’aperçu, puis « Envoyer au DG » : la liste part en signature comme le brouillard et le payement OM.',
+      'La GED signale les règlements encore à 1 FCFA et ceux saisis après l’arrêt de la caisse.',
+    ],
+  },
+  {
+    id: '2026-12-30-documents-signes-par',
+    date: '2026-12-30',
+    target: '/documents',
+    title: 'Retrouver les documents signés par une personne',
+    items: [
+      'Le nouveau filtre « Signé par » montre tous les documents qu’une personne a signés, quel que soit leur statut.',
+      'Le statut « En validation » montre maintenant aussi les documents déjà signés par une partie des signataires.',
+      'Une pièce de caisse déjà signée ne repasse plus en brouillon quand la personne suivante tarde : elle reste en validation et la personne reçoit un rappel.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
