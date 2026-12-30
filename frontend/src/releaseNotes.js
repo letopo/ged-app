@@ -2394,6 +2394,17 @@ const RELEASE_NOTES = [
       'PDF A4 paysage avec la référence ROT/PARMED-PHCIE/mois-année et les signatures de la Directrice des soins et du Directeur Général.',
     ],
   },
+  {
+    id: '2026-12-30-planning-majors',
+    date: '2026-12-30',
+    target: '/schedules',
+    title: 'Nouveau planning : programme des majors',
+    items: [
+      'Dans « Nouveau Planning », choisissez « Programme des majors ». Les noms des majors sont proposés, avec J du lundi au vendredi et R le week-end.',
+      'Un clic sur un jour le change. Un congé se saisit avec ses dates et s’affiche en une seule case, comme sur le papier.',
+      'Chaque nouveau mois reprend les noms et les congés en cours. Le PDF part en signature chez la Directrice des Soins, puis chez le Directeur Général.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

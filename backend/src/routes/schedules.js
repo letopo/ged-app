@@ -16,6 +16,7 @@ import {
   saveMiseEnPage,
   saveTableauMedecins,
   saveRotationParamedicale,
+  saveProgrammeMensuel,
 } from '../controllers/scheduleController.js';
 
 const router = express.Router();
@@ -120,6 +121,17 @@ router.put(
   '/:id/rotation',
   canEditPlannings,
   saveRotationParamedicale
+);
+
+/**
+ * @route   PUT /api/schedules/:id/mensuel
+ * @desc    Programme mensuel (majors) : enregistrer les lignes et les congés
+ * @access  Private - rédaction des plannings
+ */
+router.put(
+  '/:id/mensuel',
+  canEditPlannings,
+  saveProgrammeMensuel
 );
 
 /**
