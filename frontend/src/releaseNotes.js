@@ -2405,6 +2405,17 @@ const RELEASE_NOTES = [
       'Chaque nouveau mois reprend les noms et les congés en cours. Le PDF part en signature chez la Directrice des Soins, puis chez le Directeur Général.',
     ],
   },
+  {
+    id: '2026-12-30-planning-ash',
+    date: '2026-12-30',
+    target: '/schedules',
+    title: 'Rotation des agents des services hospitaliers (ROT/ASH)',
+    items: [
+      'Ce planning suit maintenant le modèle papier : une ligne par service, avec le week-end travaillé en gris.',
+      'Choisissez le rythme d’une ligne et le mois se remplit : J avec week-end en équipe, ou une semaine P et une semaine J° en alternance. Un clic sur un jour le corrige.',
+      'Chaque nouveau mois reprend les services et les noms, et l’alternance continue toute seule.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

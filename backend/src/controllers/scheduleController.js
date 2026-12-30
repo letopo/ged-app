@@ -66,9 +66,9 @@ export const createSchedule = async (req, res) => {
         || await rotationACopier({ annee: Number(year), mois: Number(month), transaction });
       content = { rotation };
     }
-    // Programme mensuel (majors) : une ligne par personne, repris du mois précédent
+    // Programme mensuel (majors, ASH) : une ligne par personne, repris du mois précédent
     if (estProgrammeMensuel(scheduleType)) {
-      const mensuel = normaliserMensuel(req.body.content?.mensuel, Number(year), Number(month))
+      const mensuel = normaliserMensuel(req.body.content?.mensuel, Number(year), Number(month), scheduleType)
         || await mensuelACopier({ type: scheduleType, annee: Number(year), mois: Number(month), transaction });
       content = { mensuel };
     }
@@ -424,7 +424,7 @@ export const submitForValidation = async (req, res) => {
     const estTableau = schedule.scheduleType === 'medical_duties' && Array.isArray(schedule.content?.tableau?.lignes);
     const estRotation = schedule.scheduleType === 'paramedical_services' && Array.isArray(schedule.content?.rotation?.files);
     const estMensuel = estProgrammeMensuel(schedule.scheduleType);
-    const assignmentsCount = estMensuel ? (schedule.content?.mensuel?.lignes?.length || 0) : estRotation ? personnesRotation(schedule.content.rotation) : estProgramme
+    const assignmentsCount = estMensuel ? (schedule.content?.mensuel?.lignes || []).filter((l) => l.nom).length : estRotation ? personnesRotation(schedule.content.rotation) : estProgramme
       ? casesRemplies(schedule.content)
       : estTableau ? casesRempliesMedecins(schedule.content.tableau) : await ScheduleAssignment.count({ where: { scheduleId: id } });
     
@@ -792,14 +792,14 @@ export const saveProgrammeMensuel = async (req, res) => {
     if (!schedule || !schedule.isActive) return res.status(404).json({ message: 'Planning non trouvé' });
     if (!estProgrammeMensuel(schedule.scheduleType)) return res.status(400).json({ message: 'Ce planning n’est pas un programme mensuel' });
     if (schedule.status !== 'draft') return res.status(409).json({ message: 'Planning déjà soumis : il ne peut plus être modifié' });
-    const mensuel = normaliserMensuel(req.body?.mensuel, schedule.year, schedule.month);
+    const mensuel = normaliserMensuel(req.body?.mensuel, schedule.year, schedule.month, schedule.scheduleType);
     if (!mensuel) return res.status(400).json({ message: 'Programme illisible' });
     await schedule.update({ content: { ...(schedule.content || {}), mensuel } });
     await ScheduleChangeLog.logChange({
       scheduleId: schedule.id,
       userId: req.user.id,
       changeType: 'update',
-      description: `Programme mensuel enregistré (${mensuel.lignes.length} personnes)`,
+      description: `Programme mensuel enregistré (${mensuel.lignes.length} lignes)`,
       ipAddress: req.ip,
       userAgent: req.get('User-Agent'),
     });
