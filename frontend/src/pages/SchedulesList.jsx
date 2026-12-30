@@ -123,7 +123,7 @@ export default function SchedulesList() {
             <label style={labelStyle}>{t('Type de planning')}</label>
             <select style={selectStyle} value={filters.scheduleType} onChange={e => handleFilterChange('scheduleType', e.target.value)}>
               <option value="">{t('Tous les types')}</option>
-              {Object.entries(scheduleTypeLabels).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              {scheduleService.getTypesACreer().map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </div>
           <div>

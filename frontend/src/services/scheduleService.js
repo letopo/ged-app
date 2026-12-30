@@ -174,6 +174,10 @@ const scheduleService = {
   
   // ==================== HELPERS ====================
   
+  // Types proposés à la création : l'administration n'a pas de programme (son
+  // libellé reste connu pour afficher un éventuel ancien planning)
+  getTypesACreer: () => Object.entries(scheduleService.getScheduleTypeLabels()).filter(([type]) => type !== 'administrative'),
+
   /**
    * Obtenir les labels des types de plannings
    */

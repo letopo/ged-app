@@ -36,6 +36,7 @@ import {
   lireRapport, rapportExige, metadataAvecRapport, apresRapport, enregistrerConfirmation, nouveauRapport,
   peutConfirmer, membreDuServiceDeLaDT, listesConfirmation,
 } from '../utils/dtIntervention.js';
+import { suivreSignaturesPlanning } from '../utils/planningSigne.js';
 import { isPoolMember, notifyStep, takeablePoolTasks, poolMembers, motifIndisponible } from '../utils/workflowPool.js';
 import { Service } from '../models/index.js';
 
@@ -1196,6 +1197,11 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
 
       await t.commit();
 
+      // PDF d'un planning : le planning suit les signatures (« En attente de… », « Validé »)
+      if (effectiveStatus === 'approved' && document.metadata?.scheduleId) {
+        await suivreSignaturesPlanning(document.id).catch((e) => console.error('Planning signé :', e.message));
+      }
+
       // Rapport d'intervention : discussion, carte, demande de confirmation au service demandeur
       if (rapport) apresRapport(document.id, req.user).catch(() => {});
       // Suivi technique : carte de la demande (et de la demande reprise par une fiche validée)
@@ -1538,6 +1544,11 @@ export const bulkValidateTask = async (req, res) => {
 
     await t.commit();
 
+    for (const ev of chatEvents) {
+      if (ev.status === 'approved' && ev.document.metadata?.scheduleId) {
+        await suivreSignaturesPlanning(ev.document.id).catch((e) => console.error('Planning signé :', e.message));
+      }
+    }
     for (const ev of chatEvents) majCarteDT(ev.document.id, { auteurId: userId });
     for (const ev of chatEvents) {
       postValidationEvent(ev.document, req.user, { status: ev.status, validationType: null, step: ev.step, comment: ev.comment }).catch(() => {});

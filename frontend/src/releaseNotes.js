@@ -2459,6 +2459,17 @@ const RELEASE_NOTES = [
       'La place est réservée en bas de page : un cachet ne recouvre plus le tableau, la légende ni le QR code de vérification.',
     ],
   },
+  {
+    id: '2026-12-30-plannings-valides-auto',
+    date: '2026-12-30',
+    target: '/schedules',
+    title: 'Plannings : le statut suit les signatures',
+    items: [
+      'Dès qu’une personne signe le PDF d’un planning, son statut avance tout seul, puis passe à « Validé » quand tout le monde a signé.',
+      'Les programmes de week-end déjà signés en décembre sont maintenant affichés « Validé ».',
+      'Le type « Personnel Administratif » n’est plus proposé : l’administration n’a pas de programme.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
