@@ -337,6 +337,12 @@ const scheduleService = {
     return response.data;
   },
 
+  /** Rotation du personnel paramédical : enregistrer (brouillon uniquement) */
+  saveRotation: async (scheduleId, rotation) => {
+    const response = await api.put(`/schedules/${scheduleId}/rotation`, { rotation });
+    return response.data;
+  },
+
   /** Jours du mois : { jour, lettre (D L M M J V S), weekEnd } (calendrier UTC, sans décalage) */
   joursDuMois: (annee, mois) => {
     const n = new Date(Date.UTC(annee, mois, 0)).getUTCDate();

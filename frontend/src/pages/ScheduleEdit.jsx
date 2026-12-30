@@ -7,6 +7,7 @@ import scheduleService from '../services/scheduleService';
 import ScheduleGrid from '../components/ScheduleGrid';
 import ProgrammeWeekendEdit from '../components/schedules/ProgrammeWeekendEdit';
 import PlanningMedecinsEdit from '../components/schedules/PlanningMedecinsEdit';
+import RotationParamedicaleEdit from '../components/schedules/RotationParamedicaleEdit';
 import { construirePlanningMensuelPdf, PLANNINGS_MODELE_PAPIER } from '../components/schedules/planningMensuelPdf';
 import api from '../services/api';
 import jsPDF from 'jspdf';
@@ -555,6 +556,9 @@ const ScheduleEdit = () => {
   // Planning des médecins : astreintes et services × périodes du mois (modèle papier)
   if (schedule.scheduleType === 'medical_duties' && schedule.content?.tableau?.lignes) {
     return <PlanningMedecinsEdit schedule={schedule} employees={employees} />;
+  }
+  if (schedule.scheduleType === 'paramedical_services' && schedule.content?.rotation?.files) {
+    return <RotationParamedicaleEdit schedule={schedule} employees={employees} />;
   }
 
   return (
