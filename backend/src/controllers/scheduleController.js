@@ -19,7 +19,7 @@ import { normaliserRotation, rotationACopier, personnesRotation } from '../utils
 import { estProgrammeMensuel, normaliserMensuel, mensuelACopier } from '../utils/programmeMensuel.js';
 
 /** Statut du planning pendant qu'il attend ce validateur. */
-const STATUT_PAR_ROLE = { dds: 'pending_dds', medical_chief: 'pending_medical', dg: 'pending_dg', lab_coordinator: 'pending_lab' };
+export const STATUT_PAR_ROLE = { dds: 'pending_dds', medical_chief: 'pending_medical', dg: 'pending_dg', lab_coordinator: 'pending_lab' };
 
 /**
  * Créer un nouveau planning

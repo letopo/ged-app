@@ -165,7 +165,7 @@ const ScheduleCreate = () => {
               required
             >
               <option value="">{t('-- Sélectionnez un type --')}</option>
-              {Object.entries(scheduleTypeLabels).map(([value, label]) => (
+              {scheduleService.getTypesACreer().map(([value, label]) => (
                 <option key={value} value={value}>{label}</option>
               ))}
             </select>
@@ -288,7 +288,6 @@ const ScheduleCreate = () => {
                   </h4>
                   <p className="text-sm" style={{ color: 'var(--brand)' }}>
                     {formData.scheduleType === 'general_services' && 'Validation: Directeur Général'}
-                    {formData.scheduleType === 'administrative' && 'Validation: Directeur Général'}
                     {formData.scheduleType === 'emergency_reinforcement' && 'Validation: Directeur Général'}
                     {formData.scheduleType === 'paramedical_services' && 'Validation: DDS → Directeur Général'}
                     {formData.scheduleType === 'paramedical_pharmacy' && 'Validation: DDS → Directeur Général'}
