@@ -4,6 +4,7 @@
 // (html2canvas décalait le texte des tableaux à cases fusionnées.)
 import jsPDF from 'jspdf';
 import scheduleService from '../../services/scheduleService';
+import { PLACE_SIGNATURES, poserSignatures } from './signaturesPdf';
 
 const W = 841.89; const H = 595.28; const M = 28; // A4 paysage, points
 const SIGNATAIRES = ['Directrice des Soins', 'Directeur Médical', 'Directeur général'];
@@ -65,14 +66,14 @@ export function construireProgrammePdf(schedule, content) {
   const colW = (W - 2 * M - colService) / 5;
   const xCol = (i) => M + colService + i * colW;
   const hTete = 16;
-  const signatures = 78; // place réservée en bas pour les cadres de signature
+  const signatures = 12 + PLACE_SIGNATURES; // place réservée en bas pour les signatures
   // Hauteurs : la page est remplie comme le papier (15 à 20 pt par ligne) ; un
   // service dont le nom tient sur 2 lignes (ou « astreinte ») est agrandi.
   pdf.setFont('times', 'bold');
   pdf.setFontSize(9.5);
   const nomsService = services.map((s) => pdf.splitTextToSize(String(s.nom || '').toUpperCase(), colService - 6).slice(0, 2));
   const besoin = services.map((s, i) => (nomsService[i].length + (s.astreinte ? 0.8 : 0)) * 10.5 + 5);
-  const dispo = H - M - signatures - (top + 2 * hTete);
+  const dispo = H - signatures - (top + 2 * hTete);
   const totalPour = (hl) => services.reduce((t, s, i) => t + Math.max(s.lignes.length * hl, besoin[i]), 0);
   let hLigne = 20;
   while (hLigne > 10 && totalPour(hLigne) > dispo) hLigne -= 0.5;
@@ -118,14 +119,8 @@ export function construireProgrammePdf(schedule, content) {
     y += h;
   }
 
-  // Cadres de signature (ordre du circuit : DDS → Directeur médical → DG)
-  const largeurZone = 190; const hauteurZone = 52;
-  const yZone = Math.min(y + 8, H - M - 16 - hauteurZone);
-  const signatureZones = SIGNATAIRES.map((label, i) => {
-    const xz = M + i * ((W - 2 * M - largeurZone) / 2);
-    ecrire(label, xz + largeurZone / 2, yZone + hauteurZone + 9, { taille: 9.5, gras: true, align: 'center' });
-    return { index: i + 1, x: xz, y: H - (yZone + hauteurZone), width: largeurZone, height: hauteurZone };
-  });
+  // Signatures (ordre du circuit : DDS → Directeur médical → DG)
+  const signatureZones = poserSignatures(pdf, { libelles: SIGNATAIRES, y: y + 12, xGauche: M, police: 'times' });
 
   return { blob: pdf.output('blob'), signatureZones };
 }

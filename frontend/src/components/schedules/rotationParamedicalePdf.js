@@ -5,6 +5,7 @@
 import jsPDF from 'jspdf';
 import scheduleService from '../../services/scheduleService';
 import { ENTETE, HORAIRES, PAUSE, SIGNATAIRES, estGrisee, groupesColonnes, lignesPersonne, titreRotation } from './rotationRegles';
+import { poserSignatures, rolesSignature } from './signaturesPdf';
 
 const W = 841.89; const H = 595.28; const M = 24;
 const GRIS = [196, 196, 196];
@@ -120,17 +121,10 @@ export function construireRotationPdf(schedule, rotation) {
   legende('P :', HORAIRES.P, W / 2 + 70, yl); legende('R :', HORAIRES.R, W - M - 130, yl);
   texte(PAUSE, W / 2, yl + 20, { align: 'center' });
 
-  // Signatures sous les libellés ; le coin bas droit reste libre pour le QR de vérification
-  const yLabel = yl + 31;
-  const largeur = 180; const hauteur = Math.min(62, H - 10 - (yLabel + 6));
-  const roles = (schedule.validations?.length
-    ? [...schedule.validations].sort((a, b) => a.validationOrder - b.validationOrder).map((v) => v.validatorRole)
-    : schedule.validationWorkflow?.roles || ['dds', 'dg']);
-  const xDroite = W - M - 70 - largeur;
-  const signatureZones = roles.map((role, k) => {
-    const x = roles.length === 1 ? xDroite : M + k * ((xDroite - M) / (roles.length - 1));
-    texte(SIGNATAIRES[role] || role, x, yLabel, { taille: 9, style: 'bold' });
-    return { index: k + 1, x, y: H - (yLabel + 6 + hauteur), width: largeur, height: hauteur };
+  // Signatures sous les libellés
+  const signatureZones = poserSignatures(pdf, {
+    libelles: rolesSignature(schedule, schedule.validationWorkflow?.roles || ['dds', 'dg']).map((role) => SIGNATAIRES[role] || role),
+    y: yl + 31, xGauche: M,
   });
 
   return { blob: pdf.output('blob'), signatureZones };

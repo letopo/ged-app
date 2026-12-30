@@ -3,10 +3,11 @@
 // en-tête de l'hôpital, titre / mois / ROT/AST MED/MM-AA, date du jour à droite ;
 // tableau Services* | Superviseurs services (lundi-vendredi) | jours du mois,
 // cases sur plusieurs jours (noms « Dr A/Dr B » sur des lignes), cases grisées ;
-// notes en bas ; signatures Directeur médical (gauche) et Directeur Général (droite).
+// notes en bas ; signatures du Directeur médical (gauche) et du Directeur Général (droite).
 import jsPDF from 'jspdf';
 import scheduleService from '../../services/scheduleService';
 import { moisTitre } from './planningMensuelPdf';
+import { PLACE_SIGNATURES, poserSignatures, rolesSignature } from './signaturesPdf';
 
 const W = 841.89; const H = 595.28; const M = 24;
 const GRIS = [191, 191, 191];
@@ -54,7 +55,7 @@ export function construirePlanningMedecinsPdf(schedule, tableau) {
   const lignes = tableau?.lignes || [];
   const notes = tableau?.notes || [];
   const besoin = lignes.map((l) => Math.max(2, ...l.cases.map((c) => nomsEnLignes(c.texte).length), 3 * (l.nom.length > 22 ? 1 : 0)) * 9.5 + 6);
-  const dispo = H - M - (top + 2 * hTete) - (notes.length * 12 + 44);
+  const dispo = H - (top + 2 * hTete) - (10 + notes.length * 12 + 4 + PLACE_SIGNATURES);
   const facteur = Math.min(1.25, dispo / (besoin.reduce((a, b) => a + b, 0) || 1));
   const hauteurs = besoin.map((b) => b * facteur);
 
@@ -89,18 +90,9 @@ export function construirePlanningMedecinsPdf(schedule, tableau) {
   // Notes, puis signatures
   let yn = y + 10;
   notes.forEach((n, i) => { texte(n, M, yn, { taille: 8.5, gras: i > 0 || /^N\.?B/i.test(n) }); yn += 12; });
-  const roles = (schedule.validations?.length
-    ? [...schedule.validations].sort((a, b) => a.validationOrder - b.validationOrder).map((v) => v.validatorRole)
-    : schedule.validationWorkflow?.roles || ['medical_chief', 'dg']);
-  const yLabel = Math.min(yn + 4, H - M);
-  const largeur = 180; const hauteur = 46;
-  const signatureZones = roles.map((role, k) => {
-    // Premier signataire à gauche, dernier (DG) à droite
-    const xz = roles.length === 1 ? W - M - largeur : M + k * ((W - 2 * M - largeur) / (roles.length - 1));
-    texte(SIGNATAIRES[role] || role, k === roles.length - 1 && roles.length > 1 ? xz + largeur / 2 : xz + (k === 0 ? 0 : largeur / 2), yLabel,
-      { taille: 9, align: k === 0 && roles.length > 1 ? 'left' : 'center' });
-    // Le cadre est au-dessus du libellé (la signature se pose sur le bas du tableau, comme sur le papier)
-    return { index: k + 1, x: xz, y: H - (yLabel - 8), width: largeur, height: hauteur };
+  const signatureZones = poserSignatures(pdf, {
+    libelles: rolesSignature(schedule, schedule.validationWorkflow?.roles || ['medical_chief', 'dg']).map((role) => SIGNATAIRES[role] || role),
+    y: yn + 4, xGauche: M,
   });
 
   return { blob: pdf.output('blob'), signatureZones };

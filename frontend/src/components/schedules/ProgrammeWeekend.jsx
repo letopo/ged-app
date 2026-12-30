@@ -93,11 +93,11 @@ export default function ProgrammeWeekend({ schedule, content, validations = [] }
           const v = signature(sig.role);
           return (
             <div key={sig.role} style={{ width: 260, textAlign: 'center' }}>
+              <div style={{ fontWeight: 700, fontSize: 13 }}>{sig.label}</div>
               <div data-sig-zone={i + 1} style={{ height: 80, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
                 {v?.signaturePath && <img src={`/api/${v.signaturePath}`} alt="" style={{ maxHeight: 76, objectFit: 'contain' }} onError={(e) => { e.target.style.display = 'none'; }} />}
                 {v?.stampPath && <img src={`/api/${v.stampPath}`} alt="" style={{ maxHeight: 76, objectFit: 'contain' }} onError={(e) => { e.target.style.display = 'none'; }} />}
               </div>
-              <div style={{ fontWeight: 700, fontSize: 13 }}>{sig.label}</div>
               {v && <div style={{ fontSize: 11 }}>{v.firstName} {v.lastName}</div>}
             </div>
           );

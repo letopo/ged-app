@@ -7,6 +7,7 @@
 // Dessiné avec jsPDF (texte net) ; zones de signature en points pdf-lib.
 import jsPDF from 'jspdf';
 import scheduleService from '../../services/scheduleService';
+import { PLACE_SIGNATURES, poserSignatures, rolesSignature } from './signaturesPdf';
 
 const W = 841.89; const H = 595.28; const M = 26;
 const ORANGE = [246, 178, 26];
@@ -111,19 +112,17 @@ export function construirePlanningMensuelPdf({ schedule, lignes, codes, shiftTyp
   const rang = (c) => (ORDRE_LEGENDE.includes(c) ? ORDRE_LEGENDE.indexOf(c) : 99);
   const aLegender = shiftTypes.filter((st) => utilises.has(st.code) && !CONGES[st.code])
     .sort((a, b) => rang(a.code) - rang(b.code) || a.code.localeCompare(b.code));
-  const signataires = (schedule.validations?.length
-    ? [...schedule.validations].sort((a, b) => a.validationOrder - b.validationOrder).map((v) => v.validatorRole)
-    : schedule.validationWorkflow?.roles || ['dg']);
+  const signataires = rolesSignature(schedule, schedule.validationWorkflow?.roles || ['dg']);
   const legendeDroite = modele.legendeDeuxColonnes ? aLegender.filter((st) => st.code.includes('/')) : [];
   const legendeGauche = aLegender.filter((st) => !legendeDroite.includes(st));
   const hLegende = Math.max(legendeGauche.length, legendeDroite.length) * 12 + (modele.note ? 16 : 8);
   // Légende sur 2 colonnes : la signature passe en dessous (comme sur le papier)
-  const hBas = modele.legendeDeuxColonnes ? hLegende + 70 : Math.max(hLegende, 74);
+  const hBas = modele.legendeDeuxColonnes ? hLegende + 12 + PLACE_SIGNATURES : Math.max(hLegende + 14, 12 + PLACE_SIGNATURES);
 
   // Hauteur des lignes : remplir la page sans déborder
   const nbAgents = lignes.filter((l) => l.employee).length || 1;
   const nbSep = lignes.filter((l) => l.separation).length;
-  const dispo = H - M - hBas - (top + 2 * hTete);
+  const dispo = H - hBas - (top + 2 * hTete);
   const hLigne = Math.max(9, Math.min(17, (dispo - nbSep * 10) / nbAgents));
   const hSep = Math.min(10, hLigne * 0.7);
 
@@ -198,14 +197,10 @@ export function construirePlanningMensuelPdf({ schedule, lignes, codes, shiftTyp
   };
   const finLegende = Math.max(colonneLegende(legendeGauche, xJours), colonneLegende(legendeDroite, xJours + 300));
   if (modele.note) texte(modele.note, M, finLegende + 2, { taille: 8.5, gras: true });
-  const largeur = 170; const hauteur = 52;
-  const yLabel = Math.min(modele.legendeDeuxColonnes ? finLegende + 64 : y + 70, H - M - 6);
-  const signatureZones = signataires.map((role, k) => {
-    // Le dernier signataire (le DG) à droite, les précédents vers la gauche
-    const xz = W - M - largeur - (signataires.length - 1 - k) * (largeur + 40);
-    texte(modele.signataires?.[role] || SIGNATAIRES[role] || role, xz + largeur / 2, yLabel, { taille: 10, gras: true, align: 'center' });
-    const yHaut = yLabel - 8 - hauteur;
-    return { index: k + 1, x: xz, y: H - (yHaut + hauteur), width: largeur, height: hauteur };
+  // Signatures sous les libellés : sous la légende, ou à sa droite si elle est sur une colonne
+  const signatureZones = poserSignatures(pdf, {
+    libelles: signataires.map((role) => modele.signataires?.[role] || SIGNATAIRES[role] || role),
+    y: modele.legendeDeuxColonnes ? finLegende + 14 : y + 12, xGauche: modele.legendeDeuxColonnes ? M : W / 2 - 60, taille: 10,
   });
 
   return { blob: pdf.output('blob'), signatureZones };

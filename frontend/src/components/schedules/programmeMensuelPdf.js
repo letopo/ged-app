@@ -9,6 +9,7 @@
 import jsPDF from 'jspdf';
 import logoUrl from '../../assets/logo-ordre-malte.png';
 import { casesLigne, colonnesMensuel, estGrisee, fusionServices, modeleDe, tableauxMensuel, tetesDe, titresMensuel } from './mensuelRegles';
+import { HAUTEUR_SIGNATURE, poserSignatures, rolesSignature } from './signaturesPdf';
 
 const W = 841.89; const H = 595.28; const M = 40;
 const GRIS = { R: [184, 184, 184], W: [140, 140, 140] };
@@ -25,6 +26,7 @@ export async function construireMensuelPdf(schedule, mensuel) {
   const pdf = new jsPDF({ orientation: 'l', unit: 'pt', format: 'a4' });
   const modele = modeleDe(schedule);
   const { legende, services, sections, entete, gris, grisWeekEnd, signataires, note, compact, adresse, conges } = modele;
+  const hSignature = modele.hauteurSignature || HAUTEUR_SIGNATURE;
   const tableaux = tableauxMensuel(modele, mensuel.lignes);
   const colonnes = colonnesMensuel(schedule.year, schedule.month, modele.moisSeul);
   pdf.setLineWidth(0.6);
@@ -47,7 +49,7 @@ export async function construireMensuelPdf(schedule, mensuel) {
   const colService = services && !sections ? 112 : 0; const colNom = colService + 74;
   const colJ = (W - 2 * M - colNom) / colonnes.length;
   const xJ = (i) => M + colNom + i * colJ;
-  const bas = compact ? 108 : (legende.length + (note ? 1 : 0)) * 11 + 106; // légende + signatures
+  const bas = (compact ? 40 : (legende.length + (note ? 1 : 0)) * 11 + 38) + hSignature; // légende + signatures
   const hLigne = Math.max(8, Math.min(17, (H - 14 - bas - top - tableaux.length * (2 * hTete + (sections ? 20 : 0))) / (mensuel.lignes.length || 1)));
   const taille = Math.min(8.5, hLigne * 0.62);
 
@@ -88,17 +90,10 @@ export async function construireMensuelPdf(schedule, mensuel) {
   }
   if (note && !compact) { gauche(note, M + colNom, y, 400, 8); y += 11; }
 
-  // Signatures sous les libellés ; le coin bas droit reste libre pour le QR de vérification
-  const roles = (schedule.validations?.length
-    ? [...schedule.validations].sort((a, b) => a.validationOrder - b.validationOrder).map((v) => v.validatorRole)
-    : Object.keys(signataires));
-  const yLabel = y + 12;
-  const largeur = 180; const hauteur = Math.min(72, H - 12 - (yLabel + 8));
-  const xGauche = services ? M + 20 : M + colNom; const xDroite = W - M - 60 - largeur;
-  const signatureZones = roles.map((role, k) => {
-    const x = roles.length === 1 ? (W - largeur) / 2 : xGauche + k * ((xDroite - xGauche) / (roles.length - 1));
-    gauche(signataires[role] || role, x, yLabel, largeur, 9.5, true);
-    return { index: k + 1, x, y: H - (yLabel + 8 + hauteur), width: largeur, height: hauteur };
+  // Signatures sous les libellés
+  const signatureZones = poserSignatures(pdf, {
+    libelles: rolesSignature(schedule, Object.keys(signataires)).map((role) => signataires[role] || role),
+    y: y + 12, xGauche: services ? M + 20 : M + colNom, seulAuMilieu: true, hauteur: hSignature,
   });
   return { blob: pdf.output('blob'), signatureZones };
 }
