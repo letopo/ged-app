@@ -1,5 +1,5 @@
 // frontend/src/components/schedules/ProgrammeMensuelEdit.jsx
-// Saisie d'un programme mensuel (majors, agents des services hospitaliers, biomédical et radiologie) : une ligne par personne, J / R d'un
+// Saisie d'un programme mensuel (majors, agents des services hospitaliers, biomédical et radiologie, paramédical) : une ligne par personne, J / R d'un
 // clic, congés avec leurs dates. Repris du mois précédent.
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -8,7 +8,7 @@ import api from '../../services/api';
 import scheduleService from '../../services/scheduleService';
 import { showPdfPreview } from '../PdfPreviewModal';
 import { construireMensuelPdf } from './programmeMensuelPdf';
-import { casesLigne, choixRythmes, colonnesMensuel, joursOuvres, joursRythme, modeleDe } from './mensuelRegles';
+import { casesLigne, choixRythmes, colonnesMensuel, estCycle, joursOuvres, joursRythme, modeleDe } from './mensuelRegles';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const input = { width: '100%', boxSizing: 'border-box', padding: '3px 5px', border: '1px solid var(--border)', borderRadius: 4, background: 'var(--surface)', color: 'var(--fg)', fontSize: 12 };
@@ -20,12 +20,14 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
   const [mensuel, setMensuel] = useState(() => clone(schedule.content.mensuel));
   const [modifie, setModifie] = useState(false);
   const [enCours, setEnCours] = useState(false);
-  const colonnes = colonnesMensuel(schedule.year, schedule.month);
-  const { services, sections, codes, gris } = modeleDe(schedule);
+  const { services, sections, codes, gris, moisSeul, rythmes: avecCycles } = modeleDe(schedule);
+  const colonnes = colonnesMensuel(schedule.year, schedule.month, moisSeul).filter((c) => !c.hors);
+  const avecRythme = services || avecCycles;
+  const remplir = (l) => { l.jours = joursRythme(l.rythme, colonnes, schedule.scheduleType, l.depart); };
   const suite = [...codes, ''];
   const rythmes = choixRythmes(colonnes, schedule.scheduleType);
-  const nouvelleLigne = (service = '') => (services
-    ? { service, nom: '', rythme: rythmes[0][0], jours: joursRythme(rythmes[0][0], colonnes, schedule.scheduleType), conges: [] }
+  const nouvelleLigne = (service = '') => (avecRythme
+    ? { ...(services ? { service } : {}), nom: '', rythme: rythmes[0][0], jours: joursRythme(rythmes[0][0], colonnes, schedule.scheduleType), conges: [] }
     : { nom: '', jours: joursOuvres(colonnes), conges: [] });
   const maj = (fn) => { setMensuel((prev) => { const n = clone(prev); fn(n.lignes); return n; }); setModifie(true); };
   const noms = useMemo(() => [...new Set(employees.map((e) => String(e.lastName || '').trim().toUpperCase()).filter(Boolean))].sort(), [employees]);
@@ -96,19 +98,19 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
 
       <div style={{ padding: 16, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
         <div style={{ fontSize: 13, color: 'var(--fg-muted)' }}>
-          {services
-            ? `Le rythme remplit la ligne ; cliquez ensuite sur un jour pour le changer (${codes.map((c) => (c === 'W' ? 'gris = week-end ou jour férié travaillé' : c)).join(', ')}, vide). ${sections ? 'Chaque service forme son propre tableau : pour en ajouter un, ajoutez une ligne et écrivez son nom. ' : 'Deux lignes voisines du même service partagent sa case. '}`
+          {avecRythme
+            ? `Le rythme remplit la ligne ; cliquez ensuite sur un jour pour le changer (${codes.map((c) => (c === 'W' ? 'gris = week-end ou jour férié travaillé' : c)).join(', ')}, vide). ${!services ? 'Pour un cycle de jours et de nuits, indiquez son premier jour. ' : sections ? 'Chaque service forme son propre tableau : pour en ajouter un, ajoutez une ligne et écrivez son nom. ' : 'Deux lignes voisines du même service partagent sa case. '}`
             : 'J du lundi au vendredi, R le week-end : cliquez sur un jour pour le changer (J, R, vide). '}
           Un congé couvre ses jours en une seule case. Le mois suivant reprendra les noms et les congés en cours.
         </div>
         <div style={{ background: 'var(--surface)', borderRadius: 'var(--radius-3)', padding: 12, boxShadow: 'var(--shadow-1)', overflowX: 'auto' }}>
-          <table style={{ borderCollapse: 'collapse', tableLayout: 'fixed', width: 535 + (services ? 420 : 0) + colonnes.length * 30 }}>
-            <colgroup>{services && <col style={{ width: 180 }} />}<col style={{ width: 160 }} />{services && <col style={{ width: 215 }} />}<col style={{ width: services ? 105 : 80 }} />{colonnes.map((c) => <col key={c.index} style={{ width: 30 }} />)}<col style={{ width: 295 }} /></colgroup>
+          <table style={{ borderCollapse: 'collapse', tableLayout: 'fixed', width: 535 + (services ? 420 : avecRythme ? 230 : 0) + colonnes.length * 30 }}>
+            <colgroup>{services && <col style={{ width: 180 }} />}<col style={{ width: 160 }} />{avecRythme && <col style={{ width: services ? 215 : 230 }} />}<col style={{ width: services ? 105 : 80 }} />{colonnes.map((c) => <col key={c.index} style={{ width: 30 }} />)}<col style={{ width: 295 }} /></colgroup>
             <thead>
               <tr>
                 {services && <th style={{ ...th, textAlign: 'left' }}>Service</th>}
                 <th style={{ ...th, textAlign: 'left' }}>Nom</th>
-                {services && <th style={{ ...th, textAlign: 'left' }}>Rythme</th>}
+                {avecRythme && <th style={{ ...th, textAlign: 'left' }}>Rythme</th>}
                 <th style={th} />
                 {colonnes.map((c) => <th key={c.index} style={{ ...th, background: c.weekEnd ? 'var(--surface-3)' : undefined, color: c.jour !== c.index + 1 ? 'var(--fg-subtle)' : th.color }}>{c.lettre}<br />{c.jour}</th>)}
                 <th style={{ ...th, textAlign: 'left', paddingLeft: 10 }}>Congés</th>
@@ -119,11 +121,17 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
                 <tr key={li} style={{ borderTop: '1px solid var(--border)' }}>
                   {services && <td style={{ padding: 3 }}><input style={input} aria-label="Service" placeholder="Service" value={l.service} onChange={(e) => maj((t) => { t[li].service = e.target.value.toUpperCase(); })} /></td>}
                   <td style={{ padding: 3 }}><input style={{ ...input, fontWeight: 600 }} list="mensuel-noms" aria-label="Nom" placeholder="Nom" value={l.nom} onChange={(e) => maj((t) => { t[li].nom = e.target.value.toUpperCase(); })} /></td>
-                  {services && (
+                  {avecRythme && (
                     <td style={{ padding: 3 }}>
-                      <select style={input} aria-label="Rythme" value={l.rythme} onChange={(e) => maj((t) => { t[li].rythme = e.target.value; t[li].jours = joursRythme(e.target.value, colonnes, schedule.scheduleType); })}>
+                      <select style={input} aria-label="Rythme" value={l.rythme} onChange={(e) => maj((t) => { t[li].rythme = e.target.value; t[li].depart = estCycle(e.target.value, schedule.scheduleType) ? t[li].depart || colonnes[0].date : undefined; remplir(t[li]); })}>
                         {rythmes.map(([v, x]) => <option key={v} value={v}>{x}</option>)}
                       </select>
+                      {estCycle(l.rythme, schedule.scheduleType) && (
+                        <label style={{ display: 'flex', gap: 4, alignItems: 'center', marginTop: 3, fontSize: 11, color: 'var(--fg-muted)', whiteSpace: 'nowrap' }}>
+                          Premier jour du cycle
+                          <input type="date" style={{ ...input, padding: '2px 1px', fontSize: 10 }} value={l.depart || ''} onChange={(e) => { const v = e.target.value; if (v) maj((t) => { t[li].depart = v; remplir(t[li]); }); }} />
+                        </label>
+                      )}
                     </td>
                   )}
                   <td style={{ padding: 3, whiteSpace: 'nowrap' }}>

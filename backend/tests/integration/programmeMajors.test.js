@@ -24,6 +24,11 @@ before(async () => {
   const major = await f.user({ role: 'user', lastName: 'Zmajor' });
   const service = await Service.create({ name: `Majors ${Date.now()}`, tenantId: f.tenant.id }, { hooks: false });
   await ServiceMember.create({ serviceId: service.id, userId: major.id, fonction: 'Major' });
+  // Major d'un autre établissement : ne doit jamais être proposé
+  const autre = makeFactory(await createTenant());
+  const major2 = await autre.user({ role: 'user', lastName: 'Ailleurs' });
+  const service2 = await Service.create({ name: `Majors autre ${Date.now()}`, tenantId: autre.tenant.id }, { hooks: false });
+  await ServiceMember.create({ serviceId: service2.id, userId: major2.id, fonction: 'Major' });
 });
 after(async () => { await sequelize.close(); });
 
@@ -54,6 +59,6 @@ test('créer (majors proposés), enregistrer, reprendre, soumettre', async () =>
   assert.equal((await request(app).post(`/api/schedules/${nov.body.id}/submit`).set(as())).status, 200);
   assert.equal((await request(app).put(`/api/schedules/${nov.body.id}/mensuel`).set(as()).send({ mensuel })).status, 409);
   // Programme sans personne : pas de soumission
-  await request(app).put(`/api/schedules/${dec.body.id}/mensuel`).set(as()).send({ mensuel: { lignes: [] } });
+  assert.equal((await request(app).put(`/api/schedules/${dec.body.id}/mensuel`).set(as()).send({ mensuel: { lignes: [] } })).status, 200);
   assert.equal((await request(app).post(`/api/schedules/${dec.body.id}/submit`).set(as())).status, 400);
 });

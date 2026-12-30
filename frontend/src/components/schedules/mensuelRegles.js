@@ -34,6 +34,24 @@ export const MODELES = {
     ],
     signataires: { dds: 'La directrice des soins', dg: 'Vu le Directeur général' },
   },
+  paramedical_services: {
+    rythmes: true,
+    moisSeul: true, // les colonnes après la fin du mois restent vides
+    compact: true, // une trentaine de noms : en-tête et légende resserrés
+    tetes: ['MOIS', 'Noms'],
+    entete: ['HOPITAL ST-JEAN DE MALTE', 'ORDRE DE MALTE', 'BP 56 NJOMBE'],
+    titres: (mois, annee, numero) => [
+      'ROTATION DU PERSONNEL PARAMEDICAL - SERVICES HOSPITALIERS',
+      `DU MOIS ${/^[AO]/.test(mois) ? "D'" : 'DE '}${mois} ${annee}`,
+      `ROT/PARMED/${String(numero).padStart(2, '0')}-${String(annee).slice(-2)}`,
+    ],
+    fichier: 'rotation-paramedical',
+    codes: ['P', 'J', 'N', 'S', 'R'],
+    gris: 'R',
+    legende: [['P', 'Lundi à vendredi : 7 h 30 - 16 h 30'], ['N', '17 h - 7 h 30'], ['R', 'Repos']],
+    note: '(1 heure de pause par jour)',
+    signataires: { dds: 'La Directrice des soins', dg: 'Vu, le Directeur Général' },
+  },
   biomed_radio: {
     services: true,
     sections: true, // un tableau par service, son nom au-dessus
@@ -57,28 +75,36 @@ export const MODELES = {
     signataires: { dds: 'La Directrice des soins', dg: 'Vu, le Directeur Général' },
   },
 };
+export const tetesDe = (modele) => modele.tetes || (modele.services ? ['Dates', 'Noms'] : ['JOURS', 'DATES']);
 export const modeleDe = (schedule) => MODELES[schedule.scheduleType] || MODELES.majors;
 export const titresMensuel = (schedule) => modeleDe(schedule).titres(
   scheduleService.getMonthName(schedule.month).toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), schedule.year, schedule.month);
 
-/** Les 31 colonnes : jours du mois, puis premiers jours du mois suivant. */
-export const colonnesMensuel = (annee, mois) => Array.from({ length: COLONNES }, (_, i) => {
+/** Les 31 colonnes : jours du mois, puis premiers jours du mois suivant (sans date si `moisSeul`). */
+export const colonnesMensuel = (annee, mois, moisSeul = false) => Array.from({ length: COLONNES }, (_, i) => {
   const d = new Date(Date.UTC(annee, mois - 1, i + 1));
   const dow = d.getUTCDay();
+  if (moisSeul && d.getUTCMonth() !== mois - 1) return { index: i, jour: '', date: d.toISOString().slice(0, 10), lettre: '', weekEnd: false, hors: true };
   return { index: i, jour: d.getUTCDate(), date: d.toISOString().slice(0, 10), lettre: ['D', 'L', 'M', 'M', 'J', 'V', 'S'][dow], weekEnd: dow === 0 || dow === 6 };
 });
 export const joursOuvres = (colonnes) => colonnes.map((c) => (c.weekEnd ? 'R' : 'J'));
 
 const EQUIPE = ['J', 'J', 'J', 'J', 'J', 'W', 'W'];
 const SEMAINE = ['J', 'J', 'J', 'J', 'J', 'R', 'R'];
+const SEMAINE_P = ['P', 'P', 'P', 'P', 'P', 'R', 'R'];
 const REPOS_V = ['J', 'J', 'J', 'J°', 'R', 'R', 'R'];
 const ASTREINTE = ['J°/A', 'J°/A', 'J°/A', 'J/A', 'J/A', 'A', 'A'];
-/** Mêmes rythmes que backend/src/utils/programmeMensuel.js : [semaine impaire, semaine paire], du lundi au dimanche. */
+/** Mêmes rythmes que backend/src/utils/programmeMensuel.js : [semaine impaire, semaine paire], ou cycle depuis `depart`. */
 const RYTHMES = {
   hospital_services_agents: {
     equipe: [EQUIPE, EQUIPE],
     alterneA: [['P', 'P', 'P', 'P', 'P', 'W', 'W'], ['J°', 'J°', 'J°', 'J°', 'J°', 'R', 'R']],
     alterneB: [['J°', 'J°', 'J°', 'J°', 'J°', 'R', 'R'], ['P', 'P', 'P', 'P', 'P', 'W', 'W']],
+  },
+  paramedical_services: {
+    semaine: [SEMAINE_P, SEMAINE_P],
+    joursNuits: 'JJJRRRNNNRRR',
+    nuits: 'NNNRRR',
   },
   biomed_radio: {
     semaine: [SEMAINE, SEMAINE],
@@ -88,14 +114,19 @@ const RYTHMES = {
 };
 const numeroJour = (date) => Date.parse(date) / 86400000 - 4; // depuis le lundi 05/01/1970
 const rythmesDe = (type) => RYTHMES[type] || RYTHMES.hospital_services_agents;
-export const joursRythme = (rythme, colonnes, type) => {
+export const estCycle = (rythme, type) => typeof rythmesDe(type)[rythme] === 'string';
+export const joursRythme = (rythme, colonnes, type, depart) => {
   const semaines = rythmesDe(type)[rythme] || Object.values(rythmesDe(type))[0];
+  if (typeof semaines === 'string') {
+    const debut = numeroJour(depart || colonnes[0].date);
+    return colonnes.map((c) => semaines[(((numeroJour(c.date) - debut) % semaines.length) + semaines.length) % semaines.length]);
+  }
   return colonnes.map((c) => { const n = numeroJour(c.date); return semaines[Math.floor(n / 7) % 2 === 1 ? 0 : 1][n % 7]; });
 };
 /** Choix proposés, l'alternance étant décrite par la première semaine complète du mois. */
 export const choixRythmes = (colonnes, type) => {
   const lundi = colonnes.find((c) => c.lettre === 'L');
-  const noms = { equipe: 'J + week-end en équipe', semaine: 'J + repos le week-end' };
+  const noms = { equipe: 'J + week-end en équipe', semaine: `${joursRythme('semaine', [lundi], type)[0]} + repos le week-end`, joursNuits: '3 jours, 3 repos, 3 nuits, 3 repos', nuits: '3 nuits, 3 repos' };
   return Object.keys(rythmesDe(type)).map((r) => [r, noms[r] || `Alterné : ${joursRythme(r, [lundi], type)[0]} la semaine du ${lundi.jour}`]);
 };
 

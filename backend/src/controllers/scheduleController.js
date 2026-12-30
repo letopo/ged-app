@@ -60,13 +60,13 @@ export const createSchedule = async (req, res) => {
         || await tableauACopier({ annee: Number(year), mois: Number(month), transaction });
       content = { tableau };
     }
-    // Rotation du personnel paramédical : files × services, reprise du mois précédent
-    if (scheduleType === 'paramedical_services') {
+    // Rotation des services et de la pharmacie : files × services, reprise du mois précédent
+    if (scheduleType === 'paramedical_pharmacy') {
       const rotation = normaliserRotation(req.body.content?.rotation, Number(year), Number(month))
         || await rotationACopier({ annee: Number(year), mois: Number(month), transaction });
       content = { rotation };
     }
-    // Programme mensuel (majors, ASH) : une ligne par personne, repris du mois précédent
+    // Programme mensuel (majors, ASH, radiologie, paramédical) : une ligne par personne, repris du mois précédent
     if (estProgrammeMensuel(scheduleType)) {
       const mensuel = normaliserMensuel(req.body.content?.mensuel, Number(year), Number(month), scheduleType)
         || await mensuelACopier({ type: scheduleType, annee: Number(year), mois: Number(month), transaction });
@@ -227,9 +227,14 @@ export const getScheduleById = async (req, res) => {
     result.validations = Array.isArray(result.validations) ? result.validations : [];
 
     // Brouillon paramédical créé avant le modèle papier et resté vide : on propose le tableau
-    if (result.scheduleType === 'paramedical_services' && result.status === 'draft'
-      && !result.content?.rotation && !result.assignments.length) {
-      result.content = { ...(result.content || {}), rotation: await rotationACopier({ annee: result.year, mois: result.month }) };
+    if (result.status === 'draft' && !result.assignments.length) {
+      const periode = { annee: result.year, mois: result.month };
+      if (result.scheduleType === 'paramedical_pharmacy' && !result.content?.rotation) {
+        result.content = { ...(result.content || {}), rotation: await rotationACopier(periode) };
+      }
+      if (result.scheduleType === 'paramedical_services' && !result.content?.mensuel) {
+        result.content = { ...(result.content || {}), mensuel: await mensuelACopier({ type: result.scheduleType, ...periode }) };
+      }
     }
 
     res.json(result);
@@ -422,7 +427,7 @@ export const submitForValidation = async (req, res) => {
     // Vérifier qu'il y a des affectations (programme du week-end : des noms dans les cases)
     const estProgramme = schedule.scheduleType === 'weekend' && Array.isArray(schedule.content?.services);
     const estTableau = schedule.scheduleType === 'medical_duties' && Array.isArray(schedule.content?.tableau?.lignes);
-    const estRotation = schedule.scheduleType === 'paramedical_services' && Array.isArray(schedule.content?.rotation?.files);
+    const estRotation = schedule.scheduleType === 'paramedical_pharmacy' && Array.isArray(schedule.content?.rotation?.files);
     const estMensuel = estProgrammeMensuel(schedule.scheduleType);
     const assignmentsCount = estMensuel ? (schedule.content?.mensuel?.lignes || []).filter((l) => l.nom).length : estRotation ? personnesRotation(schedule.content.rotation) : estProgramme
       ? casesRemplies(schedule.content)
@@ -818,7 +823,7 @@ export const saveRotationParamedicale = async (req, res) => {
   try {
     const schedule = await Schedule.findByPk(req.params.id);
     if (!schedule || !schedule.isActive) return res.status(404).json({ message: 'Planning non trouvé' });
-    if (schedule.scheduleType !== 'paramedical_services') return res.status(400).json({ message: 'Ce planning n’est pas la rotation du personnel paramédical' });
+    if (schedule.scheduleType !== 'paramedical_pharmacy') return res.status(400).json({ message: 'Ce planning n’est pas la rotation du personnel paramédical' });
     if (schedule.status !== 'draft') return res.status(409).json({ message: 'Planning déjà soumis : il ne peut plus être modifié' });
     const rotation = normaliserRotation(req.body?.rotation, schedule.year, schedule.month);
     if (!rotation || !rotation.files.length || !rotation.colonnes.length) return res.status(400).json({ message: 'Planning illisible : au moins une file et un service sont nécessaires' });
