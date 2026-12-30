@@ -72,6 +72,7 @@ export const MODELES = {
       ['R', 'Repos'],
     ],
     signataires: { lab_coordinator: 'Le Coordonnateur des Laboratoires' },
+    hauteurSignature: 88, // son cachet est plus haut que les autres
   },
   biomed_radio: {
     services: true,

@@ -2449,6 +2449,16 @@ const RELEASE_NOTES = [
       'Le planning est validé et signé par le Coordonnateur des Laboratoires (Chef de Service du Laboratoire).',
     ],
   },
+  {
+    id: '2026-12-30-plannings-signatures',
+    date: '2026-12-30',
+    target: '/schedules',
+    title: 'Plannings : chaque signature sous son titre',
+    items: [
+      'Sur le PDF de tous les plannings, la signature et le cachet tombent maintenant juste sous l’appellation : « La Directrice des Soins » à gauche, « Vu, le Directeur Général » à droite.',
+      'La place est réservée en bas de page : un cachet ne recouvre plus le tableau, la légende ni le QR code de vérification.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

@@ -992,7 +992,8 @@ async function reactivateLinkedWorkRequest(originDocument, transaction) {
             targetPage.drawText(name,    { x: textX + 2, y: sigY + 12, size: 8, font: boldFont, color: rgb(0.1, 0.1, 0.1) });
             targetPage.drawText(`Le ${dateStr}`, { x: textX + 2, y: sigY + 2, size: 7, font: regFont, color: rgb(0.4, 0.4, 0.4) });
           }
-          if (poOriginalUser) {
+          // Avec le cachet, la mention est écrite une seule fois, sous le cachet
+          if (poOriginalUser && validationType === 'signature') {
             const poFont = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
             const poX = activeZone ? activeZone.x + 4 : (baseX + 4);
             targetPage.drawText(
