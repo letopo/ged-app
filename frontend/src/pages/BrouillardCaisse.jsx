@@ -6,7 +6,8 @@
 // brouillard part en signature au Directeur, avec les folios journaliers signés (FolioCaisse.jsx).
 // Brouillard journalier (24/12/2026) : deux journaux, « Brouillard de caisse » et
 // « Payement OM », préremplis par le folio signé, corrigés par la comptable
-// d'après son papier ; chaque jour, la feuille part en signature au DG.
+// d'après son papier ; chaque jour, la feuille part en signature au DG, avec la
+// liste des règlements clients du jour lue dans Sage (30/12/2026).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
@@ -46,7 +47,7 @@ export const tag = (color) => ({ display: 'inline-block', fontSize: 10.5, fontWe
 const ORIGINES = { sage: ['Sage', 'var(--brand)'], pc: ['PC GED', 'var(--success)'], import: ['Excel', 'var(--fg-subtle)'], folio: ['Folio signé', 'var(--success)'] };
 export const ETATS_FOLIO = { ouvert: ['en préparation', 'var(--fg-subtle)'], en_signature: ['chez le DG', 'var(--warning)'], signe: ['signé', 'var(--success)'], refuse: ['refusé', 'var(--danger)'] };
 const STATUTS_DOC = { pending_validation: 'en signature', approved: 'signé', rejected: 'refusé' };
-const JOURNAUX = { caisse: 'Brouillard de caisse', om: 'Payement OM' };
+const JOURNAUX = { caisse: 'Brouillard de caisse', om: 'Payement OM', regl: 'Liste des règlements' };
 const ETATS_ENVOI = { en_signature: ['chez le DG', 'var(--warning)'], signe: ['visé DG', 'var(--success)'], refuse: ['refusé', 'var(--danger)'] };
 /** Date de la feuille envoyée (chez le DG ou signée) qui bloque ce jour, sinon null. */
 const jourBloquePar = (envois, date) => Object.entries(envois || {})
@@ -73,7 +74,7 @@ function SignatureJourModal({ moisId, date, journal, onClose, onDone, t }) {
     <div role="dialog" aria-modal="true" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} onClick={onClose}>
       <div style={{ ...card, width: 'min(500px, 100%)', padding: 18 }} onClick={(e) => e.stopPropagation()}>
         <h3 style={{ margin: '0 0 6px', fontSize: 16 }}>{t('Envoyer « {{j}} » du {{d}} au DG', { j: t(JOURNAUX[journal]), d: jj })}</h3>
-        <p style={{ ...small, margin: '0 0 10px' }}>{t('La feuille du jour part en signature au Directeur. Tant qu’elle est chez lui ou signée, ce jour et ceux d’avant ne se modifient plus (si elle est refusée, vous la corrigez et la renvoyez).')}</p>
+        <p style={{ ...small, margin: '0 0 10px' }}>{journal === 'regl' ? t('La liste est relue dans Sage au moment de l’envoi, puis part en signature au Directeur. Vérifiez que tous les règlements du jour y sont saisis.') : t('La feuille du jour part en signature au Directeur. Tant qu’elle est chez lui ou signée, ce jour et ceux d’avant ne se modifient plus (si elle est refusée, vous la corrigez et la renvoyez).')}</p>
         {!circuit ? <div style={small}><Loader size={12} className="animate-spin" /> {t('Chargement…')}</div>
           : circuit.error ? <div style={{ color: 'var(--danger)', fontSize: 13 }}>{circuit.error}</div>
             : circuit.steps.map((s) => (
@@ -92,6 +93,111 @@ function SignatureJourModal({ moisId, date, journal, onClose, onDone, t }) {
           <button type="button" style={btn(true, !pret || busy)} disabled={!pret || busy} onClick={envoyer}>{busy ? <Loader size={14} className="animate-spin" /> : <Send size={14} />}{t('Envoyer au DG')}</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// Liste des règlements clients du jour (30/12/2026) : lue dans la Gestion
+// commerciale de Sage, comme l'impression « Saisie des règlements clients ».
+function ReglementsClients({ t, moisId, jours, jour, setJour, envois, ecrire, onEnvoyer }) {
+  const [parJour, setParJour] = useState({});
+  const [liste, setListe] = useState(null); // { date, ... } ou { date, erreur }
+  const [relire, setRelire] = useState(0);
+  const envoi = envois[jour] || null;
+  const envoye = envoi && envoi.etat !== 'refuse';
+  useEffect(() => {
+    let actif = true;
+    brouillardCaisseAPI.reglements(moisId).then((r) => { if (actif) setParJour(r.data.jours || {}); }).catch(() => { if (actif) setParJour({}); });
+    return () => { actif = false; };
+  }, [moisId, relire]);
+  useEffect(() => {
+    if (!jour) return undefined;
+    let actif = true;
+    setListe(null);
+    brouillardCaisseAPI.reglements(moisId, jour).then((r) => { if (actif) setListe(r.data); }).catch((e) => { if (actif) setListe({ date: jour, erreur: errMsg(e, t) }); });
+    return () => { actif = false; };
+  }, [moisId, jour, relire, t]);
+  const jj = jour ? new Date(`${jour}T00:00:00Z`) : null;
+  const apercu = () => showPdfPreview({
+    title: t('Liste des règlements du {{d}}', { d: jj.toLocaleDateString('fr-FR', { timeZone: 'UTC' }) }),
+    fileName: `liste-reglements-${jour}.pdf`,
+    load: () => brouillardCaisseAPI.jourPdf(moisId, jour, 'regl').then((r) => r.data),
+  });
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'flex-start' }}>
+      <div style={{ ...card, padding: 0, overflow: 'hidden', flex: '1 1 280px', maxWidth: 360 }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <thead><tr><th style={th}>{t('Jour')}</th><th style={{ ...th, textAlign: 'right' }}>{t('Règlements')}</th><th style={{ ...th, textAlign: 'right' }}>{t('Montant')}</th></tr></thead>
+          <tbody>
+            {jours.map((x) => {
+              const r = parJour[x.date];
+              const e = envois[x.date];
+              return (
+                <tr key={x.date} onClick={() => setJour(x.date)} style={{ cursor: 'pointer', background: x.date === jour ? 'var(--brand-soft)' : undefined }}>
+                  <td style={{ ...td, fontWeight: x.date === jour ? 700 : 500, color: r ? 'var(--fg)' : 'var(--fg-subtle)' }}>
+                    {jourDe(x.date)} <span style={small}>{t(JOURS[x.jourSemaine])}</span>
+                    {x.date === todayIso() && <span style={tag('var(--brand)')}>{t('auj.')}</span>}
+                    {e && <span style={tag(ETATS_ENVOI[e.etat][1])}>{t(ETATS_ENVOI[e.etat][0])}</span>}
+                  </td>
+                  <td style={num}>{r ? fmt(r.n) : ''}</td>
+                  <td style={num}>{r ? fmt(r.montant) : ''}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {jour && (
+        <div style={{ ...card, flex: '3 1 420px', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+            <h3 style={{ margin: 0, fontSize: 15 }}>
+              {t('Règlements clients')} · {jj.toLocaleDateString('fr-FR', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' })}
+              {envoi && <span style={tag(ETATS_ENVOI[envoi.etat][1])}>{t(ETATS_ENVOI[envoi.etat][0])}</span>}
+            </h3>
+            <span style={{ flex: 1 }} />
+            <button type="button" style={btn(false, !liste)} disabled={!liste} onClick={() => setRelire((n) => n + 1)}><RefreshCw size={14} />{t('Relire Sage')}</button>
+            {!envoye && liste?.n > 0 && <button type="button" style={btn(false)} onClick={apercu}><FileText size={14} />{t('Aperçu')}</button>}
+            {ecrire && !envoye && liste?.n > 0 && jour <= todayIso() && (
+              <button type="button" style={btn(true)} onClick={onEnvoyer}><Send size={14} />{envoi ? t('Renvoyer au DG') : t('Envoyer au DG')}</button>
+            )}
+          </div>
+          {envoi && (
+            <p style={{ ...small, margin: '0 0 8px' }}>
+              {t('Feuille envoyée le {{d}} par {{n}}', { d: fmtStamp(envoi.envoyeAt), n: envoi.envoyeParNom || '—' })} · <a href={`/documents/${envoi.documentId}`} style={{ color: 'var(--brand)' }}>{t('voir le document')}</a>.
+            </p>
+          )}
+          {!liste ? <Chargement texte={t('Lecture des règlements dans Sage…')} />
+            : liste.erreur ? <p style={{ color: 'var(--danger)', fontSize: 13, margin: 0 }}>{liste.erreur}</p>
+              : !liste.n ? <p style={{ ...small, margin: 0 }}>{t('Aucun règlement client dans Sage ce jour-là.')}</p> : (
+                <>
+                  <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13, marginBottom: 8 }}>
+                    <span>{t('Total général')} : <strong>{fmt(liste.total)} FCFA</strong> ({t('{{n}} règlements', { n: liste.n })})</span>
+                    {liste.parJournal.map((x) => <span key={x.journal} style={{ color: 'var(--fg-muted)' }}>{x.journal} : {fmt(x.montant)}</span>)}
+                  </div>
+                  {liste.attente > 0 && <p style={{ color: 'var(--warning)', fontSize: 12.5, margin: '0 0 8px' }}>{t('{{n}} règlement(s) à 1 FCFA : le vrai montant n’est pas encore saisi dans Sage.', { n: liste.attente })}</p>}
+                  {liste.apresArret.n > 0 && <p style={{ color: 'var(--warning)', fontSize: 12.5, margin: '0 0 8px' }}>{t('{{n}} règlement(s) pour {{m}} FCFA saisis après l’arrêt de la caisse : ils sont dans cette liste, mais pas dans le folio de la caissière.', { n: liste.apresArret.n, m: fmt(liste.apresArret.montant) })}</p>}
+                  <div style={{ overflow: 'auto', maxHeight: '65vh' }}>
+                    <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                      <thead><tr>{['Journal', 'Libellé', 'Référence', 'Mode'].map((x) => <th key={x} style={{ ...th, position: 'sticky', top: 0 }}>{t(x)}</th>)}<th style={{ ...th, textAlign: 'right', position: 'sticky', top: 0 }}>{t('Montant')}</th></tr></thead>
+                      <tbody>
+                        {liste.groupes.map((g) => (
+                          <React.Fragment key={g.payeur}>
+                            <tr style={{ background: 'var(--surface-2)' }}>
+                              <td colSpan={4} style={{ ...td, fontWeight: 600 }}>{g.nom || '—'} <span style={small}>{g.payeur}</span></td>
+                              <td style={{ ...num, fontWeight: 700 }}>{fmt(g.total)}</td>
+                            </tr>
+                            {g.lignes.map((l, i) => (
+                              <tr key={i}><td style={td}>{l.journal}</td><td style={td}>{l.libelle}</td><td style={td}>{l.reference}</td><td style={td}>{l.mode}</td><td style={num}>{fmt(l.montant)}</td></tr>
+                            ))}
+                          </React.Fragment>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+        </div>
+      )}
     </div>
   );
 }
@@ -396,14 +502,18 @@ export default function BrouillardCaisse() {
             ))}
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+          {journal === 'regl' && (
+            <ReglementsClients t={t} moisId={data.mois.id} jours={data.jours} jour={jour} setJour={setJour} envois={envois} ecrire={ecrire} onEnvoyer={() => setEnvoiJour(true)} />
+          )}
+
+          {journal !== 'regl' && <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
             <Tuile label={journal === 'om' ? t('Report OM au 1er') : t('Report au 1er')} valeur={fmt(vue.totaux.soldeOuverture)}>
               {peutModifier && <button type="button" onClick={modifierReport} style={{ ...small, background: 'none', border: 'none', padding: 0, cursor: 'pointer', color: 'var(--brand)' }}>{t('Modifier')}</button>}
             </Tuile>
             <Tuile label={t('Recettes du mois')} valeur={fmt(vue.totaux.recettes)} couleur="var(--success)">{journal === 'caisse' && <div style={small}>{t('moyenne {{m}} / jour encaissé', { m: fmt(vue.totaux.moyenneRecettes) })}</div>}</Tuile>
             <Tuile label={t('Dépenses du mois')} valeur={fmt(vue.totaux.depenses)} couleur="var(--danger)" />
             <Tuile label={journal === 'om' ? t('Solde OM') : t('Solde de caisse')} valeur={fmt(vue.totaux.soldeFinal)} couleur={vue.totaux.soldeFinal < 0 ? 'var(--danger)' : 'var(--fg)'} />
-          </div>
+          </div>}
 
           <div style={{ ...small, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
             <span>{t('Caissier')} : <strong style={{ color: 'var(--fg)' }}>{data.mois.caissierNom || '—'}</strong></span>
@@ -424,11 +534,11 @@ export default function BrouillardCaisse() {
             )}
           </div>
 
-          <div style={{ display: 'flex', gap: 4 }}>
+          {journal !== 'regl' && <div style={{ display: 'flex', gap: 4 }}>
             {[['jours', 'Jours'], ...(journal === 'caisse' ? [['semaines', 'Récapitulatif par semaine']] : [])].map(([k, l]) => (
               <button key={k} type="button" onClick={() => setOnglet(k)} style={{ ...btn(onglet === k), height: 28 }}>{t(l)}</button>
             ))}
-          </div>
+          </div>}
 
           {onglet === 'semaines' && journal === 'caisse' && (
             <div style={{ ...card, overflowX: 'auto' }}>
@@ -452,7 +562,7 @@ export default function BrouillardCaisse() {
             </div>
           )}
 
-          {(onglet === 'jours' || journal === 'om') && (
+          {journal !== 'regl' && (onglet === 'jours' || journal === 'om') && (
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 360px) minmax(0, 1fr)', gap: 12, alignItems: 'start' }}>
               <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse' }}>

@@ -9,7 +9,9 @@
 //  - import d'un classeur Excel déjà tenu (.xls ou .xlsx) pour reprendre l'historique ;
 //  - brouillard journalier (24/12/2026) : deux journaux, « Brouillard de caisse » et
 //    « Payement OM », préremplis par le folio signé de la caissière, corrigés par la
-//    comptable d'après son papier, puis envoyés chaque jour en signature au DG.
+//    comptable d'après son papier, puis envoyés chaque jour en signature au DG ;
+//  - liste des règlements clients du jour (30/12/2026), lue dans la Gestion commerciale
+//    de Sage et envoyée au DG comme les deux feuilles.
 // Lecture : poste « Brouillard de caisse », comptable, DG, administrateurs.
 // Tenue : poste « Brouillard de caisse » et superadmin.
 import fs from 'fs/promises';
@@ -29,10 +31,11 @@ import { estXls, lireXls } from '../utils/xlsLecture.js';
 import {
   calculer, recettesSage, rapprocherRecettesSage, lireClasseur, feuillesExcelJs, parseMontant, moisPrecedent,
   nbJours, isoJour, libelleMois, JOURNAL_RECETTES, COMPTE_CAISSE,
-  JOURNAUX, journalValide, etatEnvoi, jourBloquePar,
+  JOURNAUX, journalValide, FEUILLES_JOUR, feuilleValide, etatEnvoi, jourBloquePar,
   estRecetteDuJour, foliosManquants,
 } from '../utils/brouillardCaisse.js';
 import { buildJourPdf, jourTitre } from '../utils/brouillardJourPdf.js';
+import { reglementsDuJour, reglementsParJour, grouperReglements, buildReglementsPdf, reglementsTitre } from '../utils/reglementsClients.js';
 import { buildBrouillardPdf, brouillardSignatureLabels, brouillardTitre } from '../utils/brouillardCaissePdf.js';
 
 export const BROUILLARD_POSTE = 'brouillard_caisse';
@@ -110,11 +113,11 @@ async function soldeMoisPrecedent(tenantId, annee, mois) {
   return { caisse: (await calculJournal(tenantId, prec, 'caisse')).totaux.soldeFinal, om: (await calculJournal(tenantId, prec, 'om')).totaux.soldeFinal };
 }
 
-/** Envois du jour au DG : { caisse: { date: { etat, documentId } }, om: {…} }. */
+/** Envois du jour au DG : { caisse: { date: { etat, documentId } }, om: {…}, regl: {…} }. */
 async function envoisDuMois(tenantId, m) {
   const jours = await BrouillardJour.findAll({ where: { tenantId, moisId: m.id, documentId: { [Op.ne]: null } } });
   const docs = new Map((await Document.findAll({ where: { tenantId, id: jours.map((j) => j.documentId) }, attributes: ['id', 'status'] })).map((d) => [d.id, d]));
-  const out = { caisse: {}, om: {} };
+  const out = { caisse: {}, om: {}, regl: {} };
   for (const j of jours) {
     const d = docs.get(j.documentId);
     if (d) out[j.journal][j.date] = { etat: etatEnvoi(d.status), documentId: d.id, envoyeAt: j.envoyeAt, envoyeParNom: j.envoyeParNom };
@@ -625,8 +628,8 @@ export const supprimerMois = guard(async (req, res) => {
 // ── Feuille du jour (brouillard de caisse / payement OM) ────────────────────
 
 function jourDemande(m, q) {
-  const journal = journalValide(q.journal || 'caisse');
-  if (!journal) throw httpError(400, 'Journal invalide (caisse ou om).');
+  const journal = feuilleValide(q.journal || 'caisse');
+  if (!journal) throw httpError(400, 'Journal invalide (caisse, om ou regl).');
   const date = q.date;
   if (!isoDate(date) || !date.startsWith(`${m.annee}-${String(m.mois).padStart(2, '0')}-`) || Number(date.slice(8)) > nbJours(m.annee, m.mois)) {
     throw httpError(400, `La date doit être un jour de ${libelleMois(m.annee, m.mois).toLowerCase()}.`);
@@ -634,11 +637,42 @@ function jourDemande(m, q) {
   return { journal, date };
 }
 
+const NOM_FICHIER = { caisse: 'brouillard-caisse', om: 'payement-om', regl: 'liste-reglements' };
+
+/** Règlements clients du jour ; signale ceux saisis après l'arrêt de la caisse (absents du folio). */
+async function listeReglements(tenantId, date) {
+  const folio = await CaisseFolio.findOne({ where: { tenantId, date }, attributes: ['arretAt'] });
+  const arret = folio?.arretAt || null;
+  const { reglements, apres } = await withSage(tenantId, (pool) => reglementsDuJour(pool, date, { arret }))
+    .catch((err) => { throw err.status ? err : httpError(502, `Sage ne répond pas : ${err.message}`); });
+  return { ...grouperReglements(reglements), arretAt: arret, apresArret: { n: apres.length, montant: grouperReglements(apres).total } };
+}
+
+// GET /api/brouillard-caisse/:id/reglements?date= — règlements du jour, ou total de chaque jour du mois sans date
+export const getReglements = guard(async (req, res) => {
+  const m = await chargerMois(req, req.params.id);
+  if (!req.query.date) {
+    const jours = await withSage(req.tenantId, (pool) => reglementsParJour(pool, isoJour(m.annee, m.mois, 1), isoJour(m.annee, m.mois, nbJours(m.annee, m.mois))))
+      .catch((err) => { throw err.status ? err : httpError(502, `Sage ne répond pas : ${err.message}`); });
+    return res.json({ success: true, jours });
+  }
+  const { date } = jourDemande(m, { date: req.query.date, journal: 'regl' });
+  return res.json({ success: true, date, ...(await listeReglements(req.tenantId, date)) });
+});
+
+/** Liste des règlements du jour en PDF, avec les métadonnées gardées sur le document. */
+async function pdfReglements(req, date, opts = {}) {
+  const liste = await listeReglements(req.tenantId, date);
+  if (!liste.n) throw httpError(400, `Aucun règlement client dans Sage le ${date.split('-').reverse().join('/')}.`);
+  const out = await buildReglementsPdf(date, liste, { etabliPar: fullName(req.user), ...opts });
+  return { ...out, resume: { total: liste.total, nbReglements: liste.n, parJournal: liste.parJournal, arretAt: liste.arretAt } };
+}
+
 async function pdfDuJour(req, m, journal, date, opts = {}) {
   const calcul = await calculJournal(req.tenantId, m, journal);
   const jour = calcul.jours.find((j) => j.date === date);
   const out = await buildJourPdf({ annee: m.annee, mois: m.mois, caissierNom: m.caissierNom }, journal, jour, { etabliPar: fullName(req.user), ...opts });
-  return { ...out, jour };
+  return { ...out, resume: { folio: Number(date.slice(8)), report: jour.report, recettes: jour.recettes, depenses: jour.depenses, solde: jour.solde } };
 }
 
 // GET /api/brouillard-caisse/:id/jour/pdf?date=&journal= — aperçu de la feuille du jour
@@ -646,36 +680,37 @@ export const getJourPdf = guard(async (req, res) => {
   const m = await chargerMois(req, req.params.id);
   const { journal, date } = jourDemande(m, req.query);
   const envoi = (await envoisDuMois(req.tenantId, m))[journal][date];
-  const { buffer } = await pdfDuJour(req, m, journal, date, { provisoire: !envoi || envoi.etat === 'refuse' });
+  const opts = { provisoire: !envoi || envoi.etat === 'refuse' };
+  const { buffer } = journal === 'regl' ? await pdfReglements(req, date, opts) : await pdfDuJour(req, m, journal, date, opts);
   res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', `inline; filename="${journal === 'om' ? 'payement-om' : 'brouillard-caisse'}-${date}.pdf"`);
+  res.setHeader('Content-Disposition', `inline; filename="${NOM_FICHIER[journal]}-${date}.pdf"`);
   res.send(buffer);
 });
 
 // POST /api/brouillard-caisse/:id/jour/soumettre { date, journal, selections? } — feuille du jour au DG
 export const soumettreJour = guard(async (req, res) => {
   const m = await chargerMois(req, req.params.id);
-  exigerOuvert(m);
   const { journal, date } = jourDemande(m, req.body || {});
+  // La liste des règlements vient de Sage : elle peut partir même une fois le mois clôturé
+  if (journal !== 'regl') exigerOuvert(m);
   if (date > today()) throw httpError(400, 'Ce jour n’est pas encore arrivé.');
-  await synchroniserFolios(req.tenantId, m);
+  if (journal !== 'regl') await synchroniserFolios(req.tenantId, m);
   const envoi = (await envoisDuMois(req.tenantId, m))[journal][date];
-  if (envoi && envoi.etat !== 'refuse') throw httpError(409, `La feuille « ${JOURNAUX[journal]} » du ${date.split('-').reverse().join('/')} est déjà ${envoi.etat === 'signe' ? 'signée' : 'chez le DG'}.`);
+  if (envoi && envoi.etat !== 'refuse') throw httpError(409, `La feuille « ${FEUILLES_JOUR[journal]} » du ${date.split('-').reverse().join('/')} est déjà ${envoi.etat === 'signe' ? 'signée' : 'chez le DG'}.`);
   const c = await circuit(req.body?.selections || {});
   if (c.error) throw httpError(400, c.error);
   const missing = c.steps.find((st) => st.needsSelection);
   if (missing) return res.status(400).json({ success: false, message: `Choisissez le titulaire pour « ${missing.label} ».`, circuit: c });
 
-  const pdf = await pdfDuJour(req, m, journal, date);
-  const fileName = `${journal === 'om' ? 'payement-om' : 'brouillard-caisse'}-${date}-${Date.now()}.pdf`;
+  const pdf = journal === 'regl' ? await pdfReglements(req, date) : await pdfDuJour(req, m, journal, date);
+  const fileName = `${NOM_FICHIER[journal]}-${date}-${Date.now()}.pdf`;
   await fs.writeFile(path.resolve(process.cwd(), 'uploads', fileName), pdf.buffer);
-  const title = jourTitre(journal, date);
+  const title = journal === 'regl' ? reglementsTitre(date) : jourTitre(journal, date);
   const document = await Document.create({
     title, fileName, originalName: fileName, filePath: `uploads/${fileName}`, fileSize: pdf.buffer.length, fileType: 'application/pdf',
     userId: req.user.id, category: BROUILLARD_CATEGORY, status: 'pending_validation',
     metadata: {
-      sourceType: 'brouillard_caisse_jour', brouillardId: m.id, journal, date, folio: Number(date.slice(8)),
-      report: pdf.jour.report, recettes: pdf.jour.recettes, depenses: pdf.jour.depenses, solde: pdf.jour.solde,
+      sourceType: 'brouillard_caisse_jour', brouillardId: m.id, journal, date, ...pdf.resume,
       signatureZones: pdf.signatureZones, signaturePage: pdf.signaturePage, zonesParEtape: true,
       envoyePar: fullName(req.user),
     },
@@ -691,7 +726,7 @@ export const soumettreJour = guard(async (req, res) => {
   const [jr] = await BrouillardJour.findOrCreate({ where: { tenantId: req.tenantId, moisId: m.id, date, journal }, defaults: { tenantId: req.tenantId, moisId: m.id, date, journal } });
   await jr.update({ documentId: document.id, envoyeAt: new Date(), envoyeParNom: fullName(req.user) });
   await AuditLog.log(req, 'UPLOAD', 'document', document.id, { title, brouillardCaisseJour: true, moisId: m.id, journal, date });
-  audit(req, 'BROUILLARD_JOUR_SIGNATURE', m.id, { documentId: document.id, journal, date, report: pdf.jour.report, recettes: pdf.jour.recettes, depenses: pdf.jour.depenses, solde: pdf.jour.solde });
+  audit(req, 'BROUILLARD_JOUR_SIGNATURE', m.id, { documentId: document.id, journal, date, ...pdf.resume });
   res.status(201).json(await moisJson(req, m, {
     message: `${title} envoyé en signature : ${c.steps.map((st) => st.holders.find((h) => h.id === st.chosenId)?.name).join(' → ')}.`,
   }));

@@ -216,6 +216,22 @@ router.get('/:id/chain', protect, getDocumentChain);
 // Service de rattachement pour le choix « Personnel / Service » à la création
 router.get('/visibility-context', protect, getVisibilityContext);
 
+// Personnes ayant déjà signé un document (filtre « Signé par » de la page Documents)
+router.get('/signataires', protect, async (req, res) => {
+  try {
+    const rows = await Workflow.findAll({
+      attributes: ['validatorId'], where: { status: 'approved', validatorId: { [Op.ne]: null } }, group: ['validatorId'], raw: true,
+    });
+    const users = await User.findAll({
+      where: { id: rows.map(r => r.validatorId) }, attributes: ['id', 'firstName', 'lastName'], order: [['lastName', 'ASC'], ['firstName', 'ASC']],
+    });
+    res.json({ success: true, data: users.map(u => ({ id: u.id, nom: `${u.lastName || ''} ${u.firstName || ''}`.trim() })) });
+  } catch (err) {
+    console.error('Erreur /signataires:', err);
+    res.status(500).json({ success: false, message: 'Erreur serveur' });
+  }
+});
+
 router.get('/categories', protect, async (req, res) => {
   try {
     // Via le modèle (et non en SQL brut) : limité à l'établissement courant

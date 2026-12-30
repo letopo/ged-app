@@ -83,6 +83,8 @@ const DocumentList = () => {
   const [filterDateFrom, setFilterDateFrom] = useState('');
   const [filterDateTo, setFilterDateTo] = useState('');
   const [filterCategory, setFilterCategory] = useState('all');
+  const [filterSignataire, setFilterSignataire] = useState('all'); // « Signé par »
+  const [signataires, setSignataires] = useState([]);
   const [viewMode, setViewMode] = useState('grid');
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [documentToSubmit, setDocumentToSubmit] = useState(null);
@@ -259,12 +261,12 @@ const DocumentList = () => {
   // Reset page 1 quand un filtre change
   useEffect(() => {
     setCurrentPage(1);
-  }, [filterStatus, filterCategory, filterDateFrom, filterDateTo]);
+  }, [filterStatus, filterCategory, filterSignataire, filterDateFrom, filterDateTo]);
 
   // Recharger les documents quand les filtres ou la page changent
   useEffect(() => {
     loadDocuments(currentPage);
-  }, [currentPage, searchTerm, filterStatus, filterCategory, filterDateFrom, filterDateTo, PAGE_SIZE]);
+  }, [currentPage, searchTerm, filterStatus, filterCategory, filterSignataire, filterDateFrom, filterDateTo, PAGE_SIZE]);
 
   // Le bouton de réglage des indemnités de mission n'est visible que pour
   // admin/superadmin ou un titulaire des postes comptable/dg (vérifié aussi côté serveur).
@@ -306,6 +308,7 @@ const DocumentList = () => {
         setAllCategories(cats);
       })
       .catch(() => {});
+    documentsAPI.getSignataires().then(res => setSignataires(res.data?.data || [])).catch(() => {});
   }, []);
 
   // Seule la dernière demande compte : une réponse plus ancienne (ex. liste sans
@@ -323,6 +326,7 @@ const DocumentList = () => {
       if (searchTerm) params.search = searchTerm;
       if (filterStatus !== 'all') params.status = filterStatus;
       if (filterCategory !== 'all') params.category = filterCategory;
+      if (filterSignataire !== 'all') params.signedBy = filterSignataire;
       if (filterDateFrom) params.dateFrom = filterDateFrom;
       if (filterDateTo) params.dateTo = filterDateTo;
 
@@ -624,6 +628,7 @@ const DocumentList = () => {
   const activeFilterCount = [
     filterStatus !== 'all',
     filterCategory !== 'all',
+    filterSignataire !== 'all',
     !!filterDateFrom || !!filterDateTo,
     !!searchTerm,
   ].filter(Boolean).length;
@@ -633,6 +638,7 @@ const DocumentList = () => {
     setSearchTerm('');
     setFilterStatus('all');
     setFilterCategory('all');
+    setFilterSignataire('all');
     setFilterDateFrom('');
     setFilterDateTo('');
     setCurrentPage(1);
@@ -815,6 +821,13 @@ const DocumentList = () => {
           <option value="all">{t('Type : tous')}</option>
           {categories.map(c => <option key={c} value={c}>{t(c)}</option>)}
         </select>
+        {/* Signé par : quel que soit le statut du document */}
+        {signataires.length > 0 && (
+          <select className="dl-f-half" value={filterSignataire} onChange={e => setFilterSignataire(e.target.value)} style={{ ...selectStyle, maxWidth: 190 }} aria-label={t('Signé par')}>
+            <option value="all">{t('Signé par : tous')}</option>
+            {signataires.map(s => <option key={s.id} value={s.id}>{s.nom}</option>)}
+          </select>
+        )}
         {/* Date from - to (compact) */}
         <input className="dl-f-date" type="date" value={filterDateFrom} onChange={e => setFilterDateFrom(e.target.value)} style={{ ...selectStyle, width: 130 }} aria-label={t('Du')} />
         <span className="dl-f-arrow" style={{ color: 'var(--fg-subtle)', fontSize: 12 }}>→</span>

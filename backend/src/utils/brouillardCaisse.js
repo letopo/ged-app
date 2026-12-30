@@ -284,6 +284,10 @@ export function feuillesExcelJs(workbook) {
 // ── Brouillard journalier (24/12/2026) : deux journaux tenus jour par jour ──
 
 export const JOURNAUX = { caisse: 'Brouillard de caisse', om: 'Payement OM' };
+// Documents du jour envoyés au DG : les deux journaux tenus à la main, et la liste
+// des règlements clients lue dans Sage (utils/reglementsClients.js)
+export const FEUILLES_JOUR = { ...JOURNAUX, regl: 'Liste des règlements' };
+export const feuilleValide = (j) => (Object.hasOwn(FEUILLES_JOUR, j) ? j : null);
 export const journalValide = (j) => (Object.hasOwn(JOURNAUX, j) ? j : null);
 
 /** État d'un envoi au DG d'après le document : en_signature, signe, refuse. */

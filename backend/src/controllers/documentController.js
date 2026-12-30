@@ -288,7 +288,7 @@ export const uploadDocument = async (req, res) => {
 
 export const getDocuments = async (req, res) => {
   try {
-    const { page, limit, search, status, category, dateFrom, dateTo, fileType, excludeId, sort } = req.query;
+    const { page, limit, search, status, category, dateFrom, dateTo, fileType, excludeId, sort, signedBy } = req.query;
     const whereClause = { archived: false };
     const andConditions = [];
 
@@ -309,10 +309,17 @@ export const getDocuments = async (req, res) => {
       });
     }
     if (status && status !== 'all') {
-      whereClause.status = status;
+      // « En validation » : à la 1re étape (pending_validation) comme aux suivantes (in_progress)
+      whereClause.status = status === 'pending_validation' ? { [Op.in]: ['pending_validation', 'in_progress'] } : status;
     }
     if (category && category !== 'all') {
       andConditions.push({ category });
+    }
+    // « Signé par » : une étape approuvée par cette personne, quel que soit le statut du document
+    if (signedBy && signedBy !== 'all') {
+      if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(String(signedBy))) return res.status(400).json({ success: false, message: 'Signataire invalide.' });
+      const signataire = Document.sequelize.escape(String(signedBy));
+      andConditions.push({ id: { [Op.in]: Document.sequelize.literal(`(SELECT w.document_id FROM workflows w WHERE w.validator_id = ${signataire} AND w.status = 'approved')`) } });
     }
     // Sélecteur « Ajouter depuis la GED » : PDF seulement, sans le document ouvert
     if (fileType === 'pdf') {
