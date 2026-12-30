@@ -2382,6 +2382,18 @@ const RELEASE_NOTES = [
       '« Exporter en Excel » remplace le fichier CSV : le classeur reprend la liste filtrée, avec de vraies dates, les montants et le total.',
     ],
   },
+  {
+    id: '2026-12-30-planning-paramedical',
+    date: '2026-12-30',
+    target: '/schedules',
+    title: 'Planning paramédical, comme le modèle papier',
+    items: [
+      'Le planning « Paramédical - Services Hospitaliers » devient le tableau papier : les files A, B, C et D par service, puis le roulement du mois (J, N, R).',
+      'Pour chaque personne : congé annuel ou maladie avec ses dates, et remplaçant. « SP » grise la case quand personne ne remplace.',
+      'Chaque nouveau mois reprend le précédent : les noms restent, les congés terminés disparaissent et le roulement continue tout seul. Un jour se change d’un clic.',
+      'PDF A4 paysage avec la référence ROT/PARMED-PHCIE/mois-année et les signatures de la Directrice des soins et du Directeur Général.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

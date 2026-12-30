@@ -14,6 +14,7 @@ import { Op } from 'sequelize';
 import sequelize from '../config/database.js';
 import { normaliserProgramme, programmeACopier, casesRemplies } from '../utils/programmeWeekend.js';
 import { normaliserTableau, tableauACopier, casesRempliesMedecins } from '../utils/planningMedecins.js';
+import { normaliserRotation, rotationACopier, personnesRotation } from '../utils/rotationParamedicale.js';
 
 /**
  * Créer un nouveau planning
@@ -57,6 +58,12 @@ export const createSchedule = async (req, res) => {
       const tableau = normaliserTableau(req.body.content?.tableau, Number(year), Number(month))
         || await tableauACopier({ annee: Number(year), mois: Number(month), transaction });
       content = { tableau };
+    }
+    // Rotation du personnel paramédical : files × services, reprise du mois précédent
+    if (scheduleType === 'paramedical_services') {
+      const rotation = normaliserRotation(req.body.content?.rotation, Number(year), Number(month))
+        || await rotationACopier({ annee: Number(year), mois: Number(month), transaction });
+      content = { rotation };
     }
     
     // Créer le planning
@@ -211,6 +218,12 @@ export const getScheduleById = async (req, res) => {
     const result = schedule.toJSON();
     result.assignments = Array.isArray(result.assignments) ? result.assignments : [];
     result.validations = Array.isArray(result.validations) ? result.validations : [];
+
+    // Brouillon paramédical créé avant le modèle papier et resté vide : on propose le tableau
+    if (result.scheduleType === 'paramedical_services' && result.status === 'draft'
+      && !result.content?.rotation && !result.assignments.length) {
+      result.content = { ...(result.content || {}), rotation: await rotationACopier({ annee: result.year, mois: result.month }) };
+    }
 
     res.json(result);
     
@@ -402,14 +415,15 @@ export const submitForValidation = async (req, res) => {
     // Vérifier qu'il y a des affectations (programme du week-end : des noms dans les cases)
     const estProgramme = schedule.scheduleType === 'weekend' && Array.isArray(schedule.content?.services);
     const estTableau = schedule.scheduleType === 'medical_duties' && Array.isArray(schedule.content?.tableau?.lignes);
-    const assignmentsCount = estProgramme
+    const estRotation = schedule.scheduleType === 'paramedical_services' && Array.isArray(schedule.content?.rotation?.files);
+    const assignmentsCount = estRotation ? personnesRotation(schedule.content.rotation) : estProgramme
       ? casesRemplies(schedule.content)
       : estTableau ? casesRempliesMedecins(schedule.content.tableau) : await ScheduleAssignment.count({ where: { scheduleId: id } });
     
     if (assignmentsCount === 0) {
       await transaction.rollback();
       return res.status(400).json({ 
-        message: estProgramme || estTableau ? 'Le programme est vide : remplissez au moins une case' : 'Le planning doit contenir au moins une affectation' 
+        message: estProgramme || estTableau || estRotation ? 'Le programme est vide : remplissez au moins une case' : 'Le planning doit contenir au moins une affectation' 
       });
     }
     
@@ -757,6 +771,34 @@ export const saveTableauMedecins = async (req, res) => {
     res.json({ message: 'Planning enregistré', schedule });
   } catch (error) {
     console.error('Erreur enregistrement planning des médecins:', error);
+    res.status(500).json({ message: 'Erreur lors de l’enregistrement du planning' });
+  }
+};
+
+/**
+ * Rotation du personnel paramédical : enregistrer les files, les absences et le
+ * roulement du mois. Brouillon seulement.
+ */
+export const saveRotationParamedicale = async (req, res) => {
+  try {
+    const schedule = await Schedule.findByPk(req.params.id);
+    if (!schedule || !schedule.isActive) return res.status(404).json({ message: 'Planning non trouvé' });
+    if (schedule.scheduleType !== 'paramedical_services') return res.status(400).json({ message: 'Ce planning n’est pas la rotation du personnel paramédical' });
+    if (schedule.status !== 'draft') return res.status(409).json({ message: 'Planning déjà soumis : il ne peut plus être modifié' });
+    const rotation = normaliserRotation(req.body?.rotation, schedule.year, schedule.month);
+    if (!rotation || !rotation.files.length || !rotation.colonnes.length) return res.status(400).json({ message: 'Planning illisible : au moins une file et un service sont nécessaires' });
+    await schedule.update({ content: { ...(schedule.content || {}), rotation } });
+    await ScheduleChangeLog.logChange({
+      scheduleId: schedule.id,
+      userId: req.user.id,
+      changeType: 'update',
+      description: `Rotation du personnel paramédical enregistrée (${personnesRotation(rotation)} personnes)`,
+      ipAddress: req.ip,
+      userAgent: req.get('User-Agent'),
+    });
+    res.json({ message: 'Planning enregistré', schedule });
+  } catch (error) {
+    console.error('Erreur enregistrement rotation paramédicale:', error);
     res.status(500).json({ message: 'Erreur lors de l’enregistrement du planning' });
   }
 };
