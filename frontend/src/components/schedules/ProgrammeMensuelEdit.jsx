@@ -1,5 +1,5 @@
 // frontend/src/components/schedules/ProgrammeMensuelEdit.jsx
-// Saisie d'un programme mensuel (majors, agents des services hospitaliers, biomédical et radiologie, paramédical) : une ligne par personne, J / R d'un
+// Saisie d'un programme mensuel (majors, agents des services hospitaliers, biomédical et radiologie, paramédical, laboratoire) : une ligne par personne, J / R d'un
 // clic, congés avec leurs dates. Repris du mois précédent.
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -20,7 +20,8 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
   const [mensuel, setMensuel] = useState(() => clone(schedule.content.mensuel));
   const [modifie, setModifie] = useState(false);
   const [enCours, setEnCours] = useState(false);
-  const { services, sections, codes, gris, moisSeul, rythmes: avecCycles } = modeleDe(schedule);
+  const { services, sections, codes, gris, moisSeul, separations, signataires, conges, rythmes: avecCycles } = modeleDe(schedule);
+  const typesConge = Object.entries(conges || { CA: 'CA', CM: 'CM' });
   const colonnes = colonnesMensuel(schedule.year, schedule.month, moisSeul).filter((c) => !c.hors);
   const avecRythme = services || avecCycles;
   const remplir = (l) => { l.jours = joursRythme(l.rythme, colonnes, schedule.scheduleType, l.depart); };
@@ -54,7 +55,7 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
   const apercu = () => showPdfPreview({ title: schedule.title, fileName: nomFichier, load: async () => (await construireMensuelPdf(schedule, mensuel)).blob });
   const soumettre = async () => {
     const sansNom = services ? mensuel.lignes.filter((l) => !l.nom.trim()).length : 0;
-    if (!window.confirm(`${sansNom ? `Attention : ${sansNom} ligne(s) sans nom.\n\n` : ''}Générer le PDF et soumettre le programme à la validation (Directrice des Soins → Directeur Général) ?`)) return;
+    if (!window.confirm(`${sansNom ? `Attention : ${sansNom} ligne(s) sans nom.\n\n` : ''}Générer le PDF et soumettre le programme à la validation (${Object.values(signataires).join(' → ')}) ?`)) return;
     const propre = await enregistrer();
     if (!propre) return;
     if (!propre.lignes.some((l) => l.nom)) { toast.error('Le programme est vide : ajoutez au moins une personne.'); return; }
@@ -79,6 +80,12 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
     }
   };
 
+  const deplacer = (li) => (
+    <>
+      <button type="button" style={petit} aria-label="Monter" disabled={li === 0} onClick={() => maj((t) => { [t[li - 1], t[li]] = [t[li], t[li - 1]]; })}>↑</button>{' '}
+      <button type="button" style={petit} aria-label="Descendre" disabled={li === mensuel.lignes.length - 1} onClick={() => maj((t) => { [t[li + 1], t[li]] = [t[li], t[li + 1]]; })}>↓</button>
+    </>
+  );
   const th = { fontSize: 11, padding: 3, color: 'var(--fg)', textAlign: 'center' };
   return (
     <div style={{ minHeight: '100vh', background: 'var(--surface-2)' }}>
@@ -117,7 +124,13 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
               </tr>
             </thead>
             <tbody>
-              {mensuel.lignes.map((l, li) => (
+              {mensuel.lignes.map((l, li) => (l.separation ? (
+                <tr key={li} style={{ borderTop: '1px solid var(--border)' }}>
+                  <td colSpan={avecRythme ? 2 : 1} style={{ padding: 6, fontSize: 12, color: 'var(--fg-subtle)' }}>— ligne vide —</td>
+                  <td style={{ padding: 3, whiteSpace: 'nowrap' }}>{deplacer(li)}{' '}<button type="button" style={{ ...petit, color: 'var(--danger)' }} aria-label="Supprimer la ligne" onClick={() => maj((t) => { t.splice(li, 1); })}>✕</button></td>
+                  <td colSpan={colonnes.length + 1} />
+                </tr>
+              ) : (
                 <tr key={li} style={{ borderTop: '1px solid var(--border)' }}>
                   {services && <td style={{ padding: 3 }}><input style={input} aria-label="Service" placeholder="Service" value={l.service} onChange={(e) => maj((t) => { t[li].service = e.target.value.toUpperCase(); })} /></td>}
                   <td style={{ padding: 3 }}><input style={{ ...input, fontWeight: 600 }} list="mensuel-noms" aria-label="Nom" placeholder="Nom" value={l.nom} onChange={(e) => maj((t) => { t[li].nom = e.target.value.toUpperCase(); })} /></td>
@@ -136,11 +149,10 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
                   )}
                   <td style={{ padding: 3, whiteSpace: 'nowrap' }}>
                     {services && <><button type="button" style={petit} title="Ajouter une ligne dans ce service" aria-label="Ajouter une ligne dans ce service" onClick={() => maj((t) => { t.splice(li + 1, 0, nouvelleLigne(l.service)); })}>+</button>{' '}</>}
-                    <button type="button" style={petit} aria-label="Monter" disabled={li === 0} onClick={() => maj((t) => { [t[li - 1], t[li]] = [t[li], t[li - 1]]; })}>↑</button>{' '}
-                    <button type="button" style={petit} aria-label="Descendre" disabled={li === mensuel.lignes.length - 1} onClick={() => maj((t) => { [t[li + 1], t[li]] = [t[li], t[li + 1]]; })}>↓</button>{' '}
+                    {deplacer(li)}{' '}
                     <button type="button" style={{ ...petit, color: 'var(--danger)' }} aria-label="Supprimer la ligne" onClick={() => { if (!(l.nom || l.service) || window.confirm(`Retirer « ${l.nom || l.service} » du programme ?`)) maj((t) => { t.splice(li, 1); }); }}>✕</button>
                   </td>
-                  {casesLigne(l, colonnes).map((c) => (
+                  {casesLigne(l, colonnes, conges).map((c) => (
                     <td key={c.index} colSpan={c.nb} style={{ padding: 1 }}>
                       {c.conge
                         ? <div style={{ height: 26, lineHeight: '26px', textAlign: 'center', fontSize: 11, borderRadius: 3, background: 'var(--warning-soft)', color: 'var(--fg)', whiteSpace: 'nowrap', overflow: 'hidden' }}>{c.texte}</div>
@@ -152,7 +164,7 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
                   <td style={{ padding: '3px 3px 3px 10px' }}>
                     {l.conges.map((c, k) => (
                       <div key={k} style={{ display: 'flex', gap: 3, marginBottom: 3 }}>
-                        <select style={{ ...input, width: 46, padding: '2px 1px', flex: 'none' }} aria-label="Type de congé" value={c.type} onChange={(e) => maj((t) => { t[li].conges[k].type = e.target.value; })}><option value="CA">CA</option><option value="CM">CM</option></select>
+                        <select style={{ ...input, width: 46, padding: '2px 1px', flex: 'none' }} aria-label="Type de congé" value={c.type} onChange={(e) => maj((t) => { t[li].conges[k].type = e.target.value; })}>{typesConge.map(([v, x]) => <option key={v} value={v} title={x}>{v}</option>)}</select>
                         {['du', 'au'].map((cle) => <input key={cle} type="date" title={cle === 'du' ? 'Du' : 'Au'} aria-label={cle === 'du' ? 'Du' : 'Au'} style={{ ...input, padding: '2px 1px', fontSize: 10, borderColor: c.du && c.au && c.au < c.du ? 'var(--danger)' : 'var(--border)' }} value={c[cle] || ''} onChange={(e) => maj((t) => { t[li].conges[k][cle] = e.target.value || null; })} />)}
                         <button type="button" style={petit} aria-label="Retirer le congé" onClick={() => maj((t) => { t[li].conges.splice(k, 1); })}>✕</button>
                       </div>
@@ -160,10 +172,11 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
                     {l.conges.length < 4 && <button type="button" style={petit} onClick={() => maj((t) => { t[li].conges.push({ type: 'CA', du: null, au: null }); })}>+ Congé</button>}
                   </td>
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
           <button type="button" style={{ ...petit, marginTop: 10, padding: '4px 10px' }} onClick={() => maj((t) => { t.push(nouvelleLigne(sections ? t[t.length - 1]?.service : '')); })}>{services ? '+ Ajouter une ligne' : '+ Ajouter une personne'}</button>
+          {separations && <button type="button" style={{ ...petit, margin: '10px 0 0 8px', padding: '4px 10px' }} onClick={() => maj((t) => { t.push({ separation: true, nom: '', jours: [], conges: [] }); })}>+ Ligne vide entre deux groupes</button>}
         </div>
       </div>
     </div>

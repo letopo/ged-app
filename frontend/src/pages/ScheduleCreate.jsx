@@ -293,6 +293,7 @@ const ScheduleCreate = () => {
                     {formData.scheduleType === 'paramedical_services' && 'Validation: DDS → Directeur Général'}
                     {formData.scheduleType === 'paramedical_pharmacy' && 'Validation: DDS → Directeur Général'}
                     {formData.scheduleType === 'hospital_services_agents' && 'Validation: DDS → Directeur Général'}
+                    {formData.scheduleType === 'laboratory' && 'Validation: Coordonnateur des Laboratoires (Chef de Service du Laboratoire)'}
                     {formData.scheduleType === 'biomed_radio' && 'Validation: DDS → Directeur Général'}
                     {formData.scheduleType === 'majors' && 'Validation: DDS → Directeur Général'}
                     {formData.scheduleType === 'medical_duties' && 'Validation: Médecin Chef → Directeur Général'}

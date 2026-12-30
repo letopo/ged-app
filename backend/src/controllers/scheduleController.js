@@ -8,7 +8,8 @@ import {
   Employee,
   Department,
   ShiftType,
-  ServiceMember
+  ServiceMember,
+  Service
 } from '../models/index.js';
 import { Op } from 'sequelize';
 import sequelize from '../config/database.js';
@@ -16,6 +17,9 @@ import { normaliserProgramme, programmeACopier, casesRemplies } from '../utils/p
 import { normaliserTableau, tableauACopier, casesRempliesMedecins } from '../utils/planningMedecins.js';
 import { normaliserRotation, rotationACopier, personnesRotation } from '../utils/rotationParamedicale.js';
 import { estProgrammeMensuel, normaliserMensuel, mensuelACopier } from '../utils/programmeMensuel.js';
+
+/** Statut du planning pendant qu'il attend ce validateur. */
+const STATUT_PAR_ROLE = { dds: 'pending_dds', medical_chief: 'pending_medical', dg: 'pending_dg', lab_coordinator: 'pending_lab' };
 
 /**
  * Créer un nouveau planning
@@ -444,13 +448,7 @@ export const submitForValidation = async (req, res) => {
     const firstValidation = schedule.validations
       .sort((a, b) => a.validationOrder - b.validationOrder)[0];
     
-    const statusMap = {
-      'dds': 'pending_dds',
-      'medical_chief': 'pending_medical',
-      'dg': 'pending_dg'
-    };
-    
-    const newStatus = statusMap[firstValidation.validatorRole] || 'pending_dg';
+    const newStatus = STATUT_PAR_ROLE[firstValidation.validatorRole] || 'pending_dg';
     
     await schedule.update({ status: newStatus }, { transaction });
     
@@ -533,6 +531,12 @@ export const submitForValidation = async (req, res) => {
   }
 };
 
+/** Le Coordonnateur des Laboratoires est le Chef de Service du Laboratoire de l'établissement. */
+export const estCoordonnateurLabo = async (userId) => !!(await ServiceMember.findOne({
+  where: { userId, fonction: 'Chef de Service', isActive: true },
+  include: [{ model: Service, as: 'service', required: true, attributes: ['id'], where: { name: { [Op.iLike]: '%laboratoire%' } } }],
+}));
+
 /**
  * Valider ou rejeter un planning
  */
@@ -594,7 +598,8 @@ export const validateSchedule = async (req, res) => {
     const fonctionRequiseMap = {
       'dds': 'Directrice Des Soins',
       'medical_chief': 'Médecin Chef',
-      'dg': 'Directeur Général'
+      'dg': 'Directeur Général',
+      'lab_coordinator': 'Chef de Service du Laboratoire'
     };
     
     // Trouver la validation en attente
@@ -630,7 +635,9 @@ export const validateSchedule = async (req, res) => {
     console.log(`  - Requise: "${fonctionRequiseNormalized}"`);
     console.log(`  - Utilisateur:`, userFonctionsNormalized);
 
-    const hasRequiredFunction = userFonctionsNormalized.includes(fonctionRequiseNormalized);
+    const hasRequiredFunction = currentValidation.validatorRole === 'lab_coordinator'
+      ? await estCoordonnateurLabo(req.user.id)
+      : userFonctionsNormalized.includes(fonctionRequiseNormalized);
     console.log(`🔐 A la fonction requise? ${hasRequiredFunction ? '✅ OUI' : '❌ NON'}`);
     
     if (!hasRequiredFunction) {
@@ -707,14 +714,8 @@ export const validateSchedule = async (req, res) => {
       } else {
         // Passer à l'étape suivante
         const nextValidation = remainingValidations[0];
-        const statusMap = {
-          'dds': 'pending_dds',
-          'medical_chief': 'pending_medical',
-          'dg': 'pending_dg'
-        };
-        
         await schedule.update({ 
-          status: statusMap[nextValidation.validatorRole] 
+          status: STATUT_PAR_ROLE[nextValidation.validatorRole] 
         }, { transaction });
         
         // Logger

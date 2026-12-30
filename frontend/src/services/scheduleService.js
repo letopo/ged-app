@@ -183,6 +183,7 @@ const scheduleService = {
     'paramedical_pharmacy': 'Paramédical - Services & Pharmacie',
     'majors': 'Programme des majors',
     'biomed_radio': 'Biomédical et Radiologie',
+    'laboratory': 'Laboratoire',
     'medical_duties': 'Médecins - Astreintes et Consultations',
     'hospital_services_agents': 'Agents Services Hospitaliers',
     'general_services': 'Personnel Moyens Généraux',
@@ -198,6 +199,7 @@ const scheduleService = {
     'pending_dds': 'En attente DDS',
     'pending_medical': 'En attente Médecin Chef',
     'pending_dg': 'En attente DG',
+    'pending_lab': 'En attente Coordonnateur des Laboratoires',
     'approved': 'Validé',
     'rejected': 'Rejeté',
     'archived': 'Archivé'
@@ -211,6 +213,7 @@ const scheduleService = {
       'draft':           { background: 'var(--surface-2)',    color: 'var(--fg-muted)'  },
       'pending_dds':     { background: 'var(--brand-soft)',   color: 'var(--brand)'     },
       'pending_medical': { background: 'rgba(139,92,246,0.12)', color: '#7c3aed'        },
+      'pending_lab':     { background: 'var(--brand-soft)',   color: 'var(--brand)'     },
       'pending_dg':      { background: 'var(--warning-soft)', color: 'var(--warning)'   },
       'approved':        { background: 'var(--success-soft)', color: 'var(--success)'   },
       'rejected':        { background: 'var(--danger-soft)',  color: 'var(--danger)'    },

@@ -25,7 +25,8 @@ const Schedule = sequelize.define('Schedule', {
       'emergency_reinforcement',
       'weekend',
       'majors',
-      'biomed_radio'
+      'biomed_radio',
+      'laboratory'
     ),
     allowNull: false,
     comment: 'Type de planning'
@@ -73,6 +74,7 @@ const Schedule = sequelize.define('Schedule', {
       'draft',
       'pending_dds',
       'pending_medical',
+      'pending_lab',
       'pending_dg',
       'approved',
       'rejected',
@@ -136,6 +138,7 @@ Schedule.getValidationWorkflow = function(scheduleType) {
     'hospital_services_agents': ['dds', 'dg'],
     'majors': ['dds', 'dg'],
     'biomed_radio': ['dds', 'dg'],
+    'laboratory': ['lab_coordinator'],
     'weekend': ['dds', 'medical_chief', 'dg'],
     'medical_duties': ['medical_chief', 'dg']
   };
