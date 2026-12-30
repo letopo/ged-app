@@ -26,7 +26,8 @@ before(async () => {
   chefLabo = await f.user({ role: 'validator' });
   majorLabo = await f.user({ role: 'validator' });
   chefAutre = await f.user({ role: 'validator' });
-  const service = (name) => Service.create({ name, tenantId: f.tenant.id }, { hooks: false });
+  // services.name est unique dans toute la base : les autres tests en créent aussi
+  const service = (name) => Service.create({ name: `${name} ${Date.now()}`, tenantId: f.tenant.id }, { hooks: false });
   const labo = await service('Laboratoire'); const autre = await service('Pédiatrie');
   await ServiceMember.create({ serviceId: labo.id, userId: chefLabo.id, fonction: 'Chef de Service' });
   await ServiceMember.create({ serviceId: labo.id, userId: majorLabo.id, fonction: 'Major' });
