@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getSocket } from '../services/api';
+import { sansLiens } from '../utils/assistanceLiens';
 import chatService from '../services/chatService';
 import i18n from '../i18n/config';
 import {
@@ -78,7 +79,8 @@ const MessageThread = ({ conv, user, onBack, onlineUsers, onMutedChange, focusMe
         }).catch(() => {});
       }
       markRead();
-      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
+      // Assistance : réponse longue et immédiate, un défilement progressif serait interrompu
+      setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: conv.is_assistant ? 'instant' : 'smooth' }), 50);
     };
 
     const handleTyping = ({ userId: uid, conversationId }) => {
@@ -414,7 +416,7 @@ const ConvItem = ({ conv, active, onClick, user, onlineUsers = new Set() }) => {
   const preview = conv.last_deleted
     ? t('[Message supprimé]')
     : conv.last_content
-    ? (conv.last_content.length > 55 ? conv.last_content.slice(0, 55) + '…' : conv.last_content)
+    ? (sansLiens(conv.last_content).length > 55 ? sansLiens(conv.last_content).slice(0, 55) + '…' : sansLiens(conv.last_content))
     : null;
 
   return (
@@ -699,7 +701,7 @@ const ChatPage = () => {
         if (c.id !== (msg.conversationId || msg.conversation_id)) return c;
         return {
           ...c,
-          last_content: msg.content || (msg.attachmentDocumentId ? `📎 ${t('Document de la GED')}` : msg.attachmentName ? `📎 ${msg.attachmentName}` : ''),
+          last_content: sansLiens(msg.content) || (msg.attachmentDocumentId ? `📎 ${t('Document de la GED')}` : msg.attachmentName ? `📎 ${msg.attachmentName}` : ''),
           last_at: msg.createdAt || msg.created_at,
           last_author_name: `${msg.authorFirstName || ''} ${msg.authorLastName || ''}`.trim(),
           unread_count: c.id !== selectedId ? (parseInt(c.unread_count) || 0) + 1 : 0,
@@ -907,7 +909,7 @@ const ChatPage = () => {
                   </div>
                   <div style={{ fontSize: 12.5, color: 'var(--fg)', marginTop: 2, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', wordBreak: 'break-word' }}>
                     <span style={{ color: 'var(--fg-muted)' }}>{r.author_first_name}: </span>
-                    {highlightText(r.content || (r.attachment_name ? `📎 ${r.attachment_name}` : ''), search.trim())}
+                    {highlightText(sansLiens(r.content) || (r.attachment_name ? `📎 ${r.attachment_name}` : ''), search.trim())}
                   </div>
                 </button>
               ))}

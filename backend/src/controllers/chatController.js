@@ -502,7 +502,7 @@ async function publishMessage(req, res, conversationId, fields) {
 // GET /api/chat/assistant — la personne peut-elle écrire à l'IA de l'hôpital ?
 export const getAssistance = async (req, res, next) => {
   try {
-    res.json({ success: true, available: assistancePermise(await reglageAssistance(req.tenantId), req.user) });
+    res.json({ success: true, available: await assistancePermise(await reglageAssistance(req.tenantId), req.user) });
   } catch (error) {
     next(error);
   }
@@ -511,7 +511,7 @@ export const getAssistance = async (req, res, next) => {
 // POST /api/chat/assistant — ouvre (ou crée) sa conversation privée « Assistance »
 export const openAssistance = async (req, res, next) => {
   try {
-    if (!assistancePermise(await reglageAssistance(req.tenantId), req.user)) {
+    if (!(await assistancePermise(await reglageAssistance(req.tenantId), req.user))) {
       return res.status(403).json({ success: false, error: 'Assistance n’est pas disponible pour votre compte.' });
     }
     const conv = await conversationAssistance(req.user, req.tenantId);
