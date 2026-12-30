@@ -118,7 +118,7 @@ export function reprendreRotation(precedente, annee, mois) {
 export async function rotationACopier({ annee, mois, transaction } = {}) {
   const avant = annee * 100 + mois;
   const candidats = (await Schedule.findAll({
-    where: { scheduleType: 'paramedical_services', isActive: true, content: { [Op.ne]: null } },
+    where: { scheduleType: 'paramedical_pharmacy', isActive: true, content: { [Op.ne]: null } },
     order: [['year', 'DESC'], ['month', 'DESC'], ['createdAt', 'DESC']],
     transaction,
   })).filter((s) => personnesRotation(s.content?.rotation) > 0);

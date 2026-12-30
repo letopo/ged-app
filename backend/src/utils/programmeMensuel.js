@@ -9,8 +9,11 @@
 // Services et un rythme par ligne : W = samedi, dimanche ou jour férié travaillé
 // (case grisée) ; l'alternance sur deux semaines se poursuit d'un mois à l'autre.
 // Biomédical et radiologie (« ROT/BIOMED-RAD ») : `service` est le titre du tableau (RADIO…).
+// Paramédical, services hospitaliers (« ROT/PARMED ») : P en semaine, ou un cycle de
+// jours et de nuits compté depuis sa date de départ (`depart`) ; pas de jours du mois suivant.
 import { Op } from 'sequelize';
 import { Schedule, ServiceMember, User } from '../models/index.js';
+import { tenantNamespace } from '../config/database.js';
 
 export const COLONNES = 31;
 const ligneAsh = (service, nom = '', rythme = 'equipe') => ({ service, nom, rythme });
@@ -28,6 +31,7 @@ export const PROGRAMMES_MENSUELS = {
       ligneAsh("SALLE NMP / SALLE D'ATTENTE PHP / INTERNAT", '', 'alterneB'),
     ],
   },
+  paramedical_services: { codes: ['P', 'J', 'N', 'S', 'R'], modele: [], moisSeul: true },
   biomed_radio: {
     codes: ['J', 'J°', 'J/A', 'J°/A', 'A', 'R'],
     services: true,
@@ -38,14 +42,23 @@ export const estProgrammeMensuel = (type) => Object.hasOwn(PROGRAMMES_MENSUELS, 
 
 const EQUIPE = ['J', 'J', 'J', 'J', 'J', 'W', 'W'];
 const SEMAINE = ['J', 'J', 'J', 'J', 'J', 'R', 'R'];
+const SEMAINE_P = ['P', 'P', 'P', 'P', 'P', 'R', 'R'];
 const REPOS_V = ['J', 'J', 'J', 'J°', 'R', 'R', 'R'];
 const ASTREINTE = ['J°/A', 'J°/A', 'J°/A', 'J/A', 'J/A', 'A', 'A'];
-/** Rythmes par type : [semaine impaire, semaine paire], du lundi au dimanche ; le premier est celui par défaut. */
+/**
+ * Rythmes par type ; le premier est celui par défaut. [semaine impaire, semaine paire] du
+ * lundi au dimanche, ou un cycle (une lettre par jour) qui commence à la date `depart` de la ligne.
+ */
 const RYTHMES = {
   hospital_services_agents: {
     equipe: [EQUIPE, EQUIPE],
     alterneA: [['P', 'P', 'P', 'P', 'P', 'W', 'W'], ['J°', 'J°', 'J°', 'J°', 'J°', 'R', 'R']],
     alterneB: [['J°', 'J°', 'J°', 'J°', 'J°', 'R', 'R'], ['P', 'P', 'P', 'P', 'P', 'W', 'W']],
+  },
+  paramedical_services: {
+    semaine: [SEMAINE_P, SEMAINE_P],
+    joursNuits: 'JJJRRRNNNRRR',
+    nuits: 'NNNRRR',
   },
   biomed_radio: {
     semaine: [SEMAINE, SEMAINE],
@@ -70,15 +83,21 @@ export const joursOuvres = (annee, mois) => Array.from({ length: COLONNES }, (_,
   [0, 6].includes(new Date(Date.UTC(annee, mois - 1, i + 1)).getUTCDay()) ? 'R' : 'J'));
 
 /** Jours d'un rythme : les semaines sont comptées depuis le lundi 05/01/1970, l'alternance suit donc d'un mois à l'autre. */
-export const joursRythme = (rythme, annee, mois, type = 'hospital_services_agents') => {
+export const joursRythme = (rythme, annee, mois, type = 'hospital_services_agents', depart = null) => {
   const semaines = RYTHMES[type][rythmeValide(type, rythme)];
+  const nb = PROGRAMMES_MENSUELS[type].moisSeul ? new Date(Date.UTC(annee, mois, 0)).getUTCDate() : COLONNES;
   return Array.from({ length: COLONNES }, (_, i) => {
+    if (i >= nb) return '';
     const n = Date.UTC(annee, mois - 1, i + 1) / 86400000 - 4;
+    if (typeof semaines === 'string') {
+      const place = n + 4 - Date.parse(dateIso(depart) || `${cleMois(annee, mois)}-01`) / 86400000;
+      return semaines[((place % semaines.length) + semaines.length) % semaines.length];
+    }
     return semaines[Math.floor(n / 7) % 2 === 1 ? 0 : 1][n % 7];
   });
 };
 const joursParDefaut = (type, ligne, annee, mois) => (
-  PROGRAMMES_MENSUELS[type].services ? joursRythme(ligne.rythme, annee, mois, type) : joursOuvres(annee, mois));
+  RYTHMES[type] ? joursRythme(ligne.rythme, annee, mois, type, ligne.depart) : joursOuvres(annee, mois));
 
 function normaliserConge(c) {
   const du = dateIso(c?.du); const au = dateIso(c?.au);
@@ -87,17 +106,25 @@ function normaliserConge(c) {
   return { type: c?.type === 'CM' ? 'CM' : 'CA', du, au };
 }
 
+function normaliserRythme(type, l, annee, mois) {
+  const rythme = rythmeValide(type, String(l?.rythme));
+  if (typeof RYTHMES[type][rythme] !== 'string') return { rythme };
+  return { rythme, depart: dateIso(l?.depart) || `${cleMois(annee, mois)}-01` };
+}
+
 /** Programme reçu du navigateur → programme propre pour ce mois (null si illisible). */
 export function normaliserMensuel(mensuel, annee, mois, type = 'majors') {
   if (!mensuel || typeof mensuel !== 'object' || !Array.isArray(mensuel.lignes)) return null;
-  const { codes, services } = PROGRAMMES_MENSUELS[type];
+  const { codes, services, moisSeul } = PROGRAMMES_MENSUELS[type];
+  const nb = moisSeul ? new Date(Date.UTC(annee, mois, 0)).getUTCDate() : COLONNES;
   return {
     version: 1,
     mois: cleMois(annee, mois),
     lignes: mensuel.lignes.slice(0, MAX_LIGNES).map((l) => ({
-      ...(services ? { service: texte(l?.service, 60), rythme: rythmeValide(type, String(l?.rythme)) } : {}),
+      ...(services ? { service: texte(l?.service, 60) } : {}),
+      ...(RYTHMES[type] ? normaliserRythme(type, l, annee, mois) : {}),
       nom: texte(l?.nom, 60),
-      jours: Array.from({ length: COLONNES }, (_, i) => (codes.includes(l?.jours?.[i]) ? l.jours[i] : '')),
+      jours: Array.from({ length: COLONNES }, (_, i) => (i < nb && codes.includes(l?.jours?.[i]) ? l.jours[i] : '')),
       conges: (Array.isArray(l?.conges) ? l.conges : []).map(normaliserConge).filter(Boolean).slice(0, MAX_CONGES),
     })).filter((l) => l.nom || l.service),
   };
@@ -129,10 +156,12 @@ export async function mensuelACopier({ type, annee, mois, transaction } = {}) {
   const { modele } = PROGRAMMES_MENSUELS[type];
   if (modele) return normaliserMensuel({ lignes: modele.map((l) => ({ ...l, jours: joursParDefaut(type, l, annee, mois) })) }, annee, mois, type);
 
-  // Premier programme : les personnes qui ont cette fonction dans les services
+  // Premier programme : les personnes qui ont cette fonction dans les services.
+  // service_members n'a pas de tenant_id et le filtre global ne couvre pas les include : à préciser ici.
+  const tenantId = tenantNamespace.get('tenantId');
   const membres = await ServiceMember.findAll({
     where: { fonction: PROGRAMMES_MENSUELS[type].fonction, isActive: true },
-    include: [{ model: User, as: 'user', attributes: ['lastName'], where: { isActive: true } }],
+    include: [{ model: User, as: 'user', attributes: ['lastName'], where: { isActive: true, ...(tenantId ? { tenantId } : {}) } }],
     transaction,
   });
   const noms = new Map(membres.map((m) => [m.userId, texte(m.user.lastName, 60).toUpperCase()]));

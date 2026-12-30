@@ -56,6 +56,6 @@ test('créer (lignes du modèle), enregistrer, reprendre, soumettre', async () =
   assert.deepEqual(l.jours, joursRythme('alterneA', 2026, 12));
   assert.equal((await request(app).post(`/api/schedules/${nov.body.id}/submit`).set(as())).status, 200);
   // Des services sans aucun nom : pas de soumission
-  await request(app).put(`/api/schedules/${dec.id}/mensuel`).set(as()).send({ mensuel: { lignes: [{ service: 'BLOC', nom: '' }] } });
+  assert.equal((await request(app).put(`/api/schedules/${dec.id}/mensuel`).set(as()).send({ mensuel: { lignes: [{ service: 'BLOC', nom: '' }] } })).status, 200);
   assert.equal((await request(app).post(`/api/schedules/${dec.id}/submit`).set(as())).status, 400);
 });

@@ -13,7 +13,7 @@ const { Schedule } = await import('../../src/models/index.js');
 let f; let admin; let agent;
 const as = (u = admin) => authHeaders(f.tenant, u);
 const creer = (month, year = 2026) => request(app).post('/api/schedules').set(as()).send({
-  title: `Paramédical ${month}/${year}`, scheduleType: 'paramedical_services', month, year,
+  title: `Paramédical ${month}/${year}`, scheduleType: 'paramedical_pharmacy', month, year,
   startDate: `${year}-${String(month).padStart(2, '0')}-01`, endDate: `${year}-${String(month).padStart(2, '0')}-28`,
 });
 

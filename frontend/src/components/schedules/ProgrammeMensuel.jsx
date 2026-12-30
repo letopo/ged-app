@@ -1,14 +1,14 @@
 // frontend/src/components/schedules/ProgrammeMensuel.jsx
-// Affichage d'un programme mensuel (majors, agents des services hospitaliers, biomédical et radiologie), comme le planning papier.
+// Affichage d'un programme mensuel (majors, agents des services hospitaliers, biomédical et radiologie, paramédical), comme le planning papier.
 import React from 'react';
 import logo from '../../assets/logo-ordre-malte.png';
-import { casesLigne, colonnesMensuel, fusionServices, modeleDe, tableauxMensuel, titresMensuel } from './mensuelRegles';
+import { casesLigne, colonnesMensuel, fusionServices, modeleDe, tableauxMensuel, tetesDe, titresMensuel } from './mensuelRegles';
 
 const cell = { border: '1px solid #000', padding: '4px 2px', textAlign: 'center', fontSize: 12, height: 18 };
 const GRIS = { R: '#b8b8b8', W: '#8c8c8c' };
 
 export default function ProgrammeMensuel({ schedule, mensuel, validations = [] }) {
-  const colonnes = colonnesMensuel(schedule.year, schedule.month);
+  const colonnes = colonnesMensuel(schedule.year, schedule.month, modeleDe(schedule).moisSeul);
   const modele = modeleDe(schedule);
   const colService = modele.services && !modele.sections;
   const signataire = (role) => (validations || []).find((v) => v.validatorRole === role && v.status === 'approved' && v.validator)?.validator;
@@ -26,8 +26,8 @@ export default function ProgrammeMensuel({ schedule, mensuel, validations = [] }
             <table style={{ borderCollapse: 'collapse', width: '100%', marginBottom: 10, tableLayout: 'fixed' }}>
               <colgroup>{colService && <col style={{ width: 170 }} />}<col style={{ width: 120 }} />{colonnes.map((c) => <col key={c.index} />)}</colgroup>
               <thead>
-                <tr>{colService && <th style={cell} />}<th style={{ ...cell, textAlign: 'left' }}>{modele.services ? 'Dates' : 'JOURS'}</th>{colonnes.map((c) => <th key={c.index} style={cell}>{c.lettre}</th>)}</tr>
-                <tr>{colService && <th style={{ ...cell, textAlign: 'left' }}>SERVICES</th>}<th style={{ ...cell, textAlign: 'left' }}>{modele.services ? 'Noms' : 'DATES'}</th>{colonnes.map((c) => <th key={c.index} style={cell}>{c.jour}</th>)}</tr>
+                <tr>{colService && <th style={cell} />}<th style={{ ...cell, textAlign: 'left' }}>{tetesDe(modele)[0]}</th>{colonnes.map((c) => <th key={c.index} style={cell}>{c.lettre}</th>)}</tr>
+                <tr>{colService && <th style={{ ...cell, textAlign: 'left' }}>SERVICES</th>}<th style={{ ...cell, textAlign: 'left' }}>{tetesDe(modele)[1]}</th>{colonnes.map((c) => <th key={c.index} style={cell}>{c.jour}</th>)}</tr>
               </thead>
               <tbody>
                 {tab.lignes.map((l, i) => (

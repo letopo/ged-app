@@ -2386,9 +2386,9 @@ const RELEASE_NOTES = [
     id: '2026-12-30-planning-paramedical',
     date: '2026-12-30',
     target: '/schedules',
-    title: 'Planning paramédical, comme le modèle papier',
+    title: 'Planning paramédical des services et de la pharmacie',
     items: [
-      'Le planning « Paramédical - Services Hospitaliers » devient le tableau papier : les files A, B, C et D par service, puis le roulement du mois (J, N, R).',
+      'Le planning « Paramédical - Services & Pharmacie » devient le tableau papier : les files A, B, C et D par service, puis le roulement du mois (J, N, R).',
       'Pour chaque personne : congé annuel ou maladie avec ses dates, et remplaçant. « SP » grise la case quand personne ne remplace.',
       'Chaque nouveau mois reprend le précédent : les noms restent, les congés terminés disparaissent et le roulement continue tout seul. Un jour se change d’un clic.',
       'PDF A4 paysage avec la référence ROT/PARMED-PHCIE/mois-année et les signatures de la Directrice des soins et du Directeur Général.',
@@ -2425,6 +2425,17 @@ const RELEASE_NOTES = [
       'Dans « Nouveau Planning », choisissez « Biomédical et Radiologie » : le tableau RADIO est prêt, il reste à saisir les noms.',
       'Le rythme choisi remplit le mois : une semaine d’astreinte, une semaine avec repos du vendredi au dimanche. Un clic sur un jour le corrige.',
       'Chaque nouveau mois reprend les noms et les congés en cours, et l’alternance continue toute seule.',
+    ],
+  },
+  {
+    id: '2026-12-30-planning-parmed',
+    date: '2026-12-30',
+    target: '/schedules',
+    title: 'Rotation du personnel paramédical, services hospitaliers (ROT/PARMED)',
+    items: [
+      'Le planning « Paramédical - Services Hospitaliers » suit maintenant le modèle papier : une ligne par personne, P du lundi au vendredi et repos le week-end.',
+      'Pour les équipes de jour et de nuit, choisissez le cycle et son premier jour : le mois se remplit, et le cycle continue le mois suivant.',
+      'Un clic sur un jour le corrige, et un congé s’affiche en une seule case avec ses dates.',
     ],
   },
 ];

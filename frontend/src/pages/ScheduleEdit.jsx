@@ -561,7 +561,7 @@ const ScheduleEdit = () => {
   if (schedule.content?.mensuel?.lignes) {
     return <ProgrammeMensuelEdit schedule={schedule} employees={employees} />;
   }
-  if (schedule.scheduleType === 'paramedical_services' && schedule.content?.rotation?.files) {
+  if (schedule.scheduleType === 'paramedical_pharmacy' && schedule.content?.rotation?.files) {
     return <RotationParamedicaleEdit schedule={schedule} employees={employees} />;
   }
 
