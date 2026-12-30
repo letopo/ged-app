@@ -1,5 +1,5 @@
 // frontend/src/components/schedules/ProgrammeMensuelEdit.jsx
-// Saisie d'un programme mensuel (majors, agents des services hospitaliers) : une ligne par personne, J / R d'un
+// Saisie d'un programme mensuel (majors, agents des services hospitaliers, biomédical et radiologie) : une ligne par personne, J / R d'un
 // clic, congés avec leurs dates. Repris du mois précédent.
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -21,10 +21,11 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
   const [modifie, setModifie] = useState(false);
   const [enCours, setEnCours] = useState(false);
   const colonnes = colonnesMensuel(schedule.year, schedule.month);
-  const { services, codes, gris } = modeleDe(schedule);
+  const { services, sections, codes, gris } = modeleDe(schedule);
   const suite = [...codes, ''];
+  const rythmes = choixRythmes(colonnes, schedule.scheduleType);
   const nouvelleLigne = (service = '') => (services
-    ? { service, nom: '', rythme: 'equipe', jours: joursRythme('equipe', colonnes), conges: [] }
+    ? { service, nom: '', rythme: rythmes[0][0], jours: joursRythme(rythmes[0][0], colonnes, schedule.scheduleType), conges: [] }
     : { nom: '', jours: joursOuvres(colonnes), conges: [] });
   const maj = (fn) => { setMensuel((prev) => { const n = clone(prev); fn(n.lignes); return n; }); setModifie(true); };
   const noms = useMemo(() => [...new Set(employees.map((e) => String(e.lastName || '').trim().toUpperCase()).filter(Boolean))].sort(), [employees]);
@@ -96,7 +97,7 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
       <div style={{ padding: 16, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
         <div style={{ fontSize: 13, color: 'var(--fg-muted)' }}>
           {services
-            ? 'Le rythme remplit la ligne ; cliquez ensuite sur un jour pour le changer (J, gris = week-end ou jour férié travaillé, J°, P, R, vide). Deux lignes voisines du même service partagent sa case. '
+            ? `Le rythme remplit la ligne ; cliquez ensuite sur un jour pour le changer (${codes.map((c) => (c === 'W' ? 'gris = week-end ou jour férié travaillé' : c)).join(', ')}, vide). ${sections ? 'Chaque service forme son propre tableau : pour en ajouter un, ajoutez une ligne et écrivez son nom. ' : 'Deux lignes voisines du même service partagent sa case. '}`
             : 'J du lundi au vendredi, R le week-end : cliquez sur un jour pour le changer (J, R, vide). '}
           Un congé couvre ses jours en une seule case. Le mois suivant reprendra les noms et les congés en cours.
         </div>
@@ -120,8 +121,8 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
                   <td style={{ padding: 3 }}><input style={{ ...input, fontWeight: 600 }} list="mensuel-noms" aria-label="Nom" placeholder="Nom" value={l.nom} onChange={(e) => maj((t) => { t[li].nom = e.target.value.toUpperCase(); })} /></td>
                   {services && (
                     <td style={{ padding: 3 }}>
-                      <select style={input} aria-label="Rythme" value={l.rythme} onChange={(e) => maj((t) => { t[li].rythme = e.target.value; t[li].jours = joursRythme(e.target.value, colonnes); })}>
-                        {choixRythmes(colonnes).map(([v, x]) => <option key={v} value={v}>{x}</option>)}
+                      <select style={input} aria-label="Rythme" value={l.rythme} onChange={(e) => maj((t) => { t[li].rythme = e.target.value; t[li].jours = joursRythme(e.target.value, colonnes, schedule.scheduleType); })}>
+                        {rythmes.map(([v, x]) => <option key={v} value={v}>{x}</option>)}
                       </select>
                     </td>
                   )}
@@ -154,7 +155,7 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
               ))}
             </tbody>
           </table>
-          <button type="button" style={{ ...petit, marginTop: 10, padding: '4px 10px' }} onClick={() => maj((t) => { t.push(nouvelleLigne()); })}>{services ? '+ Ajouter une ligne' : '+ Ajouter une personne'}</button>
+          <button type="button" style={{ ...petit, marginTop: 10, padding: '4px 10px' }} onClick={() => maj((t) => { t.push(nouvelleLigne(sections ? t[t.length - 1]?.service : '')); })}>{services ? '+ Ajouter une ligne' : '+ Ajouter une personne'}</button>
         </div>
       </div>
     </div>
