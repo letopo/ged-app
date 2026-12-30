@@ -25,6 +25,7 @@ import TenantSettingsPanel from '../components/TenantSettingsPanel';
 import AiSettingsPanel from '../components/AiSettingsPanel';
 import ModulesPanel from '../components/ModulesPanel';
 import SageSettingsPanel from '../components/SageSettingsPanel';
+import AssistanceSettingsPanel from '../components/AssistanceSettingsPanel';
 import DmeSettingsPanel from '../components/DmeSettingsPanel';
 import ConfidentialityPanel from '../components/ConfidentialityPanel';
 import toast from 'react-hot-toast';
@@ -647,7 +648,7 @@ export default function Settings() {
           )}
 
           {/* ── IA · OCR ──────────────────────────────────────────────────── */}
-          {activeTab === 'ia' && integrationAccess.ai && <AiSettingsPanel />}
+          {activeTab === 'ia' && integrationAccess.ai && <><AiSettingsPanel />{user?.role === 'superadmin' && <AssistanceSettingsPanel />}</>}
 
           {/* ── Intégrations ──────────────────────────────────────────────── */}
           {activeTab === 'integrations' && integrationAccess.sage && <SageSettingsPanel />}

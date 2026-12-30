@@ -47,6 +47,10 @@ const chatService = {
   // Bandeau de la discussion d'un document : { accessible, title, status, workflow… }
   getConversationDocument: (id) => get(`${BASE}/conversations/${id}/document`).then(r => r.data || null),
 
+  // IA de l'hôpital : disponible pour moi ? puis sa conversation privée
+  assistanceDisponible: () => get(`${BASE}/assistant`).then(r => r.available === true),
+  ouvrirAssistance: () => post(`${BASE}/assistant`, {}).then(r => r.data || null),
+
   // Messages contenant ce texte, dans mes conversations
   searchMessages: (q) => get(`${BASE}/search?q=${encodeURIComponent(q)}`).then(r => r.data || []),
 

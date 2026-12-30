@@ -11,7 +11,7 @@ import {
 const router = express.Router();
 const admin = [protect, authorize('admin')];
 // Réglages d'une intégration : son module doit être actif (ai → IA, dme → DME, sage → Sage)
-const KIND_MODULES = { ai: requireModule('ia'), dme: requireModule('dme'), sage: requireModule('sage') };
+const KIND_MODULES = { ai: requireModule('ia'), dme: requireModule('dme'), sage: requireModule('sage'), assistant: requireModule('ia') };
 const kindModule = (req, res, next) => (KIND_MODULES[req.params.kind] || ((r, s, n) => n()))(req, res, next);
 const sageModule = KIND_MODULES.sage;
 

@@ -49,6 +49,12 @@ const ChatMessage = sequelize.define('ChatMessage', {
     defaultValue: false,
     field: 'is_system',
   },
+  // Réponse de l'IA (conversation « Assistance ») : sans auteur
+  isAssistant: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false,
+    field: 'is_assistant',
+  },
   // Réponse à un message de la même conversation
   replyToId: {
     type: DataTypes.UUID,

@@ -35,6 +35,12 @@ const Conversation = sequelize.define('Conversation', {
     defaultValue: false,
     field: 'is_archived',
   },
+  // Conversation privée avec l'IA de l'hôpital (utils/assistance.js)
+  isAssistant: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false,
+    field: 'is_assistant',
+  },
   lastMessageAt: {
     type: DataTypes.DATE,
     allowNull: true,

@@ -2349,6 +2349,17 @@ const RELEASE_NOTES = [
       'Dans Intégrations › Sage, l’aperçu PDF d’une liasse s’affiche par-dessus les réglages, sans nouvel onglet.',
     ],
   },
+  {
+    id: '2026-12-30-discussion-assistance',
+    date: '2026-12-30',
+    target: '/chat',
+    access: (user) => user?.role === 'superadmin' && hasModule(user, 'discussion') && hasModule(user, 'ia'),
+    title: 'Discussion : écrivez à Assistance, l’IA de l’hôpital',
+    items: [
+      'Une fois activée dans Paramètres › IA · OCR, « Assistance » apparaît en haut de vos conversations. Partagez un document de la GED, puis posez votre question.',
+      'Vos échanges restent sur le réseau de l’hôpital et vous seul les voyez. L’IA peut se tromper : vérifiez ses réponses sur le document.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

@@ -5,7 +5,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  User, Hash, Send, X, Trash2, Edit2, FileText, Loader, Paperclip, Copy, Check, CheckCheck, Reply, Wrench, CalendarDays, Car,
+  Bot, User, Hash, Send, X, Trash2, Edit2, FileText, Loader, Paperclip, Copy, Check, CheckCheck, Reply, Wrench, CalendarDays, Car,
 } from 'lucide-react';
 import { getSocket } from '../../services/api';
 import chatService from '../../services/chatService';
@@ -75,6 +75,7 @@ export const convName = (conv, user) => {
 };
 
 export const convIcon = (conv) => {
+  if (conv.is_assistant) return <Bot size={15} />;
   if (conv.type === 'direct') return <User size={13} />;
   if (conv.type === 'document') return <FileText size={13} />;
   return <Hash size={13} />;

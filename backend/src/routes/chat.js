@@ -28,6 +28,8 @@ import {
   getConversationDocument,
   setMuted,
   searchMessages,
+  getAssistance,
+  openAssistance,
 } from '../controllers/chatController.js';
 import { chatUpload } from '../utils/chatAttachments.js';
 import { fixUploadEncoding } from '../middleware/upload.js';
@@ -44,6 +46,8 @@ router.get('/suivi/:documentId',                    getSuiviDocument);
 router.get('/dernier-circuit',                      getDernierCircuit);
 router.get('/circuit-om',                           getCircuitOrdreMission);
 router.get('/unread-count',                         getUnreadCount);
+router.get('/assistant',                            getAssistance);
+router.post('/assistant',                           openAssistance);
 router.get('/search',                               searchMessages);
 router.get('/conversations',                        listConversations);
 router.post('/conversations',                       createConversation);

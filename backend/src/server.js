@@ -960,6 +960,9 @@ const startServer = async () => {
         ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS is_system BOOLEAN NOT NULL DEFAULT false;
         ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS reply_to_id UUID;
         ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS carte VARCHAR(20);
+        ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS is_assistant BOOLEAN NOT NULL DEFAULT false;
+        ALTER TABLE chat_conversations ADD COLUMN IF NOT EXISTS is_assistant BOOLEAN NOT NULL DEFAULT false;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_conv_assistant ON chat_conversations(tenant_id, created_by) WHERE is_assistant;
         CREATE TABLE IF NOT EXISTS chat_conversation_members (
           id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
           conversation_id UUID NOT NULL REFERENCES chat_conversations(id) ON DELETE CASCADE,
