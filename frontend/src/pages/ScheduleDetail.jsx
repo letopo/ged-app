@@ -390,6 +390,7 @@ const ScheduleDetail = () => {
                         <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--fg)' }}>
                           {validation.validatorRole === 'dds' && t('Directrice des Soins')}
                           {validation.validatorRole === 'medical_chief' && t('Médecin Chef')}
+                          {validation.validatorRole === 'lab_coordinator' && 'Coordonnateur des Laboratoires'}
                           {validation.validatorRole === 'dg' && t('Directeur Général')}
                         </span>
                         <span style={{

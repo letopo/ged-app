@@ -27,6 +27,7 @@ const getValidatorRoleLabels = (t) => ({
   dds: t('Directrice des Soins'),
   medical_chief: t('Médecin Chef'),
   dg: t('Directeur Général'),
+  lab_coordinator: 'Coordonnateur des Laboratoires',
 });
 
 export default function ScheduleValidate() {

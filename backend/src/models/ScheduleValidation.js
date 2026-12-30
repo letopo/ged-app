@@ -19,7 +19,7 @@ const ScheduleValidation = sequelize.define('ScheduleValidation', {
     onDelete: 'CASCADE'
   },
   validatorRole: {
-    type: DataTypes.ENUM('dds', 'medical_chief', 'dg'),
+    type: DataTypes.ENUM('dds', 'medical_chief', 'dg', 'lab_coordinator'),
     allowNull: false,
     comment: 'Rôle du validateur requis'
   },
@@ -84,7 +84,8 @@ ScheduleValidation.getRoleLabel = function(role) {
   const labels = {
     'dds': 'Directrice des Soins',
     'medical_chief': 'Médecin Chef',
-    'dg': 'Directeur Général'
+    'dg': 'Directeur Général',
+    'lab_coordinator': 'Coordonnateur des Laboratoires'
   };
   return labels[role] || role;
 };

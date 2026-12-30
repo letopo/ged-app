@@ -48,9 +48,30 @@ export const MODELES = {
     fichier: 'rotation-paramedical',
     codes: ['P', 'J', 'N', 'S', 'R'],
     gris: 'R',
-    legende: [['P', 'Lundi à vendredi : 7 h 30 - 16 h 30'], ['N', '17 h - 7 h 30'], ['R', 'Repos']],
+    legende: [['P', 'Lundi à vendredi : 7 h 30 - 16 h 30'], ['S', 'Samedi : 7 h 30 - 16 h 30'], ['J', '7 h - 17 h 30'], ['N', '17 h - 7 h 30'], ['R', 'Repos']],
     note: '(1 heure de pause par jour)',
     signataires: { dds: 'La Directrice des soins', dg: 'Vu, le Directeur Général' },
+  },
+  laboratory: {
+    rythmes: true,
+    moisSeul: true,
+    separations: true, // lignes vides entre les groupes
+    grisWeekEnd: true, // samedis et dimanches grisés, quel que soit le code
+    congeGris: true,
+    tetes: ['DATE', 'NOMS'],
+    adresse: ['Hôpital Saint Jean de Malte', 'B.P : 56 Njombé-Cameroun', 'Tél : 697092992/233211022'],
+    titres: (mois, annee) => [`ROTATION MOIS ${/^[AO]/.test(mois) ? "D'" : 'DE '}${mois} ${annee} : SERVICE LABORATOIRE`],
+    fichier: 'rotation-laboratoire',
+    codes: ['P', 'J', 'N', 'S', 'R'],
+    conges: { CA: 'CONGE ANNUEL', CM: 'CONGE DE MATERNITE', MAL: 'CONGE MALADIE' },
+    legende: [
+      ['P', 'Lundi à Vendredi : 07 h 30 min - 16 h 30 min'],
+      ['S', 'Samedi : 07 h 30 min - 16 h 30 min'],
+      ['J', 'Journée : 07 h 00 min - 17 h 30 min'],
+      ['N', 'Nuit : 17 h 00 min - 07 h 30 min'],
+      ['R', 'Repos'],
+    ],
+    signataires: { lab_coordinator: 'Le Coordonnateur des Laboratoires' },
   },
   biomed_radio: {
     services: true,
@@ -92,6 +113,7 @@ export const joursOuvres = (colonnes) => colonnes.map((c) => (c.weekEnd ? 'R' : 
 const EQUIPE = ['J', 'J', 'J', 'J', 'J', 'W', 'W'];
 const SEMAINE = ['J', 'J', 'J', 'J', 'J', 'R', 'R'];
 const SEMAINE_P = ['P', 'P', 'P', 'P', 'P', 'R', 'R'];
+const JOURS_NUITS = { semaine: [SEMAINE_P, SEMAINE_P], joursNuits: 'JJJRRRNNNRRR', nuits: 'NNNRRR' };
 const REPOS_V = ['J', 'J', 'J', 'J°', 'R', 'R', 'R'];
 const ASTREINTE = ['J°/A', 'J°/A', 'J°/A', 'J/A', 'J/A', 'A', 'A'];
 /** Mêmes rythmes que backend/src/utils/programmeMensuel.js : [semaine impaire, semaine paire], ou cycle depuis `depart`. */
@@ -101,11 +123,8 @@ const RYTHMES = {
     alterneA: [['P', 'P', 'P', 'P', 'P', 'W', 'W'], ['J°', 'J°', 'J°', 'J°', 'J°', 'R', 'R']],
     alterneB: [['J°', 'J°', 'J°', 'J°', 'J°', 'R', 'R'], ['P', 'P', 'P', 'P', 'P', 'W', 'W']],
   },
-  paramedical_services: {
-    semaine: [SEMAINE_P, SEMAINE_P],
-    joursNuits: 'JJJRRRNNNRRR',
-    nuits: 'NNNRRR',
-  },
+  paramedical_services: JOURS_NUITS,
+  laboratory: JOURS_NUITS,
   biomed_radio: {
     semaine: [SEMAINE, SEMAINE],
     alterneA: [REPOS_V, ASTREINTE],
@@ -153,7 +172,7 @@ export const fusionServices = (lignes) => lignes.map((l, i) => {
 const congeDuJour = (ligne, date) => (ligne.conges || []).find((c) => (c.du || c.au) && (!c.du || date >= c.du) && (!c.au || date <= c.au));
 
 /** Une ligne → cases à afficher : un jour, ou un congé qui couvre plusieurs colonnes. */
-export const casesLigne = (ligne, colonnes) => {
+export const casesLigne = (ligne, colonnes, textes = null) => {
   const out = [];
   for (const col of colonnes) {
     const conge = congeDuJour(ligne, col.date);
@@ -162,5 +181,10 @@ export const casesLigne = (ligne, colonnes) => {
     out.push({ index: col.index, nb: 1, conge, code: conge ? null : ligne.jours[col.index] || '' });
   }
   // Trop peu de place pour les dates : « CA » seul, comme sur le papier
-  return out.map((c) => (c.conge ? { ...c, texte: c.nb < 4 ? c.conge.type : texteAbsence(c.conge) } : { ...c, texte: c.code === 'W' ? '' : c.code }));
+  return out.map((c) => (c.conge ? { ...c, texte: c.nb < 4 ? c.conge.type : textes?.[c.conge.type] || texteAbsence(c.conge) } : { ...c, texte: c.code === 'W' ? '' : c.code }));
+};
+/** Case grisée : les repos (ou le week-end travaillé des ASH), ou tout le week-end pour le laboratoire. */
+export const estGrisee = (modele, c, colonnes) => {
+  if (c.conge) return !!modele.congeGris;
+  return modele.grisWeekEnd ? colonnes[c.index].weekEnd : !!c.code && c.code === modele.gris;
 };

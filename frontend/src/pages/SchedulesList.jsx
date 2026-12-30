@@ -12,6 +12,7 @@ const STATUS_CFG = {
   draft:            { cls: 'ged-badge ged-badge-neutral', dot: 'var(--fg-subtle)' },
   pending_dds:      { cls: 'ged-badge ged-badge-warning', dot: 'var(--warning)' },
   pending_medical:  { cls: 'ged-badge ged-badge-warning', dot: 'var(--warning)' },
+  pending_lab:      { cls: 'ged-badge ged-badge-warning', dot: 'var(--warning)' },
   pending_dg:       { cls: 'ged-badge ged-badge-warning', dot: 'var(--warning)' },
   approved:         { cls: 'ged-badge ged-badge-success', dot: 'var(--success)' },
   rejected:         { cls: 'ged-badge ged-badge-danger',  dot: 'var(--danger)'  },
@@ -23,7 +24,7 @@ const getValidationStatus = (t) => ({
   pending:  { bg: 'var(--surface-2)',    color: 'var(--fg-muted)',label: t('En attente'), symbol: '·' },
 });
 
-const getRoleLabels = (t) => ({ dds: 'DDS', medical_chief: t('Médecin Chef'), dg: 'DG' });
+const getRoleLabels = (t) => ({ dds: 'DDS', medical_chief: t('Médecin Chef'), dg: 'DG', lab_coordinator: 'Coord. Labo' });
 
 // ── Style constants ───────────────────────────────────────────────────────────
 const selectStyle = {

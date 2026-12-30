@@ -17,6 +17,7 @@ import {
   saveTableauMedecins,
   saveRotationParamedicale,
   saveProgrammeMensuel,
+  estCoordonnateurLabo,
 } from '../controllers/scheduleController.js';
 
 const router = express.Router();
@@ -34,6 +35,12 @@ const canEditPlannings = async (req, res, next) => {
   if (postes.some(p => PLANNING_POSTES.includes(p))) return next();
   return res.status(403).json({ message: 'Accès aux plannings non autorisé' });
 };
+
+// Validation : direction, ou Chef de Service du Laboratoire (planning du laboratoire).
+// La fonction exacte demandée par l'étape est vérifiée ensuite par validateSchedule.
+const authorizeValidation = authorize('admin', 'director', 'dds', 'medical_chief');
+const canValidatePlannings = async (req, res, next) => (
+  await estCoordonnateurLabo(req.user.id) ? next() : authorizeValidation(req, res, next));
 
 /**
  * @route   GET /api/schedules
@@ -149,11 +156,11 @@ router.post(
  * @route   POST /api/schedules/:id/validate
  * @desc    Valider ou rejeter un planning
  * @body    { action: 'approve' | 'reject', comments, rejectionReason }
- * @access  Private - DDS/Medical Chief/DG selon workflow
+ * @access  Private - DDS/Medical Chief/DG/Coordonnateur des Laboratoires selon workflow
  */
 router.post(
   '/:id/validate',
-  authorize('admin', 'director', 'dds', 'medical_chief'),
+  canValidatePlannings,
   validateSchedule
 );
 

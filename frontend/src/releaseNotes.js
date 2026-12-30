@@ -2438,6 +2438,17 @@ const RELEASE_NOTES = [
       'Un clic sur un jour le corrige, et un congé s’affiche en une seule case avec ses dates.',
     ],
   },
+  {
+    id: '2026-12-30-planning-laboratoire',
+    date: '2026-12-30',
+    target: '/schedules',
+    title: 'Nouveau planning : rotation du laboratoire',
+    items: [
+      'Dans « Nouveau Planning », choisissez « Laboratoire » : une ligne par personne, avec des lignes vides pour séparer les groupes, comme sur le papier.',
+      'Choisissez le cycle de jours et de nuits et son premier jour : le mois se remplit et le cycle continue le mois suivant. Les congés s’affichent en toutes lettres.',
+      'Le planning est validé et signé par le Coordonnateur des Laboratoires (Chef de Service du Laboratoire).',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

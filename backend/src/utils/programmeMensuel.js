@@ -11,6 +11,7 @@
 // Biomédical et radiologie (« ROT/BIOMED-RAD ») : `service` est le titre du tableau (RADIO…).
 // Paramédical, services hospitaliers (« ROT/PARMED ») : P en semaine, ou un cycle de
 // jours et de nuits compté depuis sa date de départ (`depart`) ; pas de jours du mois suivant.
+// Laboratoire : mêmes rythmes, et des lignes vides (`separation`) entre les groupes.
 import { Op } from 'sequelize';
 import { Schedule, ServiceMember, User } from '../models/index.js';
 import { tenantNamespace } from '../config/database.js';
@@ -32,6 +33,7 @@ export const PROGRAMMES_MENSUELS = {
     ],
   },
   paramedical_services: { codes: ['P', 'J', 'N', 'S', 'R'], modele: [], moisSeul: true },
+  laboratory: { codes: ['P', 'J', 'N', 'S', 'R'], modele: [], moisSeul: true, separations: true, absences: ['CA', 'CM', 'MAL'] },
   biomed_radio: {
     codes: ['J', 'J°', 'J/A', 'J°/A', 'A', 'R'],
     services: true,
@@ -43,6 +45,7 @@ export const estProgrammeMensuel = (type) => Object.hasOwn(PROGRAMMES_MENSUELS, 
 const EQUIPE = ['J', 'J', 'J', 'J', 'J', 'W', 'W'];
 const SEMAINE = ['J', 'J', 'J', 'J', 'J', 'R', 'R'];
 const SEMAINE_P = ['P', 'P', 'P', 'P', 'P', 'R', 'R'];
+const JOURS_NUITS = { semaine: [SEMAINE_P, SEMAINE_P], joursNuits: 'JJJRRRNNNRRR', nuits: 'NNNRRR' };
 const REPOS_V = ['J', 'J', 'J', 'J°', 'R', 'R', 'R'];
 const ASTREINTE = ['J°/A', 'J°/A', 'J°/A', 'J/A', 'J/A', 'A', 'A'];
 /**
@@ -55,11 +58,8 @@ const RYTHMES = {
     alterneA: [['P', 'P', 'P', 'P', 'P', 'W', 'W'], ['J°', 'J°', 'J°', 'J°', 'J°', 'R', 'R']],
     alterneB: [['J°', 'J°', 'J°', 'J°', 'J°', 'R', 'R'], ['P', 'P', 'P', 'P', 'P', 'W', 'W']],
   },
-  paramedical_services: {
-    semaine: [SEMAINE_P, SEMAINE_P],
-    joursNuits: 'JJJRRRNNNRRR',
-    nuits: 'NNNRRR',
-  },
+  paramedical_services: JOURS_NUITS,
+  laboratory: JOURS_NUITS,
   biomed_radio: {
     semaine: [SEMAINE, SEMAINE],
     alterneA: [REPOS_V, ASTREINTE],
@@ -99,11 +99,11 @@ export const joursRythme = (rythme, annee, mois, type = 'hospital_services_agent
 const joursParDefaut = (type, ligne, annee, mois) => (
   RYTHMES[type] ? joursRythme(ligne.rythme, annee, mois, type, ligne.depart) : joursOuvres(annee, mois));
 
-function normaliserConge(c) {
+function normaliserConge(c, types = ['CA', 'CM']) {
   const du = dateIso(c?.du); const au = dateIso(c?.au);
   if (!du && !au) return null;
   if (du && au && au < du) return null;
-  return { type: c?.type === 'CM' ? 'CM' : 'CA', du, au };
+  return { type: types.includes(c?.type) ? c.type : 'CA', du, au };
 }
 
 function normaliserRythme(type, l, annee, mois) {
@@ -115,18 +115,18 @@ function normaliserRythme(type, l, annee, mois) {
 /** Programme reçu du navigateur → programme propre pour ce mois (null si illisible). */
 export function normaliserMensuel(mensuel, annee, mois, type = 'majors') {
   if (!mensuel || typeof mensuel !== 'object' || !Array.isArray(mensuel.lignes)) return null;
-  const { codes, services, moisSeul } = PROGRAMMES_MENSUELS[type];
+  const { codes, services, moisSeul, separations, absences } = PROGRAMMES_MENSUELS[type];
   const nb = moisSeul ? new Date(Date.UTC(annee, mois, 0)).getUTCDate() : COLONNES;
   return {
     version: 1,
     mois: cleMois(annee, mois),
-    lignes: mensuel.lignes.slice(0, MAX_LIGNES).map((l) => ({
+    lignes: mensuel.lignes.slice(0, MAX_LIGNES).map((l) => (separations && l?.separation === true ? { separation: true, nom: '', jours: [], conges: [] } : {
       ...(services ? { service: texte(l?.service, 60) } : {}),
       ...(RYTHMES[type] ? normaliserRythme(type, l, annee, mois) : {}),
       nom: texte(l?.nom, 60),
       jours: Array.from({ length: COLONNES }, (_, i) => (i < nb && codes.includes(l?.jours?.[i]) ? l.jours[i] : '')),
-      conges: (Array.isArray(l?.conges) ? l.conges : []).map(normaliserConge).filter(Boolean).slice(0, MAX_CONGES),
-    })).filter((l) => l.nom || l.service),
+      conges: (Array.isArray(l?.conges) ? l.conges : []).map((c) => normaliserConge(c, absences)).filter(Boolean).slice(0, MAX_CONGES),
+    })).filter((l) => l.nom || l.service || l.separation),
   };
 }
 
