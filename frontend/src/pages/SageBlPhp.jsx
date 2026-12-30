@@ -17,6 +17,7 @@ import RapprochementDme from '../components/sage/RapprochementDme';
 import { useAuth } from '../contexts/AuthContext';
 import { hasModule } from '../utils/modules';
 import { showPdfPreview } from '../components/PdfPreviewModal';
+import { exportListeExcel } from '../utils/listeExcel';
 
 const fmtMoney = (n) => `${Number(n || 0).toLocaleString('fr-FR')} FCFA`;
 const fmtMoneyShort = (n) => {
@@ -322,6 +323,11 @@ export default function SageBlPhp() {
   const [service, setService] = useState('all');
   const [secteur, setSecteur] = useState('all');
   const [parcours, setParcours] = useState('all');
+  // Période : date de début du BPC. Un BPC reste entier (jamais une partie de ses BL)
+  // et ne tombe que dans une seule période : les totaux de deux mois s'additionnent.
+  const [du, setDu] = useState('');
+  const [au, setAu] = useState('');
+  const [exporting, setExporting] = useState(false);
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(null);
   const [page, setPage] = useState(1);
@@ -349,23 +355,62 @@ export default function SageBlPhp() {
       && (service === 'all' || b.services.includes(service))
       && (secteur === 'all' || b.patient.secteur === secteur)
       && (parcours === 'all' || b.parcours === parcours)
+      && (!du || b.start >= du) && (!au || b.start <= au)
       && (!needle || [b.patient.nom, b.patient.compteTiers, b.patient.matricule, b.patient.nomAssure, ...b.bl.map(x => x.piece)].some(v => (v || '').toLowerCase().includes(needle))))
       .sort((a, c) => order[a.status] - order[c.status] || a.joursDepuisFin - c.joursDepuisFin || c.total - a.total);
-  }, [bpcs, status, type, service, secteur, parcours, q]);
-  useEffect(() => { setPage(1); setOpen(null); }, [status, type, service, secteur, parcours, q]);
+  }, [bpcs, status, type, service, secteur, parcours, du, au, q]);
+  useEffect(() => { setPage(1); setOpen(null); }, [status, type, service, secteur, parcours, du, au, q]);
   const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const k = data?.kpis;
+  const totaux = {
+    n: filtered.length.toLocaleString('fr-FR'),
+    bl: filtered.reduce((s, b) => s + b.bl.length, 0).toLocaleString('fr-FR'),
+    m: fmtMoney(filtered.reduce((s, b) => s + b.total, 0)),
+  };
 
-  const exportCsv = () => {
-    const rows = [[t('Patient'), t('Compte tiers'), t('Type'), t('Matricule'), t('Assuré'), t('Secteur'), t('Début BPC'), t('Fin BPC'), t('État'), t('Jours depuis la fin'), t('BL'), t('Services'), t('Parcours'), t('Montant TTC')]];
-    filtered.forEach(b => rows.push([b.patient.nom, b.patient.compteTiers, b.patient.type || '', b.patient.matricule || '', b.patient.nomAssure || '', b.patient.secteur || '', fmtDate(b.start), fmtDate(b.end), t(STATUS[b.status].label), b.joursDepuisFin, b.bl.map(x => x.piece).join(' '), b.services.join(' '), t(PARCOURS[b.parcours]), b.total]));
-    const csv = '﻿' + rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    a.download = `bl-php-en-attente-${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+  const exporter = async () => {
+    setExporting(true);
+    try {
+      const periode = du && au ? t('BPC commencés du {{du}} au {{au}}', { du: fmtDate(du), au: fmtDate(au) })
+        : du ? t('BPC commencés à partir du {{du}}', { du: fmtDate(du) })
+          : au ? t('BPC commencés jusqu’au {{au}}', { au: fmtDate(au) }) : t('Toutes les dates');
+      const filtres = [
+        periode,
+        status !== 'all' && t(STATUS[status].label),
+        type !== 'all' && t(type),
+        service !== 'all' && service,
+        secteur !== 'all' && secteur,
+        parcours !== 'all' && t(PARCOURS[parcours]),
+        q.trim() && `« ${q.trim()} »`,
+      ].filter(Boolean).join(' · ');
+      const suffixe = `${du ? `-du-${du}` : ''}${au ? `-au-${au}` : ''}` || `-${new Date().toISOString().slice(0, 10)}`;
+      await exportListeExcel({
+        fileName: `bl-php-en-attente${suffixe}`,
+        sheetName: t('BPC en attente'),
+        title: t('BL PHP en attente de facturation'),
+        notes: [filtres, t('{{n}} BPC · {{bl}} BL · {{m}}', totaux)],
+        columns: [
+          { header: t('Patient'), get: b => b.patient.nom, width: 32 },
+          { header: t('Compte tiers'), get: b => b.patient.compteTiers, width: 14 },
+          { header: t('Type'), get: b => (b.patient.type ? t(b.patient.type) : ''), width: 14 },
+          { header: t('Matricule'), get: b => b.patient.matricule, width: 12 },
+          { header: t('Assuré'), get: b => b.patient.nomAssure, width: 28 },
+          { header: t('Secteur'), get: b => b.patient.secteur, width: 16 },
+          { header: t('Début BPC'), get: b => b.start, type: 'date' },
+          { header: t('Fin BPC'), get: b => b.end, type: 'date' },
+          { header: t('État'), get: b => t(STATUS[b.status].label), width: 14 },
+          { header: t('Jours depuis la fin'), get: b => b.joursDepuisFin, width: 11 },
+          { header: t('BL'), get: b => b.bl.map(x => x.piece).join(' '), width: 30 },
+          { header: t('Services'), get: b => b.services.join(', '), width: 24 },
+          { header: t('Parcours'), get: b => t(PARCOURS[b.parcours]), width: 13 },
+          { header: t('Montant TTC'), get: b => b.total, type: 'money' },
+        ],
+        rows: filtered,
+        totalLabel: t('Total'),
+      });
+    } catch { toast.error(t('Impossible de créer le fichier Excel.')); }
+    finally { setExporting(false); }
   };
 
   const sel = { height: 34, padding: '0 10px', borderRadius: 'var(--radius-2)', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg)', fontSize: 13, maxWidth: '100%' };
@@ -383,7 +428,7 @@ export default function SageBlPhp() {
         </div>
         <div className="stats-actions" style={{ flexWrap: 'wrap' }}>
           {canEditAccess && <button style={btn} onClick={() => setShowAccess(true)}><Shield size={14} /> {t('Accès')}</button>}
-          <button style={btn} onClick={exportCsv} disabled={!filtered.length}><Download size={14} /> {t('Exporter')}</button>
+          <button style={btn} onClick={exporter} disabled={!filtered.length || exporting}>{exporting ? <Loader size={14} className="animate-spin" /> : <Download size={14} />} {t('Exporter en Excel')}</button>
           <button style={btn} onClick={() => load(true)} disabled={loading}><RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> {t('Actualiser')}</button>
         </div>
       </div>
@@ -429,6 +474,13 @@ export default function SageBlPhp() {
                   <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--fg-muted)' }} />
                   <input value={q} onChange={e => setQ(e.target.value)} placeholder={t('Patient, compte tiers, matricule, assuré, n° de BL…')} style={{ ...sel, width: '100%', paddingLeft: 30, boxSizing: 'border-box' }} />
                 </div>
+                <div role="group" title={t('Date de début du BPC')} style={{ display: 'inline-flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--fg-muted)' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{t('Du')}
+                    <input type="date" value={du} max={au || undefined} onChange={e => setDu(e.target.value)} style={sel} /></label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>{t('Au')}
+                    <input type="date" value={au} min={du || undefined} onChange={e => setAu(e.target.value)} style={sel} /></label>
+                  {(du || au) && <button type="button" onClick={() => { setDu(''); setAu(''); }} title={t('Effacer les dates')} aria-label={t('Effacer les dates')} style={{ ...btn, padding: '0 8px' }}><X size={14} /></button>}
+                </div>
                 <select value={status} onChange={e => setStatus(e.target.value)} style={sel}>
                   <option value="all">{t('Tous les états')}</option>
                   {Object.entries(STATUS).map(([id, s]) => <option key={id} value={id}>{t(s.label)}</option>)}
@@ -455,7 +507,7 @@ export default function SageBlPhp() {
 
               <div className="ged-card" style={{ padding: 0, overflow: 'hidden' }}>
                 <div style={{ padding: '10px 16px', fontSize: 12.5, color: 'var(--fg-muted)', borderBottom: '1px solid var(--border)' }}>
-                  {t('{{n}} BPC · {{bl}} BL · {{m}}', { n: filtered.length.toLocaleString('fr-FR'), bl: filtered.reduce((s, b) => s + b.bl.length, 0).toLocaleString('fr-FR'), m: fmtMoney(filtered.reduce((s, b) => s + b.total, 0)) })}
+                  {t('{{n}} BPC · {{bl}} BL · {{m}}', totaux)}
                 </div>
                 {pageItems.map(b => (
                   <Fragment key={b.id}>
@@ -478,7 +530,7 @@ export default function SageBlPhp() {
                     {open === b.id && <BpcDetail bpc={b} t={t} onPrepared={() => load(true)} onOpenTab={() => setTab('preparations')} />}
                   </Fragment>
                 ))}
-                {!filtered.length && <div style={{ padding: 30, textAlign: 'center', color: 'var(--fg-muted)', fontSize: 13 }}>{t('Aucun BPC ne correspond.')}</div>}
+                {!filtered.length && <div style={{ padding: 30, textAlign: 'center', color: 'var(--fg-muted)', fontSize: 13 }}>{du && au && du > au ? t('La date de début est après la date de fin.') : t('Aucun BPC ne correspond.')}</div>}
                 <Pagination page={page} totalPages={pages} total={filtered.length} pageSize={PAGE_SIZE}
                   onPageChange={setPage} onPageSizeChange={(n) => { setPageSize(n); setPage(1); }}
                   style={{ padding: '10px 16px', borderTop: '1px solid var(--border)' }} />

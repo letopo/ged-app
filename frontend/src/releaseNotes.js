@@ -2372,6 +2372,16 @@ const RELEASE_NOTES = [
       'Dans Paramètres › IA · OCR, vous pouvez maintenant ouvrir Assistance à la direction (DG et DGA).',
     ],
   },
+  {
+    id: '2026-12-30-bl-php-dates-excel',
+    date: '2026-12-30',
+    target: '/sage-bl-php',
+    title: 'BL PHP en attente : filtre par dates et export Excel',
+    items: [
+      'Choisissez une date de début et une date de fin (« Du … Au … ») pour ne voir que les BPC commencés pendant cette période.',
+      '« Exporter en Excel » remplace le fichier CSV : le classeur reprend la liste filtrée, avec de vraies dates, les montants et le total.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
