@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { MessageCircle, X, ArrowLeft, Search, Send, Loader, Hash, User, FileText, Plus, Maximize2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { getSocket } from '../services/api';
+import { sansLiens } from '../utils/assistanceLiens';
 import chatService from '../services/chatService';
 import i18n from '../i18n/config';
 import { hasModule } from '../utils/modules';
@@ -330,7 +331,7 @@ function GlobalChatBubbleInner({ unreadCount = 0, onUnreadChange }) {
                         <span style={{ fontSize: 10, color: 'var(--fg-muted)', flexShrink: 0 }}>{fmtTime(conv.last_at)}</span>
                       </div>
                       <div style={{ fontSize: 11.5, color: 'var(--fg-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {conv.last_deleted ? t('[Message supprimé]') : (conv.last_content || t('Aucun message'))}
+                        {conv.last_deleted ? t('[Message supprimé]') : (sansLiens(conv.last_content) || t('Aucun message'))}
                       </div>
                     </div>
                     {conv.unread_count > 0 && (
@@ -419,7 +420,7 @@ function GlobalChatBubbleInner({ unreadCount = 0, onUnreadChange }) {
                           fontStyle: msg.isDeleted ? 'italic' : 'normal',
                           color: msg.isDeleted ? 'var(--fg-muted)' : 'var(--fg)',
                         }}>
-                          {msg.isDeleted ? t('[Message supprimé]') : msg.content}
+                          {msg.isDeleted ? t('[Message supprimé]') : sansLiens(msg.content)}
                         </div>
                       </div>
                     );

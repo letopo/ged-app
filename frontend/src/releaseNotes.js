@@ -2360,6 +2360,18 @@ const RELEASE_NOTES = [
       'Vos échanges restent sur le réseau de l’hôpital et vous seul les voyez. L’IA peut se tromper : vérifiez ses réponses sur le document.',
     ],
   },
+  {
+    id: '2026-12-30-assistance-documents-ged',
+    date: '2026-12-30',
+    target: '/chat',
+    access: (user) => user?.role === 'superadmin' && hasModule(user, 'discussion') && hasModule(user, 'ia'),
+    title: 'Assistance répond sur les documents de la GED',
+    items: [
+      'Demandez « combien de documents ont été validés en novembre ? », « quels documents attendent une signature ? » ou « trouve la pièce de caisse de… ». Chaque réponse rappelle les critères utilisés, et les documents trouvés s’ouvrent d’un clic.',
+      'Chacun n’obtient que les documents qu’il a le droit de voir. Assistance lit aussi les documents scannés que vous partagez.',
+      'Dans Paramètres › IA · OCR, vous pouvez maintenant ouvrir Assistance à la direction (DG et DGA).',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

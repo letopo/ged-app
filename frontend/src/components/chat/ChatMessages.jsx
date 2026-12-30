@@ -13,6 +13,8 @@ import i18n from '../../i18n/config';
 import ChatAttachment, { fileIcon, formatSize } from './ChatAttachment';
 import GedDocumentPicker from '../GedDocumentPicker';
 import CarteDT from './CarteDT';
+import { Link } from 'react-router-dom';
+import { RE_LIEN_DOC, lireLien, sansLiens } from '../../utils/assistanceLiens';
 import DtDepuisDiscussion from './DtDepuisDiscussion';
 import CarteDocument from './CarteDocument';
 import PermissionDepuisDiscussion from './PermissionDepuisDiscussion';
@@ -104,6 +106,13 @@ export const renderMentions = (content) => {
       : part
   );
 };
+
+// Réponse d'Assistance : les documents cités s'ouvrent d'un clic
+const renderReponse = (content) => String(content || '').split(RE_LIEN_DOC).map((part, i) => {
+  const lien = lireLien(part);
+  if (!lien) return part;
+  return <Link key={i} to={`/documents/${lien.id}`} style={{ color: 'var(--brand)', fontWeight: 600, textDecoration: 'underline', textUnderlineOffset: 2 }}>{lien.titre}</Link>;
+});
 
 // ─── Emojis rapides ──────────────────────────────────────────────────────────
 
@@ -213,7 +222,7 @@ export const SeenLine = ({ receipt, isGroup }) => {
 export const quoteOf = (msg) => ({
   id: msg.id,
   author: `${msg.author_first_name || msg.authorFirstName || ''} ${msg.author_last_name || msg.authorLastName || ''}`.trim(),
-  text: msg.content || '',
+  text: sansLiens(msg.content),
   kind: (msg.attachment_document_id || msg.attachmentDocumentId) ? 'document' : (msg.has_file || msg.hasFile) ? 'file' : null,
   fileName: (msg.attachment_document_id || msg.attachmentDocumentId) ? null : (msg.attachment_name ?? msg.attachmentName),
 });
@@ -480,7 +489,7 @@ export const MessageBubble = ({ msg, isMine, showHeader, isGroup, onEdit, onDele
                 : <ChatAttachment msg={msg} />}
               {msg.content ? (
                 <div style={{ fontSize: 14.5, lineHeight: 1.45, wordBreak: 'break-word', whiteSpace: 'pre-wrap', marginTop: (msg.has_file || msg.hasFile || msg.attachment_document_id || msg.attachmentDocumentId) ? 4 : 0 }}>
-                  {renderMentions(msg.content)}{meta}
+                  {(msg.is_assistant || msg.isAssistant) ? renderReponse(msg.content) : renderMentions(msg.content)}{meta}
                 </div>
               ) : (
                 <div style={{ overflow: 'hidden' }}>{meta}</div>
@@ -557,11 +566,11 @@ export const MessageBubble = ({ msg, isMine, showHeader, isGroup, onEdit, onDele
           )}
           {msg.content && !msg.carte && (msg.conversation_id || msg.conversationId) && (
             <ActionBtn icon={<Wrench size={13} />} title={t('Créer une demande de travaux avec ce message')}
-              onClick={() => { setActionsOpen(false); demanderDT(msg.conversation_id || msg.conversationId, msg.content); }} />
+              onClick={() => { setActionsOpen(false); demanderDT(msg.conversation_id || msg.conversationId, sansLiens(msg.content)); }} />
           )}
           {msg.content && (
             <ActionBtn icon={<Copy size={13} />} title={t('Copier le texte')}
-              onClick={() => { navigator.clipboard?.writeText(msg.content).catch(() => {}); setActionsOpen(false); }} />
+              onClick={() => { navigator.clipboard?.writeText(sansLiens(msg.content)).catch(() => {}); setActionsOpen(false); }} />
           )}
           {isMine && (
             <>

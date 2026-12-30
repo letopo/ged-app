@@ -51,7 +51,7 @@ export default function AssistanceSettingsPanel({ tenantId = null }) {
         <Bot size={18} /> {t('Assistance (IA de l’hôpital)')}
       </h2>
       <p style={{ fontSize: 13, color: 'var(--fg-muted)', marginBottom: 20 }}>
-        {t('IA installée sur un serveur de l’hôpital, à qui l’on écrit dans la Discussion. Elle ne lit que le document partagé dans la conversation, jamais Sage ni le DME.')}
+        {t('IA installée sur un serveur de l’hôpital, à qui l’on écrit dans la Discussion. Elle compte et retrouve les documents de la GED selon les droits de chacun, et lit le document partagé dans la conversation. Elle ne consulte ni Sage ni le DME.')}
       </p>
       <EnableToggle checked={enabled} onChange={(e) => setEnabled(e.target.checked)}>{t('Afficher Assistance dans la Discussion')}</EnableToggle>
       <Field label={t('Adresse du serveur d’IA')} hint={t('Serveur Ollama du réseau local, avec son port.')}>
@@ -65,6 +65,7 @@ export default function AssistanceSettingsPanel({ tenantId = null }) {
         <select style={inputStyle} value={cfg.access || 'superadmin'} onChange={set('access')}>
           <option value="superadmin">{t('Super-administrateur seulement (essai)')}</option>
           <option value="admins">{t('Administrateurs')}</option>
+          <option value="direction">{t('Administrateurs et direction (DG, DGA)')}</option>
           <option value="tous">{t('Tout le personnel')}</option>
         </select>
         <div style={hintStyle}>{t('Une seule question est traitée à la fois : ouvrez l’accès petit à petit.')}</div>
