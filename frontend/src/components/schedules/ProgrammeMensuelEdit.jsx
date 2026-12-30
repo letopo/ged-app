@@ -1,5 +1,5 @@
 // frontend/src/components/schedules/ProgrammeMensuelEdit.jsx
-// Saisie d'un programme mensuel (majors) : une ligne par personne, J / R d'un
+// Saisie d'un programme mensuel (majors, agents des services hospitaliers) : une ligne par personne, J / R d'un
 // clic, congés avec leurs dates. Repris du mois précédent.
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -8,13 +8,12 @@ import api from '../../services/api';
 import scheduleService from '../../services/scheduleService';
 import { showPdfPreview } from '../PdfPreviewModal';
 import { construireMensuelPdf } from './programmeMensuelPdf';
-import { casesLigne, colonnesMensuel, joursOuvres, modeleDe } from './mensuelRegles';
+import { casesLigne, choixRythmes, colonnesMensuel, joursOuvres, joursRythme, modeleDe } from './mensuelRegles';
 
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const input = { width: '100%', boxSizing: 'border-box', padding: '3px 5px', border: '1px solid var(--border)', borderRadius: 4, background: 'var(--surface)', color: 'var(--fg)', fontSize: 12 };
 const petit = { padding: '1px 6px', fontSize: 11, border: '1px solid var(--border)', borderRadius: 4, background: 'var(--surface-2)', color: 'var(--fg-muted)', cursor: 'pointer', lineHeight: 1.5 };
 const bouton = (fond, couleur = '#fff') => ({ padding: '8px 16px', border: 'none', borderRadius: 'var(--radius-2)', background: fond, color: couleur, fontSize: 14, fontWeight: 500, cursor: 'pointer' });
-const SUITE = ['J', 'R', ''];
 
 export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
   const navigate = useNavigate();
@@ -22,6 +21,11 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
   const [modifie, setModifie] = useState(false);
   const [enCours, setEnCours] = useState(false);
   const colonnes = colonnesMensuel(schedule.year, schedule.month);
+  const { services, codes, gris } = modeleDe(schedule);
+  const suite = [...codes, ''];
+  const nouvelleLigne = (service = '') => (services
+    ? { service, nom: '', rythme: 'equipe', jours: joursRythme('equipe', colonnes), conges: [] }
+    : { nom: '', jours: joursOuvres(colonnes), conges: [] });
   const maj = (fn) => { setMensuel((prev) => { const n = clone(prev); fn(n.lignes); return n; }); setModifie(true); };
   const noms = useMemo(() => [...new Set(employees.map((e) => String(e.lastName || '').trim().toUpperCase()).filter(Boolean))].sort(), [employees]);
   const datesInversees = mensuel.lignes.some((l) => l.conges.some((c) => c.du && c.au && c.au < c.du));
@@ -46,10 +50,11 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
   const nomFichier = `${modeleDe(schedule).fichier}-${schedule.year}-${String(schedule.month).padStart(2, '0')}.pdf`;
   const apercu = () => showPdfPreview({ title: schedule.title, fileName: nomFichier, load: async () => (await construireMensuelPdf(schedule, mensuel)).blob });
   const soumettre = async () => {
-    if (!window.confirm('Générer le PDF et soumettre le programme à la validation (Directrice des Soins → Directeur Général) ?')) return;
+    const sansNom = services ? mensuel.lignes.filter((l) => !l.nom.trim()).length : 0;
+    if (!window.confirm(`${sansNom ? `Attention : ${sansNom} ligne(s) sans nom.\n\n` : ''}Générer le PDF et soumettre le programme à la validation (Directrice des Soins → Directeur Général) ?`)) return;
     const propre = await enregistrer();
     if (!propre) return;
-    if (!propre.lignes.length) { toast.error('Le programme est vide : ajoutez au moins une personne.'); return; }
+    if (!propre.lignes.some((l) => l.nom)) { toast.error('Le programme est vide : ajoutez au moins une personne.'); return; }
     setEnCours(true);
     try {
       const { blob, signatureZones } = await construireMensuelPdf(schedule, propre);
@@ -90,14 +95,20 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
 
       <div style={{ padding: 16, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
         <div style={{ fontSize: 13, color: 'var(--fg-muted)' }}>
-          J du lundi au vendredi, R le week-end : cliquez sur un jour pour le changer (J, R, vide). Un congé couvre ses jours en une seule case. Le mois suivant reprendra les noms et les congés en cours.
+          {services
+            ? 'Le rythme remplit la ligne ; cliquez ensuite sur un jour pour le changer (J, gris = week-end ou jour férié travaillé, J°, P, R, vide). Deux lignes voisines du même service partagent sa case. '
+            : 'J du lundi au vendredi, R le week-end : cliquez sur un jour pour le changer (J, R, vide). '}
+          Un congé couvre ses jours en une seule case. Le mois suivant reprendra les noms et les congés en cours.
         </div>
         <div style={{ background: 'var(--surface)', borderRadius: 'var(--radius-3)', padding: 12, boxShadow: 'var(--shadow-1)', overflowX: 'auto' }}>
-          <table style={{ borderCollapse: 'collapse', tableLayout: 'fixed', width: 535 + colonnes.length * 30 }}>
-            <colgroup><col style={{ width: 160 }} /><col style={{ width: 80 }} />{colonnes.map((c) => <col key={c.index} style={{ width: 30 }} />)}<col style={{ width: 295 }} /></colgroup>
+          <table style={{ borderCollapse: 'collapse', tableLayout: 'fixed', width: 535 + (services ? 420 : 0) + colonnes.length * 30 }}>
+            <colgroup>{services && <col style={{ width: 180 }} />}<col style={{ width: 160 }} />{services && <col style={{ width: 215 }} />}<col style={{ width: services ? 105 : 80 }} />{colonnes.map((c) => <col key={c.index} style={{ width: 30 }} />)}<col style={{ width: 295 }} /></colgroup>
             <thead>
               <tr>
-                <th style={{ ...th, textAlign: 'left' }}>Nom</th><th style={th} />
+                {services && <th style={{ ...th, textAlign: 'left' }}>Service</th>}
+                <th style={{ ...th, textAlign: 'left' }}>Nom</th>
+                {services && <th style={{ ...th, textAlign: 'left' }}>Rythme</th>}
+                <th style={th} />
                 {colonnes.map((c) => <th key={c.index} style={{ ...th, background: c.weekEnd ? 'var(--surface-3)' : undefined, color: c.jour !== c.index + 1 ? 'var(--fg-subtle)' : th.color }}>{c.lettre}<br />{c.jour}</th>)}
                 <th style={{ ...th, textAlign: 'left', paddingLeft: 10 }}>Congés</th>
               </tr>
@@ -105,19 +116,28 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
             <tbody>
               {mensuel.lignes.map((l, li) => (
                 <tr key={li} style={{ borderTop: '1px solid var(--border)' }}>
+                  {services && <td style={{ padding: 3 }}><input style={input} aria-label="Service" placeholder="Service" value={l.service} onChange={(e) => maj((t) => { t[li].service = e.target.value.toUpperCase(); })} /></td>}
                   <td style={{ padding: 3 }}><input style={{ ...input, fontWeight: 600 }} list="mensuel-noms" aria-label="Nom" placeholder="Nom" value={l.nom} onChange={(e) => maj((t) => { t[li].nom = e.target.value.toUpperCase(); })} /></td>
+                  {services && (
+                    <td style={{ padding: 3 }}>
+                      <select style={input} aria-label="Rythme" value={l.rythme} onChange={(e) => maj((t) => { t[li].rythme = e.target.value; t[li].jours = joursRythme(e.target.value, colonnes); })}>
+                        {choixRythmes(colonnes).map(([v, x]) => <option key={v} value={v}>{x}</option>)}
+                      </select>
+                    </td>
+                  )}
                   <td style={{ padding: 3, whiteSpace: 'nowrap' }}>
+                    {services && <><button type="button" style={petit} title="Ajouter une ligne dans ce service" aria-label="Ajouter une ligne dans ce service" onClick={() => maj((t) => { t.splice(li + 1, 0, nouvelleLigne(l.service)); })}>+</button>{' '}</>}
                     <button type="button" style={petit} aria-label="Monter" disabled={li === 0} onClick={() => maj((t) => { [t[li - 1], t[li]] = [t[li], t[li - 1]]; })}>↑</button>{' '}
                     <button type="button" style={petit} aria-label="Descendre" disabled={li === mensuel.lignes.length - 1} onClick={() => maj((t) => { [t[li + 1], t[li]] = [t[li], t[li + 1]]; })}>↓</button>{' '}
-                    <button type="button" style={{ ...petit, color: 'var(--danger)' }} aria-label="Supprimer la ligne" onClick={() => { if (!l.nom || window.confirm(`Retirer « ${l.nom} » du programme ?`)) maj((t) => { t.splice(li, 1); }); }}>✕</button>
+                    <button type="button" style={{ ...petit, color: 'var(--danger)' }} aria-label="Supprimer la ligne" onClick={() => { if (!(l.nom || l.service) || window.confirm(`Retirer « ${l.nom || l.service} » du programme ?`)) maj((t) => { t.splice(li, 1); }); }}>✕</button>
                   </td>
                   {casesLigne(l, colonnes).map((c) => (
                     <td key={c.index} colSpan={c.nb} style={{ padding: 1 }}>
                       {c.conge
                         ? <div style={{ height: 26, lineHeight: '26px', textAlign: 'center', fontSize: 11, borderRadius: 3, background: 'var(--warning-soft)', color: 'var(--fg)', whiteSpace: 'nowrap', overflow: 'hidden' }}>{c.texte}</div>
-                        : <button type="button" aria-label={`${l.nom}, le ${colonnes[c.index].jour} : ${c.code || 'vide'}`}
-                          onClick={() => maj((t) => { t[li].jours[c.index] = SUITE[(SUITE.indexOf(c.code) + 1) % SUITE.length]; })}
-                          style={{ width: '100%', height: 26, padding: 0, fontSize: 11, border: '1px solid var(--border)', borderRadius: 3, cursor: 'pointer', color: 'var(--fg)', background: c.code === 'R' ? 'var(--surface-3)' : 'var(--surface)' }}>{c.code}</button>}
+                        : <button type="button" aria-label={`${l.nom || l.service}, le ${colonnes[c.index].jour} : ${c.code === 'W' ? 'travaillé (gris)' : c.code || 'vide'}`}
+                          onClick={() => maj((t) => { t[li].jours[c.index] = suite[(suite.indexOf(c.code) + 1) % suite.length]; })}
+                          style={{ display: 'block', width: '100%', height: 26, padding: 0, fontSize: 11, border: '1px solid var(--border)', borderRadius: 3, cursor: 'pointer', color: 'var(--fg)', background: c.code === 'W' ? '#8c8c8c' : c.code && c.code === gris ? 'var(--surface-3)' : 'var(--surface)' }}>{c.texte}</button>}
                     </td>
                   ))}
                   <td style={{ padding: '3px 3px 3px 10px' }}>
@@ -134,7 +154,7 @@ export default function ProgrammeMensuelEdit({ schedule, employees = [] }) {
               ))}
             </tbody>
           </table>
-          <button type="button" style={{ ...petit, marginTop: 10, padding: '4px 10px' }} onClick={() => maj((t) => { t.push({ nom: '', jours: joursOuvres(colonnes), conges: [] }); })}>+ Ajouter une personne</button>
+          <button type="button" style={{ ...petit, marginTop: 10, padding: '4px 10px' }} onClick={() => maj((t) => { t.push(nouvelleLigne()); })}>{services ? '+ Ajouter une ligne' : '+ Ajouter une personne'}</button>
         </div>
       </div>
     </div>
