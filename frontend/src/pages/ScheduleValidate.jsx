@@ -5,6 +5,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import scheduleService from '../services/scheduleService';
 import ProgrammeWeekend from '../components/schedules/ProgrammeWeekend';
 import PlanningMedecins from '../components/schedules/PlanningMedecins';
+import ProgrammeMensuel from '../components/schedules/ProgrammeMensuel';
 import RotationParamedicale from '../components/schedules/RotationParamedicale';
 import { ArrowLeft, Check, X, Loader, Users, CalendarDays, User, FileText } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -150,7 +151,7 @@ export default function ScheduleValidate() {
             )}
           </div>
 
-          {!schedule.content?.services && !schedule.content?.tableau?.lignes && !schedule.content?.rotation?.files && (<>
+          {!schedule.content?.services && !schedule.content?.tableau?.lignes && !schedule.content?.rotation?.files && !schedule.content?.mensuel?.lignes && (<>
           {/* Stats */}
           <div className="ged-card" style={{ padding: '16px 18px' }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--fg)', marginBottom: 12 }}>{t('Statistiques')}</div>
@@ -205,6 +206,11 @@ export default function ScheduleValidate() {
           </>)}
 
           {/* Programme du week-end : le tableau tel qu'il sera signé */}
+          {schedule.content?.mensuel?.lignes && (
+            <div style={{ overflowX: 'auto' }}>
+              <ProgrammeMensuel schedule={schedule} mensuel={schedule.content.mensuel} validations={schedule.validations} />
+            </div>
+          )}
           {schedule.content?.rotation?.files && (
             <div style={{ overflowX: 'auto' }}>
               <RotationParamedicale schedule={schedule} rotation={schedule.content.rotation} validations={schedule.validations} />

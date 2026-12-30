@@ -181,6 +181,7 @@ const scheduleService = {
     'administrative': 'Personnel Administratif',
     'paramedical_services': 'Paramédical - Services Hospitaliers',
     'paramedical_pharmacy': 'Paramédical - Services & Pharmacie',
+    'majors': 'Programme des majors',
     'medical_duties': 'Médecins - Astreintes et Consultations',
     'hospital_services_agents': 'Agents Services Hospitaliers',
     'general_services': 'Personnel Moyens Généraux',
@@ -334,6 +335,12 @@ const scheduleService = {
   /** Planning des médecins : enregistrer le tableau (brouillon uniquement) */
   saveTableauMedecins: async (scheduleId, tableau) => {
     const response = await api.put(`/schedules/${scheduleId}/tableau`, { tableau });
+    return response.data;
+  },
+
+  /** Programme mensuel (majors) : enregistrer (brouillon uniquement) */
+  saveMensuel: async (scheduleId, mensuel) => {
+    const response = await api.put(`/schedules/${scheduleId}/mensuel`, { mensuel });
     return response.data;
   },
 

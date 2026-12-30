@@ -15,6 +15,7 @@ import sequelize from '../config/database.js';
 import { normaliserProgramme, programmeACopier, casesRemplies } from '../utils/programmeWeekend.js';
 import { normaliserTableau, tableauACopier, casesRempliesMedecins } from '../utils/planningMedecins.js';
 import { normaliserRotation, rotationACopier, personnesRotation } from '../utils/rotationParamedicale.js';
+import { estProgrammeMensuel, normaliserMensuel, mensuelACopier } from '../utils/programmeMensuel.js';
 
 /**
  * Créer un nouveau planning
@@ -64,6 +65,12 @@ export const createSchedule = async (req, res) => {
       const rotation = normaliserRotation(req.body.content?.rotation, Number(year), Number(month))
         || await rotationACopier({ annee: Number(year), mois: Number(month), transaction });
       content = { rotation };
+    }
+    // Programme mensuel (majors) : une ligne par personne, repris du mois précédent
+    if (estProgrammeMensuel(scheduleType)) {
+      const mensuel = normaliserMensuel(req.body.content?.mensuel, Number(year), Number(month))
+        || await mensuelACopier({ type: scheduleType, annee: Number(year), mois: Number(month), transaction });
+      content = { mensuel };
     }
     
     // Créer le planning
@@ -416,14 +423,15 @@ export const submitForValidation = async (req, res) => {
     const estProgramme = schedule.scheduleType === 'weekend' && Array.isArray(schedule.content?.services);
     const estTableau = schedule.scheduleType === 'medical_duties' && Array.isArray(schedule.content?.tableau?.lignes);
     const estRotation = schedule.scheduleType === 'paramedical_services' && Array.isArray(schedule.content?.rotation?.files);
-    const assignmentsCount = estRotation ? personnesRotation(schedule.content.rotation) : estProgramme
+    const estMensuel = estProgrammeMensuel(schedule.scheduleType);
+    const assignmentsCount = estMensuel ? (schedule.content?.mensuel?.lignes?.length || 0) : estRotation ? personnesRotation(schedule.content.rotation) : estProgramme
       ? casesRemplies(schedule.content)
       : estTableau ? casesRempliesMedecins(schedule.content.tableau) : await ScheduleAssignment.count({ where: { scheduleId: id } });
     
     if (assignmentsCount === 0) {
       await transaction.rollback();
       return res.status(400).json({ 
-        message: estProgramme || estTableau || estRotation ? 'Le programme est vide : remplissez au moins une case' : 'Le planning doit contenir au moins une affectation' 
+        message: estProgramme || estTableau || estRotation || estMensuel ? 'Le programme est vide : remplissez au moins une case' : 'Le planning doit contenir au moins une affectation' 
       });
     }
     
@@ -772,6 +780,33 @@ export const saveTableauMedecins = async (req, res) => {
   } catch (error) {
     console.error('Erreur enregistrement planning des médecins:', error);
     res.status(500).json({ message: 'Erreur lors de l’enregistrement du planning' });
+  }
+};
+
+/**
+ * Programme mensuel (majors) : enregistrer les lignes et les congés. Brouillon seulement.
+ */
+export const saveProgrammeMensuel = async (req, res) => {
+  try {
+    const schedule = await Schedule.findByPk(req.params.id);
+    if (!schedule || !schedule.isActive) return res.status(404).json({ message: 'Planning non trouvé' });
+    if (!estProgrammeMensuel(schedule.scheduleType)) return res.status(400).json({ message: 'Ce planning n’est pas un programme mensuel' });
+    if (schedule.status !== 'draft') return res.status(409).json({ message: 'Planning déjà soumis : il ne peut plus être modifié' });
+    const mensuel = normaliserMensuel(req.body?.mensuel, schedule.year, schedule.month);
+    if (!mensuel) return res.status(400).json({ message: 'Programme illisible' });
+    await schedule.update({ content: { ...(schedule.content || {}), mensuel } });
+    await ScheduleChangeLog.logChange({
+      scheduleId: schedule.id,
+      userId: req.user.id,
+      changeType: 'update',
+      description: `Programme mensuel enregistré (${mensuel.lignes.length} personnes)`,
+      ipAddress: req.ip,
+      userAgent: req.get('User-Agent'),
+    });
+    res.json({ message: 'Programme enregistré', schedule });
+  } catch (error) {
+    console.error('Erreur enregistrement programme mensuel:', error);
+    res.status(500).json({ message: 'Erreur lors de l’enregistrement du programme' });
   }
 };
 
