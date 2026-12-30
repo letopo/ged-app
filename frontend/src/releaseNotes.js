@@ -2492,6 +2492,15 @@ const RELEASE_NOTES = [
       'Une pièce de caisse déjà signée ne repasse plus en brouillon quand la personne suivante tarde : elle reste en validation et la personne reçoit un rappel.',
     ],
   },
+  {
+    id: '2026-12-30-recherche-documents',
+    date: '2026-12-30',
+    target: '/documents',
+    title: 'Recherche : écrivez sans être interrompu',
+    items: [
+      'La page ne disparaît plus pendant la recherche : vous finissez votre mot, et la liste se met à jour en dessous.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

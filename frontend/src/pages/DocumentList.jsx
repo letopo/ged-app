@@ -47,6 +47,9 @@ const DocumentList = () => {
   const { toggle: toggleFav, isFav } = useFavorites();
   const [documents, setDocuments] = useState([]);
   const [loading, setLoading] = useState(true);
+  // Vrai jusqu'à la 1re réponse : ensuite la page reste affichée pendant les
+  // recherches et les filtres (sinon le champ de saisie perd le curseur)
+  const [premierChargement, setPremierChargement] = useState(true);
   const [error, setError] = useState(null);
   const [searchInput, setSearchInput] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -348,7 +351,7 @@ const DocumentList = () => {
       setDocuments([]);
       console.error(err);
     } finally {
-      if (demande === derniereDemande.current) setLoading(false);
+      if (demande === derniereDemande.current) { setLoading(false); setPremierChargement(false); }
     }
   };
 
@@ -718,7 +721,7 @@ const DocumentList = () => {
   const segActive  = { display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 'var(--radius-2)', background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--fg)', fontSize: 13, fontWeight: 500, cursor: 'pointer', boxShadow: 'var(--shadow-1)' };
   const segIdle    = { display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px', borderRadius: 'var(--radius-2)', background: 'transparent', border: '1px solid transparent', color: 'var(--fg-muted)', fontSize: 13, cursor: 'pointer' };
 
-  if (loading) return (
+  if (premierChargement) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '60vh' }}>
       <Loader size={24} color="var(--fg-muted)" className="animate-spin" />
     </div>
@@ -794,7 +797,9 @@ const DocumentList = () => {
         </div>
         {/* Search */}
         <div className="dl-f-search" style={{ position: 'relative', flex: 1, minWidth: 200 }}>
-          <Search size={13} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--fg-subtle)', pointerEvents: 'none' }} />
+          {loading
+            ? <Loader size={13} className="animate-spin" aria-label={t('Recherche en cours…')} style={{ position: 'absolute', left: 10, top: 'calc(50% - 6.5px)', color: 'var(--brand)', pointerEvents: 'none' }} />
+            : <Search size={13} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--fg-subtle)', pointerEvents: 'none' }} />}
           <input
             type="text"
             placeholder={t('Titre, catégorie…')}
@@ -841,7 +846,7 @@ const DocumentList = () => {
 
       {/* Layout 2 colonnes : main (3/4) + sidebar templates (1/4) */}
       <div className={`doclist-2col${scope === 'received' ? ' is-hidden' : ''}`}>
-        <div>
+        <div aria-busy={loading} style={{ opacity: loading ? 0.55 : 1, transition: 'opacity 0.15s' }}>
 
           {/* Bulk action bar */}
           {selectedIds.length > 0 && (
