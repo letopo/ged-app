@@ -18,6 +18,9 @@ import { buildFacturePhpPdf } from '../utils/facturePhpPdfBuilder.js';
 import { annexeDmeSiDisponible } from '../utils/blDocumentsDme.js';
 import { DME_DEFAULTS, inspectDme } from '../utils/dmeConnection.js';
 
+import { ASSISTANT_DEFAULTS, ACCES_ASSISTANCE } from '../utils/assistance.js';
+import { adresseOllama, modelesOllama, modeleInstalle } from '../utils/ollama.js';
+
 const TEST_LIMIT = 5;
 const TEST_WINDOW_MS = 60_000;
 const testHistory = new Map();
@@ -27,7 +30,7 @@ const isSuperAdmin = (user) => user?.role === 'superadmin';
 const AI_MODELS = ['claude-sonnet-5', 'claude-opus-5-5', 'claude-haiku-4-5-20251001', 'claude-sonnet-4-6'];
 const AI_DEFAULTS = { model: DEFAULT_AI_MODEL };
 
-const defaultsOf = (kind) => (kind === 'ai' ? AI_DEFAULTS : kind === 'dme' ? DME_DEFAULTS : SAGE_DEFAULTS);
+const defaultsOf = (kind) => (kind === 'ai' ? AI_DEFAULTS : kind === 'dme' ? DME_DEFAULTS : kind === 'assistant' ? ASSISTANT_DEFAULTS : SAGE_DEFAULTS);
 
 function publicView(kind, row) {
   const config = { ...defaultsOf(kind), ...(row?.config || {}) };
@@ -47,7 +50,7 @@ async function view(kind, tenantId, user, row) {
   if (!tenant) { const e = new Error('Tenant introuvable.'); e.status = 404; throw e; }
   const extra = kind === 'ai'
     ? { models: AI_MODELS, server: { configured: Boolean(process.env.ANTHROPIC_API_KEY), model: DEFAULT_AI_MODEL } }
-    : kind === 'dme' ? {} : { filterModes: SAGE_FILTER_MODES };
+    : ['dme', 'assistant'].includes(kind) ? {} : { filterModes: SAGE_FILTER_MODES };
   return {
     success: true, kind, tenant: { id: tenant.id, name: tenant.name },
     canManage: true, canDelegate: isSuperAdmin(user),
@@ -68,6 +71,17 @@ function validate(kind, body, current, enabled, hasSecret) {
     if (model !== undefined) cfg.model = model;
     if (!/^[a-z0-9][a-z0-9.\-]{2,79}$/i.test(cfg.model || '')) errors.push('Nom de modèle invalide.');
     if (enabled && !hasSecret) errors.push("La clé d'API est obligatoire pour activer la lecture par IA.");
+  } else if (kind === 'assistant') {
+    for (const [k, max] of [['url', 200], ['model', 80], ['access', 20]]) {
+      const v = str(input[k], max);
+      if (v !== undefined) cfg[k] = v;
+    }
+    const url = cfg.url ? adresseOllama(cfg.url) : '';
+    if (url === null) errors.push('Adresse du serveur d’IA invalide (ex. http://192.168.1.10:11434).');
+    else cfg.url = url;
+    if (cfg.model && !/^[a-z0-9][a-z0-9._:/-]{1,79}$/i.test(cfg.model)) errors.push('Nom de modèle invalide.');
+    if (!ACCES_ASSISTANCE.includes(cfg.access)) errors.push('Accès inconnu.');
+    if (enabled && (!cfg.url || !cfg.model)) errors.push('L’adresse du serveur et le modèle sont obligatoires pour activer Assistance.');
   } else if (kind === 'dme') {
     for (const [k, max] of [['host', 255], ['database', 64], ['username', 64]]) {
       const v = str(input[k], max);
@@ -119,7 +133,7 @@ function checkKind(req) {
 
 async function tenantAccess(req, kind) {
   const row = await TenantIntegration.findOne({ where: { tenantId: req.tenantId, kind } });
-  const canManage = isSuperAdmin(req.user) || (req.user?.role === 'admin' && Boolean(row?.adminCanManage));
+  const canManage = isSuperAdmin(req.user) || (req.user?.role === 'admin' && kind !== 'assistant' && Boolean(row?.adminCanManage));
   return { row, canManage };
 }
 
@@ -169,7 +183,7 @@ async function test(req, kind, tenantId, row) {
   if (rateLimited(req)) return { status: 429, body: { success: false, message: 'Trop d’essais : patientez une minute.' } };
   const { errors, config, secret } = formConfig(req, kind, row);
   if (errors.length) return { status: 400, body: { success: false, message: errors.join(' ') } };
-  if (!secret) return { status: 400, body: { success: false, message: kind === 'ai' ? "Saisissez la clé d'API." : kind === 'dme' ? 'Saisissez le mot de passe du DME.' : 'Saisissez le mot de passe Sage.' } };
+  if (!secret && kind !== 'assistant') return { status: 400, body: { success: false, message: kind === 'ai' ? "Saisissez la clé d'API." : kind === 'dme' ? 'Saisissez le mot de passe du DME.' : 'Saisissez le mot de passe Sage.' } };
 
   const record = (fields) => row && TenantIntegration.update(fields, { where: { id: row.id }, silent: true });
   try {
@@ -178,6 +192,12 @@ async function test(req, kind, tenantId, row) {
     if (kind === 'ai') {
       await testAiConfig({ apiKey: secret, model: config.model });
       message = `Clé valide : le modèle ${config.model} répond.`;
+    } else if (kind === 'assistant') {
+      if (!config.url || !config.model) return { status: 400, body: { success: false, message: 'Renseignez l’adresse du serveur et le modèle.' } };
+      const modeles = await modelesOllama(config.url);
+      if (!modeleInstalle(modeles, config.model)) throw new Error(`Le serveur répond, mais le modèle « ${config.model} » n’y est pas installé. Modèles présents : ${modeles.join(', ') || 'aucun'}.`);
+      message = `Le serveur d’IA répond et le modèle ${config.model} est installé.`;
+      extra = { modeles };
     } else if (kind === 'dme') {
       if (!config.host || !config.database || !config.username) return { status: 400, body: { success: false, message: 'Renseignez le serveur, la base et l’utilisateur.' } };
       const info = await inspectDme(config, secret);

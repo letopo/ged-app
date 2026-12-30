@@ -19,6 +19,7 @@ import { transmitToRecipients } from './documentTransmissionController.js';
 import { Op } from 'sequelize';
 import { suiviDT, CARTE_DT, CATEGORIE_DT } from '../utils/dtDiscussion.js';
 import { resolveOrdreMissionChain } from '../utils/ordreMissionChain.js';
+import { reglageAssistance, assistancePermise, conversationAssistance, repondreSiAssistance } from '../utils/assistance.js';
 import { suiviDocument, dernierCircuit, publierCarteDansFilDocument, CARTE_DOC, CATEGORIES_CARTE_DOC } from '../utils/carteDocument.js';
 
 // @identifiant dans un message (les identifiants HSJM contiennent des tirets : F-YANKEU)
@@ -64,7 +65,7 @@ export const listConversations = async (req, res, next) => {
     const userId = req.user.id;
     const conversations = await sequelize.query(`
       SELECT
-        c.id, c.type, c.name, c.description, c.document_id, c.is_archived,
+        c.id, c.type, c.name, c.description, c.document_id, c.is_archived, c.is_assistant,
         c.last_message_at, c.created_at,
         cm.last_read_at, cm.role as member_role, cm.muted,
         CASE WHEN lm.content = '' AND lm.attachment_name IS NOT NULL AND NOT lm.is_deleted
@@ -92,7 +93,7 @@ export const listConversations = async (req, res, next) => {
         SELECT COUNT(*) as cnt
         FROM chat_messages
         WHERE conversation_id = c.id
-          AND author_id != :userId
+          AND (author_id != :userId OR is_assistant)
           AND is_deleted = false
           AND (cm.last_read_at IS NULL OR created_at > cm.last_read_at)
       ) unread ON true
@@ -253,8 +254,8 @@ const MESSAGE_SELECT = `
         CASE WHEN m.is_deleted THEN NULL ELSE m.attachment_size END as attachment_size,
         CASE WHEN m.is_deleted THEN NULL ELSE m.attachment_document_id END as attachment_document_id,
         CASE WHEN m.is_deleted THEN NULL ELSE m.carte END as carte,
-        m.is_deleted, m.is_system, m.edited_at, m.created_at, m.updated_at,
-        u.first_name  as author_first_name,
+        m.is_deleted, m.is_system, m.is_assistant, m.edited_at, m.created_at, m.updated_at,
+        CASE WHEN m.is_assistant THEN 'Assistance' ELSE u.first_name END as author_first_name,
         u.last_name   as author_last_name,
         u.username    as author_username,
         u.role        as author_role,
@@ -267,7 +268,7 @@ const MESSAGE_SELECT = `
          ) x) as reactions,
         -- Réponse : aperçu du message cité (sans le titre d'un document de la GED)
         m.reply_to_id,
-        ru2.first_name AS reply_author_first_name,
+        CASE WHEN rm.is_assistant THEN 'Assistance' ELSE ru2.first_name END AS reply_author_first_name,
         ru2.last_name  AS reply_author_last_name,
         CASE WHEN rm.is_deleted THEN NULL ELSE LEFT(rm.content, 300) END AS reply_content,
         COALESCE(rm.is_deleted, false) AS reply_deleted,
@@ -493,7 +494,32 @@ async function publishMessage(req, res, conversationId, fields) {
   });
 
   res.status(201).json({ success: true, data: messageData, added });
+
+  // Conversation avec l'IA : la réponse arrive plus tard, en temps réel
+  repondreSiAssistance(id, u, message).catch((e) => console.warn('Assistance :', e.message));
 }
+
+// GET /api/chat/assistant — la personne peut-elle écrire à l'IA de l'hôpital ?
+export const getAssistance = async (req, res, next) => {
+  try {
+    res.json({ success: true, available: assistancePermise(await reglageAssistance(req.tenantId), req.user) });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// POST /api/chat/assistant — ouvre (ou crée) sa conversation privée « Assistance »
+export const openAssistance = async (req, res, next) => {
+  try {
+    if (!assistancePermise(await reglageAssistance(req.tenantId), req.user)) {
+      return res.status(403).json({ success: false, error: 'Assistance n’est pas disponible pour votre compte.' });
+    }
+    const conv = await conversationAssistance(req.user, req.tenantId);
+    res.json({ success: true, data: { id: conv.id } });
+  } catch (error) {
+    next(error);
+  }
+};
 
 // PUT /api/chat/conversations/:id/mute { muted } — mettre une conversation en
 // sourdine (plus de notifications ; les non-lus restent comptés)
@@ -835,7 +861,7 @@ export const searchMessages = async (req, res, next) => {
     const pattern = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const rows = await sequelize.query(`
       SELECT m.id, m.conversation_id, LEFT(m.content, 400) AS content, m.attachment_name, m.created_at,
-             u.first_name AS author_first_name, u.last_name AS author_last_name,
+             CASE WHEN m.is_assistant THEN 'Assistance' ELSE u.first_name END AS author_first_name, u.last_name AS author_last_name,
              c.type AS conversation_type, c.name AS conversation_name,
              ou.first_name AS other_first_name, ou.last_name AS other_last_name
       FROM chat_messages m
@@ -867,7 +893,7 @@ export const getUnreadCount = async (req, res, next) => {
       FROM chat_messages m
       JOIN chat_conversation_members cm
         ON m.conversation_id = cm.conversation_id AND cm.user_id = :userId
-      WHERE m.author_id != :userId
+      WHERE (m.author_id != :userId OR m.is_assistant)
         AND m.is_deleted = false
         AND (cm.last_read_at IS NULL OR m.created_at > cm.last_read_at)
     `, { replacements: { userId }, type: QueryTypes.SELECT });

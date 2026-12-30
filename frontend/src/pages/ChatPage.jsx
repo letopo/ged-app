@@ -26,6 +26,8 @@ const MessageThread = ({ conv, user, onBack, onlineUsers, onMutedChange, focusMe
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [typingUsers, setTypingUsers] = useState({});
+  // Conversation avec l'IA : { state: 'waiting' | 'writing', before } pendant le calcul
+  const [assistantState, setAssistantState] = useState(null);
   const [members, setMembers] = useState([]);
   const [showMembers, setShowMembers] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -116,6 +118,25 @@ const MessageThread = ({ conv, user, onBack, onlineUsers, onMutedChange, focusMe
       socket.off('chat:reaction', handleReaction);
     };
   }, [socket, conv?.id, user?.id, members]);
+
+  // État de l'IA, répété par le serveur toutes les 4 s : sans nouvelles, on l'efface
+  useEffect(() => {
+    if (!socket || !conv.is_assistant) return undefined;
+    let timer;
+    let affiche = false;
+    const onState = (e) => {
+      if (e.conversationId !== conv.id) return;
+      clearTimeout(timer);
+      setAssistantState(e.state === 'idle' ? null : e);
+      if (e.state === 'idle') { affiche = false; return; }
+      timer = setTimeout(() => { affiche = false; setAssistantState(null); }, 15_000);
+      // Une seule fois : les rappels ne doivent pas ramener en bas quelqu'un qui relit
+      if (!affiche) setTimeout(() => { const el = listRef.current; if (el) el.scrollTop = el.scrollHeight; }, 50);
+      affiche = true;
+    };
+    socket.on('chat:assistant_state', onState);
+    return () => { clearTimeout(timer); socket.off('chat:assistant_state', onState); };
+  }, [socket, conv.id, conv.is_assistant]);
 
   // Renvoie false quand il n'y a plus de messages plus anciens
   const loadMore = async () => {
@@ -320,6 +341,14 @@ const MessageThread = ({ conv, user, onBack, onlineUsers, onMutedChange, focusMe
             {typingNames.length > 0 && (
               <div style={{ padding: '6px 16px 0', fontSize: 12, color: 'var(--fg-muted)', fontStyle: 'italic' }}>
                 {typingNames.join(', ')} {typingNames.length === 1 ? t("est en train d'écrire…") : t("sont en train d'écrire…")}
+              </div>
+            )}
+            {assistantState && (
+              <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 16px 0', fontSize: 12, color: 'var(--fg-muted)', fontStyle: 'italic' }}>
+                <Loader size={13} className="animate-spin" />
+                {assistantState.state === 'writing'
+                  ? t('Assistance prépare sa réponse… (de quelques secondes à quelques minutes)')
+                  : t('Question en file d’attente : {{n}} avant la vôtre', { n: assistantState.before })}
               </div>
             )}
             <div ref={bottomRef} />
@@ -644,6 +673,7 @@ const ChatPage = () => {
   const [msgSearching, setMsgSearching] = useState(false);
   const [focus, setFocus] = useState(null); // { convId, messageId }
   const [showNewModal, setShowNewModal] = useState(false);
+  const [assistance, setAssistance] = useState(false); // l'IA de l'hôpital m'est ouverte
   const [activeTab, setActiveTab] = useState('all');
   const [onlineUsers, setOnlineUsers] = useState(new Set());
   const socket = getSocket();
@@ -658,6 +688,7 @@ const ChatPage = () => {
 
   useEffect(() => {
     loadConversations();
+    chatService.assistanceDisponible().then(setAssistance).catch(() => {});
   }, [loadConversations]);
 
   useEffect(() => {
@@ -728,6 +759,14 @@ const ChatPage = () => {
     setConversations(prev => prev.map(c => c.id === id ? { ...c, unread_count: 0 } : c));
   };
 
+  // Ma conversation avec l'IA, épinglée en tête de liste (créée à la première ouverture)
+  const convAssistance = conversations.find(c => c.is_assistant);
+  const ouvrirAssistance = async () => {
+    if (convAssistance) { selectConv(convAssistance.id); return; }
+    const conv = await chatService.ouvrirAssistance().catch(() => null);
+    if (conv?.id) { await loadConversations(); selectConv(conv.id); }
+  };
+
   const handleCreate = async (payload) => {
     const res = await chatService.createConversation(payload);
     if (res?.data?.id) {
@@ -744,6 +783,7 @@ const ChatPage = () => {
   ];
 
   const filtered = conversations.filter(c => {
+    if (assistance && c.is_assistant && !search) return false; // affichée à part, en tête
     if (activeTab !== 'all' && c.type !== activeTab) return false;
     if (search) {
       const n = convName(c, user).toLowerCase();
@@ -816,13 +856,21 @@ const ChatPage = () => {
 
         {/* Liste */}
         <div style={{ flex: 1, overflowY: 'auto', padding: '6px 8px' }}>
+          {assistance && !loading && !search && ['all', 'direct'].includes(activeTab) && (
+            <ConvItem
+              conv={convAssistance || { type: 'direct', name: 'Assistance', is_assistant: true, last_content: t('IA de l’hôpital : posez une question') }}
+              active={Boolean(convAssistance) && convAssistance.id === selectedId}
+              onClick={ouvrirAssistance}
+              user={user}
+            />
+          )}
           {loading ? (
             <div style={{ display: 'flex', justifyContent: 'center', padding: '40px 0' }}>
               <Loader size={24} className="animate-spin" style={{ color: 'var(--brand)' }} />
             </div>
           ) : filtered.length === 0 && !(search.trim().length >= 2 && (msgResults.length || msgSearching)) ? (
             <div style={{ textAlign: 'center', padding: 24, color: 'var(--fg-muted)', fontSize: 13 }}>
-              {search ? t('Aucun résultat') : t('Aucune conversation')}
+              {search ? t('Aucun résultat') : assistance && ['all', 'direct'].includes(activeTab) ? null : t('Aucune conversation')}
             </div>
           ) : (
             filtered.map(c => (
@@ -853,7 +901,7 @@ const ChatPage = () => {
                   onMouseLeave={e => { e.currentTarget.style.background = focus?.messageId === r.id ? 'var(--surface-2)' : 'transparent'; }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, color: 'var(--fg-muted)' }}>
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600, color: 'var(--fg)' }}>
-                      {r.conversation_type === 'direct' ? `${r.other_first_name || ''} ${r.other_last_name || ''}`.trim() : `${r.conversation_type === 'document' ? '📄 ' : '#'}${r.conversation_name || ''}`}
+                      {r.conversation_type === 'direct' ? (`${r.other_first_name || ''} ${r.other_last_name || ''}`.trim() || r.conversation_name) : `${r.conversation_type === 'document' ? '📄 ' : '#'}${r.conversation_name || ''}`}
                     </span>
                     <span style={{ flexShrink: 0 }}>{fmt(r.created_at)}</span>
                   </div>

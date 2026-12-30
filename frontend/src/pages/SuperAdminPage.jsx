@@ -5,6 +5,7 @@ import { X } from 'lucide-react';
 import MailSettingsPanel from '../components/MailSettingsPanel';
 import ModulesPanel from '../components/ModulesPanel';
 import AiSettingsPanel from '../components/AiSettingsPanel';
+import AssistanceSettingsPanel from '../components/AssistanceSettingsPanel';
 import SageSettingsPanel from '../components/SageSettingsPanel';
 
 // Réglages d'un client ouverts depuis la liste (fenêtre à onglets)
@@ -379,7 +380,7 @@ export default function SuperAdminPage() {
             </div>
             {settingsTab === 'modules' && <ModulesPanel tenantId={settingsTenant.id} />}
             {settingsTab === 'mail' && <MailSettingsPanel tenantId={settingsTenant.id} />}
-            {settingsTab === 'ai' && <AiSettingsPanel tenantId={settingsTenant.id} />}
+            {settingsTab === 'ai' && <><AiSettingsPanel tenantId={settingsTenant.id} /><AssistanceSettingsPanel tenantId={settingsTenant.id} /></>}
             {settingsTab === 'sage' && <SageSettingsPanel tenantId={settingsTenant.id} />}
           </div>
         </div>
