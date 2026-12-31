@@ -52,6 +52,8 @@ export const CfCommande = sequelize.define('CfCommande', {
   priorite: { type: STRING(20), allowNull: false, defaultValue: 'Normale' },
   commentaires: TEXT,
   version: { type: INTEGER, allowNull: false, defaultValue: 1 },
+  // Bon de commande de la GED d'où vient la commande (utils/bonsCommandeSuivi.js)
+  bonCommandeId: { type: UUID, field: 'bon_commande_id' },
   createdBy: { type: UUID, field: 'created_by' },
   updatedBy: { type: UUID, field: 'updated_by' },
 }, opts('cf_commandes'));

@@ -2520,6 +2520,17 @@ const RELEASE_NOTES = [
       'Le PDF déjà envoyé est retiré, pour que l’ancienne version ne soit pas signée par erreur.',
     ],
   },
+  {
+    id: '2026-12-31-bons-commande-suivi',
+    date: '2026-12-31',
+    target: '/commandes-fournisseurs',
+    title: 'Les bons de commande signés arrivent tout seuls',
+    items: [
+      'Dès qu’un « Bon de commande » de la GED reçoit sa dernière signature, sa commande est créée dans le suivi du service : fournisseur, articles, montants, avec le PDF signé lié.',
+      'Les bons déjà signés vous sont proposés en haut de la page : ajoutez-les, liez-les à une commande déjà saisie, ou écartez-les.',
+    ],
+    access: (user) => hasModule(user, 'commandes'),
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

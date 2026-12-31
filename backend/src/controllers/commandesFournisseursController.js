@@ -26,6 +26,9 @@ import { exporterClasseur } from '../utils/commandesFournisseursExport.js';
 import { getIO } from '../utils/socketManager.js';
 import { personName } from '../utils/documentChatEvents.js';
 import { suiteCommandePourDT, rattacherDTBloquee } from '../utils/dtCommandes.js';
+import { bonsAReprendre, brancherBonsCommande, creerOuLier, lierBon } from '../utils/bonsCommandeSuivi.js';
+
+brancherBonsCommande(); // bon de commande signé → commande du suivi
 
 const repondre = (res, err) => {
   if (!err.status) console.error('❌ Suivi des commandes :', err);
@@ -36,6 +39,10 @@ const date = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : n
 const nombre = (v) => { if (v === '' || v == null) return null; const x = Number(String(v).replace(/\s/g, '').replace(',', '.')); return Number.isFinite(x) ? x : null; };
 const dansListe = (v, liste, defaut = null) => (liste.includes(v) ? v : (txt(v, 60) || defaut));
 const fmt = (v) => (v == null || v === '' ? '—' : String(v));
+
+// Les n° des bons de commande de la GED sont tirés au hasard (BC-2026-9497) :
+// ils ne doivent pas faire sauter la numérotation suivie (BC-2026-014).
+const numerosDuSuivi = (commandes) => commandes.filter((c) => !c.bonCommandeId).map((c) => c.numero);
 
 const INCLUDE_DETAIL = [
   { model: CfFournisseur, as: 'fournisseur', attributes: ['id', 'nom', 'contact', 'telephone', 'email', 'sageCtNum'] },
@@ -122,7 +129,7 @@ export const getCommandes = async (req, res) => {
       tableau: tableauDeBord(commandes, { du, au }),
       alertes: alertesCommandes(commandes),
       tvaDefaut: acces?.tvaDefaut ?? 0,
-      prochainNumero: prochainNumero(commandes.map((c) => c.numero), new Date().getFullYear()),
+      prochainNumero: prochainNumero(numerosDuSuivi(commandes), new Date().getFullYear()),
     });
   } catch (err) { repondre(res, err); }
 };
@@ -193,8 +200,8 @@ export const creerCommande = async (req, res) => {
     const champs = lireEntete(req.body);
     await verifierFournisseur(champs.fournisseurId);
     if (!champs.numero) {
-      const numeros = (await CfCommande.findAll({ where: { serviceId: service.id }, attributes: ['numero'] })).map((c) => c.numero);
-      champs.numero = prochainNumero(numeros, new Date().getFullYear());
+      const numeros = await CfCommande.findAll({ where: { serviceId: service.id }, attributes: ['numero', 'bonCommandeId'] });
+      champs.numero = prochainNumero(numerosDuSuivi(numeros), new Date().getFullYear());
     }
     if (await CfCommande.findOne({ where: { serviceId: service.id, numero: champs.numero }, attributes: ['id'] })) {
       throw httpError(409, `Le n° ${champs.numero} existe déjà dans ce suivi.`);
@@ -569,6 +576,61 @@ export const suggestionsDocuments = async (req, res) => {
       success: true,
       suggestions: docs.map((d) => ({ documentId: d.id, title: d.title, category: d.category, status: d.status, createdAt: d.createdAt, numero: d.metadata?.numero || null, role: ROLE_PAR_CATEGORIE[d.category] || 'Autre' })),
     });
+  } catch (err) { repondre(res, err); }
+};
+
+// ── Bons de commande signés dans la GED, pas encore suivis ───────────────────
+// Seulement ceux que la personne peut lire : le contenu n'est jamais dévoilé.
+async function bonsLisibles(serviceId, user) {
+  const out = [];
+  for (const b of await bonsAReprendre(serviceId)) if (await hasDocumentReadAccess(b.doc, user).catch(() => false)) out.push(b);
+  return out;
+}
+
+export const getBonsCommande = async (req, res) => {
+  try {
+    const { service } = await exigerService(req.user, req.params.serviceId, { ecriture: true });
+    const bons = await bonsLisibles(service.id, req.user);
+    res.json({
+      success: true,
+      bons: bons.map(({ doc, bon, semblable }) => ({
+        documentId: doc.id, title: doc.title, numero: bon.numero, date: bon.date, fournisseur: bon.fournisseur.nom, objet: bon.objet,
+        nbArticles: bon.lignes.length, montantTtc: Math.round(bon.montantHt * (1 + bon.tvaPct / 100)),
+        semblable: semblable && { id: semblable.id, numero: semblable.numero, fournisseur: semblable.fournisseur, dateCommande: semblable.dateCommande },
+      })),
+    });
+  } catch (err) { repondre(res, err); }
+};
+
+/** { choix: [{ documentId, action: 'creer' | 'lier' | 'ignorer', commandeId? }] } */
+export const reprendreBonsCommande = async (req, res) => {
+  try {
+    const { service } = await exigerService(req.user, req.params.serviceId, { ecriture: true });
+    const choix = Array.isArray(req.body.choix) ? req.body.choix.slice(0, 200) : [];
+    if (!choix.length) throw httpError(400, 'Choisissez au moins un bon de commande.');
+    const dispo = new Map((await bonsLisibles(service.id, req.user)).map((b) => [b.doc.id, b]));
+    const fait = { creees: 0, liees: 0, ignorees: 0, passees: 0 };
+    for (const { documentId, action, commandeId } of choix) {
+      const b = dispo.get(documentId);
+      if (!b) { fait.passees += 1; continue; } // déjà repris par un collègue
+      dispo.delete(documentId);
+      if (action === 'ignorer') {
+        await b.doc.update({ metadata: { ...b.doc.metadata, horsSuiviCommandes: true } });
+        fait.ignorees += 1;
+      } else if (action === 'lier') {
+        const c = await CfCommande.findOne({ where: { id: txt(commandeId, 40), serviceId: service.id }, attributes: ['id'] });
+        if (!c) throw httpError(404, 'Commande introuvable dans ce suivi.');
+        await lierBon(b.doc, c.id, req.user);
+        fait.liees += 1;
+      } else if (action === 'creer') {
+        try { fait[await creerOuLier(b.doc, b.bon, service.id, req.user)] += 1; } catch (e) {
+          if (e.name !== 'SequelizeUniqueConstraintError') throw e;
+          fait.passees += 1; // créée au même moment par un collègue
+        }
+      }
+    }
+    if (fait.creees || fait.liees) await signaler(req, service.id, null, 'creee');
+    res.json({ success: true, ...fait });
   } catch (err) { repondre(res, err); }
 };
 
