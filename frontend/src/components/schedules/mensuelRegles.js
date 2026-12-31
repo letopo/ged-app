@@ -114,7 +114,7 @@ export const joursOuvres = (colonnes) => colonnes.map((c) => (c.weekEnd ? 'R' : 
 const EQUIPE = ['J', 'J', 'J', 'J', 'J', 'W', 'W'];
 const SEMAINE = ['J', 'J', 'J', 'J', 'J', 'R', 'R'];
 const SEMAINE_P = ['P', 'P', 'P', 'P', 'P', 'R', 'R'];
-const JOURS_NUITS = { semaine: [SEMAINE_P, SEMAINE_P], joursNuits: 'JJJRRRNNNRRR', nuits: 'NNNRRR' };
+const JOURS_NUITS = { semaine: [SEMAINE_P, SEMAINE_P], joursNuits: 'JJJRRRNNNRRR', nuitsJours: 'NNNRRRJJJRRR', nuits: 'NNNRRR' };
 const REPOS_V = ['J', 'J', 'J', 'J°', 'R', 'R', 'R'];
 const ASTREINTE = ['J°/A', 'J°/A', 'J°/A', 'J/A', 'J/A', 'A', 'A'];
 /** Mêmes rythmes que backend/src/utils/programmeMensuel.js : [semaine impaire, semaine paire], ou cycle depuis `depart`. */
@@ -146,7 +146,7 @@ export const joursRythme = (rythme, colonnes, type, depart) => {
 /** Choix proposés, l'alternance étant décrite par la première semaine complète du mois. */
 export const choixRythmes = (colonnes, type) => {
   const lundi = colonnes.find((c) => c.lettre === 'L');
-  const noms = { equipe: 'J + week-end en équipe', semaine: `${joursRythme('semaine', [lundi], type)[0]} + repos le week-end`, joursNuits: '3 jours, 3 repos, 3 nuits, 3 repos', nuits: '3 nuits, 3 repos' };
+  const noms = { equipe: 'J + week-end en équipe', semaine: `${joursRythme('semaine', [lundi], type)[0]} + repos le week-end`, joursNuits: '3 jours, 3 repos, 3 nuits, 3 repos', nuitsJours: '3 nuits, 3 repos, 3 jours, 3 repos', nuits: '3 nuits, 3 repos' };
   return Object.keys(rythmesDe(type)).map((r) => [r, noms[r] || `Alterné : ${joursRythme(r, [lundi], type)[0]} la semaine du ${lundi.jour}`]);
 };
 

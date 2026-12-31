@@ -45,7 +45,7 @@ export const estProgrammeMensuel = (type) => Object.hasOwn(PROGRAMMES_MENSUELS, 
 const EQUIPE = ['J', 'J', 'J', 'J', 'J', 'W', 'W'];
 const SEMAINE = ['J', 'J', 'J', 'J', 'J', 'R', 'R'];
 const SEMAINE_P = ['P', 'P', 'P', 'P', 'P', 'R', 'R'];
-const JOURS_NUITS = { semaine: [SEMAINE_P, SEMAINE_P], joursNuits: 'JJJRRRNNNRRR', nuits: 'NNNRRR' };
+const JOURS_NUITS = { semaine: [SEMAINE_P, SEMAINE_P], joursNuits: 'JJJRRRNNNRRR', nuitsJours: 'NNNRRRJJJRRR', nuits: 'NNNRRR' };
 const REPOS_V = ['J', 'J', 'J', 'J°', 'R', 'R', 'R'];
 const ASTREINTE = ['J°/A', 'J°/A', 'J°/A', 'J/A', 'J/A', 'A', 'A'];
 /**
