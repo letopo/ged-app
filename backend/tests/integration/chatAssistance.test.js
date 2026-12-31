@@ -11,9 +11,11 @@ import { TenantIntegration } from '../../src/models/index.js';
 import { createTenant, makeFactory, authHeaders } from '../helpers/fixtures.js';
 
 const { default: app } = await import('../../src/server.js');
+const { garderIaEnMemoire } = await import('../../src/utils/assistance.js');
 
 let f; let root; let admin; let agent; let ia; let url;
 const recus = [];
+const charges = [];
 let actifs = 0; let maxActifs = 0;
 
 before(async () => {
@@ -22,6 +24,7 @@ before(async () => {
     let b = '';
     req.on('data', (c) => { b += c; });
     req.on('end', () => {
+      if (req.url === '/api/generate') { const c = JSON.parse(b); charges.push([c.model, c.keep_alive]); res.end('{"done":true}'); return; }
       recus.push(JSON.parse(b));
       actifs += 1; maxActifs = Math.max(maxActifs, actifs);
       res.write(`${JSON.stringify({ message: { content: '<think>calcul</think>Le total ' } })}\n`);
@@ -89,6 +92,7 @@ test('conversation privée, unique, avec réponse de l\'IA comptée non lue', as
   await request(app).post(`/api/chat/conversations/${id}/read`).set(as(agent));
   await envoyer(agent, id, { content: 'Quel est le total ?' });
   assert.equal(await reponse(agent, id, 3), 'Le total est 5 000 F.');
+  assert.equal(recus.at(-1).keep_alive, -1, 'une question ne remet pas de délai de sortie');
   const m = recus.at(-1).messages;
   assert.match(m[0].content, /total 5 000 F, fournisseur ABC/);
   assert.deepEqual(m.at(-1), { role: 'user', content: 'Quel est le total ?' });
@@ -109,6 +113,15 @@ test('document que la personne ne peut plus lire : rien ne part vers l\'IA', asy
   await envoyer(agent, id, { content: 'Que dit-il ?' });
   assert.match(await reponse(agent, id, 5), /plus accès/);
   assert.equal(recus.length, avant);
+});
+
+test('modèle gardé en mémoire ; libéré quand le réglage change ou s’arrête', async () => {
+  const passer = async (corps) => { await regler(root, corps); charges.length = 0; await garderIaEnMemoire(); return [...charges]; };
+  assert.deepEqual(await passer({ enabled: true, config: { model: 'petit' } }), [['petit', -1]]);
+  assert.deepEqual(await passer({ enabled: true, config: { model: 'grand' } }), [['petit', 0], ['grand', -1]]);
+  assert.deepEqual(await passer({ enabled: false, config: { model: 'grand' } }), [['grand', 0]]);
+  assert.deepEqual(await passer({ enabled: false, config: { model: 'grand' } }), []);
+  assert.deepEqual(await passer({ enabled: true, config: { model: 'petit' } }), [['petit', -1]]);
 });
 
 test('une seule question à la fois ; serveur coupé : message clair', async () => {
