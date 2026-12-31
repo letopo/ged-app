@@ -5,6 +5,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import request from 'supertest';
 import sequelize from '../../src/config/database.js';
+import { BrouillardJour, BrouillardMois } from '../../src/models/BrouillardCaisse.js';
 import { createTenant, makeFactory, authHeaders } from '../helpers/fixtures.js';
 
 const { default: app } = await import('../../src/server.js');
@@ -94,6 +95,27 @@ test('retrouver : accents, numéro saisi, lien ; rien sur le document d\'un autr
   assert.match(await demander(agent, 'où est le document PC-2026-1774 ?'), /^1 document trouvé/);
   assert.match(await demander(agent, 'trouve la pièce de caisse secret'), /^Je n’ai rien trouvé/);
   assert.match(await demander(agent, 'cherche la facture 100'), /\|Facture 100%  test  x\]\]/);
+});
+
+test('brouillard de caisse : état réel pour qui a le module, sinon ses documents visibles', async () => {
+  const jourIso = (n) => new Date(Date.now() + 3_600_000 - n * 86_400_000).toISOString().slice(0, 10);
+  const fr = (n) => jourIso(n).split('-').reverse().join('/');
+  const q = 'et le brouillard de caisse a deja ete effectuer par la comtable?';
+  assert.match(await demander(root, q), /pas encore envoyé\. Aucun n’a encore/);
+  await f.run(async () => {
+    const m = await BrouillardMois.create({ tenantId: f.tenant.id, annee: 2026, mois: 12 });
+    const d = await f.document(voisin, { title: 'Brouillard B1', category: 'Brouillard de caisse', status: 'approved' });
+    await BrouillardJour.create({ tenantId: f.tenant.id, moisId: m.id, date: jourIso(1), journal: 'caisse', documentId: d.id, envoyeAt: new Date(), envoyeParNom: 'Anne Essai' });
+    await BrouillardJour.create({ tenantId: f.tenant.id, moisId: m.id, date: jourIso(2), journal: 'caisse' }); // folio repris, rien d'envoyé
+  });
+  const r = await demander(root, q);
+  assert.ok(r.includes(`n’est pas encore envoyé. Le dernier envoyé est celui du ${fr(1)} par Anne Essai, le `), r);
+  assert.ok(r.includes(`• ${fr(2)} — folio de la caissière : pas commencé ; brouillard : pas envoyé en signature`), r);
+  assert.match(await demander(root, 'et hier ?'), /^Oui : le brouillard[\s\S]*par Anne Essai[\s\S]*signé/);
+  assert.match(await demander(root, 'le brouillard de caisse du 02/01/2026 est-il fait ?'), /^Non : /);
+  // Sans le poste : rien de plus que ses propres documents
+  assert.match(await demander(agent, q), /^Je n’ai rien trouvé/);
+  assert.match(await demander(voisin, q), /^1 document trouvé[\s\S]*Brouillard B1/);
 });
 
 test('hors de portée : dit qu\'elle n\'a pas l\'information, sans appeler l\'IA', async () => {

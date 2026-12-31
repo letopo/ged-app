@@ -137,6 +137,10 @@ const RE_REDIGER = /\b(?:redige\w*|ecri(?:s|re|vez)|corrige\w*|reformule\w*|trad
 const RE_COMPTER = /\b(?:combien (?:de|d|y|a|avons|on|il|sont)|nombre(?: total)? (?:de|d)|compter?|statistiques?|repartition)\b/;
 const RE_CHERCHER = /\b(?:cherche[rz]?|recherche[rz]?|(?:re)?trouve[rz]?|ou (?:est|sont|se trouve|en est|en sont)|montre[rz]?|affiche[rz]?|liste[rz]?|donne[rz]?|derniere?s?|quels?|quelles?|est ce que|est (?:il|elle))\b/;
 const RE_CE_DOCUMENT = /\b(?:ce|cette|cet) (?:document|facture|piece|courrier|contrat|devis|proforma|lettre|note|bon|fichier|pdf|rapport|ordre|demande|certificat|attestation|page|texte)\b|\b(?:du|le|dans le) document (?:partage|ci dessus|joint)\b/;
+// « … a-t-il déjà été fait ? » : chercher le document et montrer son état
+const RE_FAIT = /\b(?:a|ont|est|sont|ete|etaient|deja)\b.*\b(?:fait|effectue|envoye|transmi|soumi|etabli|depose|termine|fini|prepare|remi|valide|signe|approuve)(?:r|e|s|es|se|ses|t|te|tes)?\b/;
+const RE_EXPLIQUER = /^(?:et )?(?:comment|pourquoi|a quoi|c est quoi|qu est ce)\b/;
+const RE_CAISSE = /\b(?:brouillards?|folios?)(?: (?:de|du|des|la))* caisses?\b|\bfolios?\b/;
 const RE_AILLEURS = /\b(?:dans|sur|selon|avec) (?:le )?(sage|dme)\b|\bdossiers? (?:medical|medicaux)\b/;
 
 const VIDES = new Set(('a ai as au aux avec avez avoir avons bonjour bonsoir ca ce ceci cela ces cet cette chaque chez combien comme comment compte compter concernant contenant crees cree creee '
@@ -144,18 +148,21 @@ const VIDES = new Set(('a ai as au aux avec avez avoir avons bonjour bonsoir ca 
   + 'fait faire faut fichier fichiers ged hopital hsjm il ils j jamais je jour jusqu l la le les leur liste lister listes lui m ma me merci mes moi mon monsieur madame mme mr montre montrer moment n ne nom nombre nos notre nous '
   + 'on ont ou par parle parmi pas pendant personne personnes peux peut plait plus pour pourquoi que quel quelle quelles quels qu qui repartition s sa sais savoir se selon ses si sont statistique statistiques statut statuts stp sur svp '
   + 'ya systeme t te tous tout toute toutes total tu un une veux vers voici voir vos votre vous voudrais y service services type types categorie categories dernier derniere derniers dernieres recent recents recente recentes '
+  + 'effectue effectuee effectues effectuees effectuer transmis transmise transmises soumis soumise soumises etabli etablie etablis etablies termine terminee termines terminees fini finie finis finies prepare preparee prepares preparees remis remise pret prete '
   + 'signature signatures signer valider validation approuver reste restent actuellement maintenant cherche chercher recherche rechercher trouve trouver retrouve retrouver affiche afficher sujet propos nommee nomme appelle '
   + 'numero ancien anciens ancienne anciennes longtemps mois semaine annee emis emise emises envoye envoyes envoyee envoyees depose deposes deposee deposees enregistre enregistres produit produits ouvre ouvrir bloque attend attendent').split(' '));
 
 /**
  * Analyse une question. ctx : { types, services, maintenant }.
- * outil : compter | en_attente | chercher | montant | ailleurs | document | null (inconnu).
+ * outil : compter | en_attente | chercher | caisse | montant | ailleurs | document | null (inconnu).
  */
 export function analyserQuestion(question, { types = [], services = [], maintenant = new Date() } = {}) {
   let q = normaliser(question)
     // « sont valider », « ont été rejeter » : fautes courantes, sauf « à / doit / faut valider »
-    .replace(/\b(est|sont|ete|etaient|deja|documents?|nous|j ai) (valid|approuv|sign|rejet|refus)er\b/g, '$1 $2e');
-  const r = { outil: null, etat: null, type: null, service: null, periode: null, periodeCitee: false, seuilJours: null, mots: [], moi: null, fort: false, chiffre: false, detail: null, suite: /^et\b/.test(q) };
+    .replace(/\b(est|sont|ete|etaient|deja|documents?|nous|j ai) (valid|approuv|sign|rejet|refus)er\b/g, '$1 $2e')
+    .replace(/\bcomp?tables?\b/g, 'comptable');
+  const r = { outil: null, etat: null, type: null, service: null, periode: null, periodeCitee: false, seuilJours: null, mots: [], moi: null, fort: false, chiffre: false, detail: null, par: /\bpar (?:la |le |l )/.test(q), suite: /^et\b/.test(q) };
+  const entiere = q;
   if (RE_CE_DOCUMENT.test(q) || RE_REDIGER.test(q)) return { ...r, outil: 'document' };
   const ailleurs = q.match(RE_AILLEURS);
   if (ailleurs) return { ...r, outil: 'ailleurs' };
@@ -201,6 +208,10 @@ export function analyserQuestion(question, { types = [], services = [], maintena
   else if (chercher && surGed) r.outil = 'chercher';
   else if (r.detail && r.etat) r.outil = 'compter';
   if (verifier && r.mots.length && r.outil && r.outil !== 'montant') { r.outil = 'chercher'; r.etat = null; }
+  if (!r.outil && r.type && RE_FAIT.test(entiere) && !RE_EXPLIQUER.test(entiere)) { r.outil = 'chercher'; r.etat = null; }
+  // Brouillard et folio de caisse : état du jour, pas une simple liste de documents
+  if (RE_CAISSE.test(entiere) && !compter && !montant && !RE_EXPLIQUER.test(entiere) && !/\b(?:(?:re)?(?:cherche|trouve)[rz]?|liste[rz]?|montre[rz]?|affiche[rz]?|qui)\b/.test(entiere)
+    && (RE_FAIT.test(entiere) || verifier || r.etat || /\b(?:ou en (?:est|sont)|etat|point|pret|quand|dernier|hier|aujourd hui)\b/.test(entiere))) r.outil = 'caisse';
   r.chiffre = compter && !r.outil;
   // Un document est partagé : ces questions portent quand même sur toute la GED
   r.fort = Boolean(r.outil) && r.outil !== 'montant' && (r.outil !== 'chercher'
@@ -213,6 +224,7 @@ export function analyserQuestion(question, { types = [], services = [], maintena
 /** « Et en novembre ? » : complète la question précédente avec ce qui change. */
 export function completer(precedente, suite) {
   if (suite.outil === 'montant' || suite.outil === 'ailleurs') return suite;
+  if (suite.outil === 'caisse' && precedente.outil !== 'caisse') return suite; // nouveau sujet
   return {
     ...precedente,
     etat: suite.etat || precedente.etat,
@@ -240,7 +252,7 @@ export function comprendreConversation(messages, ctx) {
     const a = analyserQuestion(m.texte, ctx);
     const utile = a.etat || a.type || a.service || a.periodeCitee || a.detail || a.seuilJours || a.mots.length;
     derniere = precedente && a.suite && utile && a.outil !== 'document' ? { ...completer(precedente, a), fort: true, chiffre: false } : a;
-    precedente = ['compter', 'en_attente', 'chercher'].includes(derniere.outil) ? derniere : null;
+    precedente = ['compter', 'en_attente', 'chercher', 'caisse'].includes(derniere.outil) ? derniere : null;
   }
   return derniere;
 }
