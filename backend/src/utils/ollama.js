@@ -7,6 +7,7 @@ import http from 'http';
 import https from 'https';
 
 export const DELAI_REPONSE_MS = 10 * 60_000;
+const EN_PERMANENCE = -1; // Ollama : ne jamais sortir le modèle de la mémoire
 
 /** Adresse « http://serveur:port » normalisée, ou null si elle n'est pas valable. */
 export function adresseOllama(valeur) {
@@ -74,6 +75,11 @@ export async function modelesOllama(url) {
 /** « ged-test » et « ged-test:latest » désignent le même modèle. */
 export const modeleInstalle = (liste, modele) => liste.includes(modele) || liste.includes(`${modele}:latest`);
 
+/** Charge le modèle et l'y laisse (sans effet s'il y est déjà), ou le libère. Le premier chargement prend plusieurs minutes. */
+export const garderModele = ({ url, model }, garder = true) => appel(url, '/api/generate', {
+  delai: 35 * 60_000, corps: { model, stream: false, keep_alive: garder ? EN_PERMANENCE : 0 },
+});
+
 /** Pose une question ; renvoie { texte, complet }. */
 export async function demanderOllama({ url, model, messages }, { delai = DELAI_REPONSE_MS } = {}) {
   let texte = '';
@@ -81,7 +87,7 @@ export async function demanderOllama({ url, model, messages }, { delai = DELAI_R
   let probleme = null;
   await appel(url, '/api/chat', {
     delai,
-    corps: { model, messages, stream: true, keep_alive: '30m', options: { temperature: 0, num_ctx: 8192, num_predict: 800 } },
+    corps: { model, messages, stream: true, keep_alive: EN_PERMANENCE, options: { temperature: 0, num_ctx: 8192, num_predict: 800 } },
     surLigne: (ligne) => {
       let o;
       try { o = JSON.parse(ligne); } catch { return; }

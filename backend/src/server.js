@@ -86,6 +86,7 @@ import { startVehicleAlertsScheduler } from './utils/vehicleAlerts.js';
 import { startCommandesAlertesScheduler } from './utils/commandesAlertes.js';
 import { startRappelsRHScheduler } from './utils/espaceRH.js';
 import { startRelancesDTScheduler } from './utils/dtRelances.js';
+import { startAssistanceMemoireScheduler } from './utils/assistance.js';
 import { startRelancesPCScheduler } from './utils/pieceCaisseRelances.js';
 import { rattraperCartesDT } from './utils/dtSuiviTechnique.js';
 import { startRecapEcheancesScheduler } from './utils/echeances.js';
@@ -1041,6 +1042,7 @@ const startServer = async () => {
     startRappelsRHScheduler();
     startRelancesDTScheduler();
     startRelancesPCScheduler();
+    startAssistanceMemoireScheduler();
     // Suivi technique : cartes des demandes de travaux ouvertes remises à leur place
     setTimeout(() => rattraperCartesDT().then(n => n && console.info(`[Suivi technique] ${n} carte(s) de demandes de travaux à jour`)), 2 * 60 * 1000);
     startRecapEcheancesScheduler();

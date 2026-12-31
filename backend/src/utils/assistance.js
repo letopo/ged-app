@@ -17,7 +17,7 @@ import { hasDocumentReadAccess } from './documentVisibility.js';
 import { isModuleActive } from './tenantModules.js';
 import { getIO, chatPresence } from './socketManager.js';
 import { sendPushNotification } from '../services/pushNotificationService.js';
-import { demanderOllama } from './ollama.js';
+import { demanderOllama, garderModele } from './ollama.js';
 import { lireDocument } from './lectureDocument.js';
 import { getUserPosteCodes } from './posteResolver.js';
 import { comprendreConversation } from './assistanceQuestions.js';
@@ -227,4 +227,44 @@ export async function repondreSiAssistance(conversationId, user, message) {
   attente.push({ conv, user });
   if (enCours) annoncer();
   else traiterFile();
+}
+
+// ── Modèle gardé en mémoire ──────────────────────────────────────────────────
+// Le disque du serveur d'IA est lent : recharger le modèle prend plusieurs minutes.
+// Il est donc chargé d'avance, et rechargé tout seul si ce serveur redémarre.
+let gardes = new Map();
+let verification = false;
+let dernierProbleme = '';
+
+/** Un passage : charge les modèles réglés, libère ceux qui ne servent plus. → nombre de modèles en mémoire */
+export async function garderIaEnMemoire() {
+  if (verification) return gardes.size; // chargement précédent encore en cours
+  verification = true;
+  try {
+    const voulus = new Map();
+    for (const { tenantId } of await TenantIntegration.findAll({ where: { kind: 'assistant', enabled: true }, attributes: ['tenantId'], hooks: false })) {
+      const cfg = await tenantNamespace.runPromise(async () => { tenantNamespace.set('tenantId', tenantId); return reglageAssistance(tenantId); });
+      if (cfg) voulus.set(`${cfg.url} ${cfg.model}`, { url: cfg.url, model: cfg.model });
+    }
+    for (const [cle, m] of gardes) if (!voulus.has(cle)) await garderModele(m, false).catch(() => {});
+    const charges = new Map();
+    let probleme = '';
+    for (const [cle, m] of voulus) {
+      try { await garderModele(m); charges.set(cle, m); } catch (e) { probleme = `${m.model} : ${e.message}`; }
+    }
+    for (const [cle, m] of charges) if (!gardes.has(cle)) console.info(`[Assistance] modèle ${m.model} gardé en mémoire`);
+    if (probleme && probleme !== dernierProbleme) console.warn('[Assistance] modèle non chargé —', probleme);
+    dernierProbleme = probleme;
+    gardes = charges;
+  } catch (e) {
+    console.warn('[Assistance] mémoire :', e.message);
+  } finally {
+    verification = false;
+  }
+  return gardes.size;
+}
+
+export function startAssistanceMemoireScheduler() {
+  setTimeout(garderIaEnMemoire, 60_000);
+  setInterval(garderIaEnMemoire, 10 * 60_000);
 }
