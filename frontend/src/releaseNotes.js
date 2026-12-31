@@ -2510,6 +2510,16 @@ const RELEASE_NOTES = [
       'Il se choisit dans la colonne « Rythme » des plannings paramédicaux, pharmacie et laboratoire : le mois se remplit en commençant par les nuits.',
     ],
   },
+  {
+    id: '2026-12-31-reprendre-planning',
+    date: '2026-12-31',
+    target: '/schedules',
+    title: 'Corriger un planning déjà soumis',
+    items: [
+      'Tant que personne n’a signé, le bouton « Reprendre » remet le planning en brouillon : corrigez-le, puis soumettez-le de nouveau.',
+      'Le PDF déjà envoyé est retiré, pour que l’ancienne version ne soit pas signée par erreur.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

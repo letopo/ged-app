@@ -16,6 +16,7 @@ import sequelize from '../config/database.js';
 import { normaliserProgramme, programmeACopier, casesRemplies } from '../utils/programmeWeekend.js';
 import { normaliserTableau, tableauACopier, casesRempliesMedecins } from '../utils/planningMedecins.js';
 import { normaliserRotation, rotationACopier, personnesRotation } from '../utils/rotationParamedicale.js';
+import { reprendrePlanning } from '../utils/reprendrePlanning.js';
 import { estProgrammeMensuel, normaliserMensuel, mensuelACopier } from '../utils/programmeMensuel.js';
 
 /** Statut du planning pendant qu'il attend ce validateur. */
@@ -528,6 +529,18 @@ export const submitForValidation = async (req, res) => {
     await transaction.rollback();
     console.error('Erreur soumission planning:', error);
     res.status(500).json({ message: 'Erreur lors de la soumission du planning' });
+  }
+};
+
+/** Planning soumis mais pas encore signé : retour en brouillon pour le corriger. */
+export const reprendreSchedule = async (req, res) => {
+  try {
+    const { schedule, retires } = await reprendrePlanning(req.params.id, req.user, { ipAddress: req.ip, userAgent: req.get('User-Agent') });
+    res.json({ message: 'Planning de nouveau modifiable : soumettez-le après la correction.', schedule, retires });
+  } catch (error) {
+    if ([404, 409].includes(error.code)) return res.status(error.code).json({ message: error.message });
+    console.error('Erreur reprise planning:', error);
+    res.status(500).json({ message: 'Impossible de reprendre ce planning' });
   }
 };
 
