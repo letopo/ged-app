@@ -9,6 +9,7 @@ import { Loader, Plus, Upload, Search, ShoppingCart, BarChart3, Truck, Settings,
 import { commandesAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 import FicheCommande from '../components/commandes/FicheCommande';
+import BonsSignes from '../components/commandes/BonsSignes';
 import { input, btn, iconBtn, label, th, td, tdNum, small, carte, badge, fmt, fmtF, fmtDate, pct, errMsg } from '../components/commandes/styles';
 
 const annee = new Date().getFullYear();
@@ -486,6 +487,8 @@ export default function SuiviCommandes() {
 
       {verifSage && service && <VerifSage key={service.id} service={service} ecriture={ecriture} onClose={() => setVerifSage(false)} onFait={() => charger(true)} />}
       {importer && service && <ImportExcel service={service} onClose={() => setImporter(false)} onFait={() => { charger(); chargerFournisseurs(); }} />}
+
+      {ecriture && <BonsSignes key={`bons-${service.id}`} service={service} evenement={evenement} onFait={() => { charger(true); chargerFournisseurs(); }} />}
 
       <div role="tablist" style={{ display: 'flex', gap: 2, borderBottom: '1px solid var(--border)', overflowX: 'auto' }}>
         {onglets.map((o) => (

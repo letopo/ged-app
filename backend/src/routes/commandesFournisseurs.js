@@ -7,6 +7,7 @@ import {
   ajouterElement, modifierElement, supprimerElement, getFournisseurs, enregistrerFournisseur,
   getAcces, setAcces, importerExcel, lierDocument, retirerDocument, suggestionsDocuments,
   verifierSageService, verifierSageCommande, chercherFournisseurSage, exporterExcel,
+  getBonsCommande, reprendreBonsCommande,
 } from '../controllers/commandesFournisseursController.js';
 
 const router = express.Router();
@@ -25,6 +26,8 @@ router.post('/services/:serviceId/commandes', creerCommande);
 router.post('/services/:serviceId/sage/verifier', verifierSageService);
 router.get('/services/:serviceId/export', exporterExcel);
 router.post('/services/:serviceId/import', upload.single('fichier'), importerExcel);
+router.get('/services/:serviceId/bons-commande', getBonsCommande); // bons signés de la GED à reprendre
+router.post('/services/:serviceId/bons-commande', reprendreBonsCommande);
 router.get('/commandes/:id', getCommande);
 router.put('/commandes/:id', modifierCommande);
 router.delete('/commandes/:id', supprimerCommande);
