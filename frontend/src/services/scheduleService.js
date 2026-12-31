@@ -65,6 +65,17 @@ const scheduleService = {
     const response = await api.post(`/schedules/${scheduleId}/submit`);
     return response.data;
   },
+
+  /** Planning soumis que personne n'a signé (ou refusé) : peut-on le reprendre pour le corriger ? */
+  peutReprendre: (schedule) => schedule?.status === 'rejected'
+    || (!!schedule?.status?.startsWith('pending_') && !(schedule.validations || []).some((v) => v.status === 'approved')),
+
+  /** Demande confirmation puis remet le planning en brouillon ; false si la personne renonce. */
+  reprendre: async (schedule) => {
+    if (!window.confirm(`Reprendre « ${schedule.title} » pour le modifier ?\n\nLe PDF déjà envoyé sera retiré : après la correction, il faudra soumettre de nouveau le planning.`)) return false;
+    await api.post(`/schedules/${schedule.id}/reprendre`);
+    return true;
+  },
   
   /**
    * Valider ou rejeter un planning

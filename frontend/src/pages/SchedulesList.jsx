@@ -90,6 +90,15 @@ export default function SchedulesList() {
     }
   };
 
+  const handleReprendre = async (schedule) => {
+    try {
+      if (await scheduleService.reprendre(schedule)) navigate(`/schedules/${schedule.id}/edit`);
+    } catch (err) {
+      toast.error(err.response?.data?.message || t('Impossible de reprendre ce planning'));
+      loadSchedules();
+    }
+  };
+
   return (
     <div style={{ maxWidth: 1000, margin: '0 auto', padding: '0 24px 40px' }} className="animate-pageFade">
 
@@ -247,6 +256,18 @@ export default function SchedulesList() {
                         onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
                       >
                         <Edit3 size={13} /> {t('Modifier')}
+                      </button>
+                    )}
+
+                    {scheduleService.peutReprendre(schedule) && (
+                      <button
+                        onClick={() => handleReprendre(schedule)}
+                        style={btnText('var(--fg-muted)')}
+                        title={t('Personne n’a encore signé : reprendre le planning pour le corriger')}
+                        onMouseEnter={e => e.currentTarget.style.background = 'var(--surface-2)'}
+                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                      >
+                        <Edit3 size={13} /> {t('Reprendre')}
                       </button>
                     )}
 

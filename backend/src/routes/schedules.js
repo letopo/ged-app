@@ -18,6 +18,7 @@ import {
   saveRotationParamedicale,
   saveProgrammeMensuel,
   estCoordonnateurLabo,
+  reprendreSchedule,
 } from '../controllers/scheduleController.js';
 
 const router = express.Router();
@@ -150,6 +151,17 @@ router.post(
   '/:id/submit',
   canEditPlannings,
   submitForValidation
+);
+
+/**
+ * @route   POST /api/schedules/:id/reprendre
+ * @desc    Reprendre un planning soumis que personne n'a encore signé (retour en brouillon)
+ * @access  Private - rédaction des plannings
+ */
+router.post(
+  '/:id/reprendre',
+  canEditPlannings,
+  reprendreSchedule
 );
 
 /**

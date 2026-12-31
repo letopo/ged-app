@@ -178,6 +178,20 @@ const ScheduleDetail = () => {
                 {t('Modifier')}
               </button>
             )}
+            {scheduleService.peutReprendre(schedule) && (
+              <button
+                onClick={async () => {
+                  try {
+                    if (await scheduleService.reprendre(schedule)) navigate(`/schedules/${id}/edit`);
+                  } catch (err) {
+                    toast.error(err.response?.data?.message || t('Impossible de reprendre ce planning'));
+                  }
+                }}
+                style={{ padding: '7px 16px', color: 'var(--brand)', background: 'none', border: 'none', cursor: 'pointer', borderRadius: 'var(--radius-2)', fontSize: 14, fontWeight: 500 }}
+              >
+                {t('Reprendre pour modifier')}
+              </button>
+            )}
 
             <button
               onClick={handlePrint}
