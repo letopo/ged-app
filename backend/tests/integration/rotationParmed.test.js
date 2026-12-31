@@ -28,6 +28,20 @@ test('novembre 2026 : semaine, jours et nuits, nuits — comme le papier, 31e co
   assert.equal(lire('joursNuits', '2026-11-11').slice(3), 'RNNNRRRJJJRRRNNNRRRJJJRRRNN');
 });
 
+test('3 nuits, 3 repos, 3 jours, 3 repos : part des nuits, continue le mois suivant', async () => {
+  for (const type of [TYPE, 'laboratory']) {
+    const nov = joursRythme('nuitsJours', 2026, 11, type, '2026-11-01').join('');
+    assert.equal(nov, 'NNNRRRJJJRRRNNNRRRJJJRRRNNNRRR');
+    const jours = joursRythme('nuitsJours', 2026, 11, type, '2026-11-01');
+    const cree = await creer(11, type);
+    const put = await request(app).put(`/api/schedules/${cree.body.id}/mensuel`).set(as()).send({ mensuel: { lignes: [{ nom: 'NUITS', rythme: 'nuitsJours', depart: '2026-11-01', jours, conges: [] }] } });
+    assert.equal(put.body.schedule.content.mensuel.lignes[0].rythme, 'nuitsJours');
+    const suite = (await creer(12, type)).body;
+    assert.equal(suite.content.mensuel.lignes[0].jours.join('').slice(0, 9), 'JJJRRRNNN');
+    await Schedule.destroy({ where: { id: [cree.body.id, suite.id] } });
+  }
+});
+
 test('créer (vide), enregistrer, reprendre : le cycle continue, congés en cours gardés', async () => {
   const nov = await creer(11);
   assert.equal(nov.status, 201, JSON.stringify(nov.body));

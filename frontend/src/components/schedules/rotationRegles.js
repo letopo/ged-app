@@ -4,6 +4,7 @@
 
 export const RYTHMES = [
   { code: 'RRRJJJRRRNNN', label: '3 jours, 3 repos, 3 nuits, 3 repos' },
+  { code: 'NNNRRRJJJRRR', label: '3 nuits, 3 repos, 3 jours, 3 repos' },
   { code: 'RRRNNN', label: '3 nuits, 3 repos' },
   { code: 'JJJJJRR', label: '5 jours, 2 repos' },
 ];

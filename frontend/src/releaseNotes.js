@@ -2501,6 +2501,15 @@ const RELEASE_NOTES = [
       'La page ne disparaît plus pendant la recherche : vous finissez votre mot, et la liste se met à jour en dessous.',
     ],
   },
+  {
+    id: '2026-12-31-rythme-nuits-jours',
+    date: '2026-12-31',
+    target: '/schedules',
+    title: 'Nouveau rythme : 3 nuits, 3 repos, 3 jours, 3 repos',
+    items: [
+      'Il se choisit dans la colonne « Rythme » des plannings paramédicaux, pharmacie et laboratoire : le mois se remplit en commençant par les nuits.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
