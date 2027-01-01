@@ -9,7 +9,7 @@ import { ArrowLeft, Pause, Play, X } from 'lucide-react';
 import '@fontsource-variable/archivo/wdth.css';
 import '../components/salleControle/salle.css';
 import { creerMoteur } from '../components/salleControle/moteur';
-import { alertes, composer, DOMAINES, MODES, preparer, SATELLITES, SYNTHESE } from '../components/salleControle/scenes';
+import { alertes, barres, composer, DOMAINES, MODES, preparer, SATELLITES, SYNTHESE } from '../components/salleControle/scenes';
 import { salleControleAPI } from '../services/api';
 
 const RELECTURE_MS = 60_000;
@@ -33,8 +33,8 @@ export default function SalleControle() {
   // ── Chiffres ──
   const lire = useCallback(async () => {
     try {
-      const { data: d } = await salleControleAPI.documents();
-      const texte = JSON.stringify([d.crees, d.bloques, d.periodes.map((p) => p.cle), d.lateDays]);
+      const { data: d } = await salleControleAPI.chiffres();
+      const texte = JSON.stringify([d.crees, d.bloques, d.gmao, d.achats, d.periodes.map((p) => p.cle), d.lateDays]);
       if (texte !== brut.current) { brut.current = texte; setData(preparer(d)); } // rien de neuf : rien à redessiner
       setLuA(new Date(d.calculeLe));
       setErreur(false);
@@ -95,10 +95,11 @@ export default function SalleControle() {
   // ── Lecture des mois ──
   useEffect(() => {
     if (!lecture) return undefined;
+    if (vue?.actuel) { setLecture(false); return undefined; }
     if (periode >= derniere) { setLecture(false); return undefined; }
     const id = setTimeout(() => setPeriode(periode + 1 >= derniere ? null : periode + 1), 1100);
     return () => clearTimeout(id);
-  }, [lecture, periode, derniere]);
+  }, [lecture, periode, derniere, vue]);
   const lireMois = () => {
     if (!lecture && periode >= derniere && derniere > 0) changerPeriode(0);
     setLecture(!lecture);
@@ -120,7 +121,8 @@ export default function SalleControle() {
 
   const courant = ONGLETS.find((o) => o.cle === scene);
   const aVoir = data ? alertes(data, periode) : {};
-  const max = data ? Math.max(1, ...data.periodes.map((p) => p.total.crees)) : 1;
+  const hauteurs = useMemo(() => (data ? barres(data, scene) : []), [data, scene]);
+  const max = Math.max(1, ...hauteurs);
   const enTableau = tableau || sans3D;
 
   return (
@@ -175,7 +177,8 @@ export default function SalleControle() {
             {MODES[scene].map((m, i) => <button key={m} type="button" aria-pressed={i === mode} onClick={() => { setMode(i); setPanneau(null); }}>{m}</button>)}
           </div>
         )}
-        {data && (
+        {vue?.actuel && <div className="sdc-temps sdc-actuel">État d’aujourd’hui : la GED ne garde pas l’historique de ces chiffres.</div>}
+        {vue && !vue.actuel && (
           <div className="sdc-temps">
             <button type="button" className="sdc-lire" aria-label={lecture ? 'Pause' : 'Lire les mois'} onClick={lireMois}>{lecture ? <Pause size={18} /> : <Play size={18} />}</button>
             <div
@@ -184,7 +187,7 @@ export default function SalleControle() {
               onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); viserMois(e); }}
               onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) viserMois(e); }}
             >
-              {data.periodes.map((p, i) => <i key={p.cle} className={i === periode ? 'is-on' : ''} style={{ height: `${(p.total.crees / max) * 100}%` }} title={`${p.nom} : ${p.total.crees}`} />)}
+              {data.periodes.map((p, i) => <i key={p.cle} className={i === periode ? 'is-on' : ''} style={{ height: `${(hauteurs[i] / max) * 100}%` }} title={`${p.nom} : ${Math.round(hauteurs[i]).toLocaleString('fr-FR')}`} />)}
             </div>
             <div className="sdc-mois">{data.periodes[periode].nom}</div>
           </div>

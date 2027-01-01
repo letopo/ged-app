@@ -63,10 +63,10 @@ after(async () => { await f.dropPostes(); await sequelize.close(); });
 
 test('accès : super-administrateur seul', async () => {
   for (const u of [admin, agent]) {
-    assert.equal((await request(app).get('/api/salle-controle/documents').set(authHeaders(f.tenant, u))).status, 403);
+    assert.equal((await request(app).get('/api/salle-controle/chiffres').set(authHeaders(f.tenant, u))).status, 403);
   }
-  assert.equal((await request(app).get('/api/salle-controle/documents').set('Host', f.tenant.domain)).status, 401);
-  const ok = await request(app).get('/api/salle-controle/documents').set(authHeaders(f.tenant, superadmin));
+  assert.equal((await request(app).get('/api/salle-controle/chiffres').set('Host', f.tenant.domain)).status, 401);
+  const ok = await request(app).get('/api/salle-controle/chiffres').set(authHeaders(f.tenant, superadmin));
   assert.equal(ok.status, 200);
   assert.ok(ok.body.periodes.length >= 1);
 });

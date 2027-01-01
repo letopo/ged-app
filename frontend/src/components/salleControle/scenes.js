@@ -2,18 +2,19 @@
 // /api/salle-controle en volumes, étiquettes, titre et tableau. Aucune 3D ici
 // (cf. moteur.js) ; le tableau 2D affiche exactement les mêmes nombres.
 import { hasard } from './moteur';
+import { AMBRE, boite, GRIS, grille, mf, n0, n1, paquets, pl, ROUGE, socle } from './outils';
+import { achats, alertesMaintenance, maintenance, MODES_ACHATS, MODES_GMAO, preparerActivite, retardsAchats } from './scenesActivite';
 
-export const AMBRE = '#ffc14d', ROUGE = '#ff4f6d', GRIS = '#7686a6';
 // `pret: false` = domaine prévu, pas encore branché sur les vrais chiffres
 export const DOMAINES = [
   { cle: 'docs', nom: 'Documents', couleur: '#7cc4ff', ciel: ['#25669c', '#0d2340'], pret: true },
   { cle: 'rh', nom: 'Personnel', couleur: '#f09ad6', pret: false },
-  { cle: 'gmao', nom: 'GMAO', couleur: '#3fdcc4', pret: false },
-  { cle: 'achats', nom: 'Achats', couleur: '#a8df68', pret: false },
+  { cle: 'gmao', nom: 'GMAO', couleur: '#3fdcc4', ciel: ['#1b7274', '#0a2633'], pret: true },
+  { cle: 'achats', nom: 'Achats', couleur: '#a8df68', ciel: ['#4f7340', '#142a26'], pret: true },
   { cle: 'caisse', nom: 'Caisse', couleur: '#a79bff', pret: false },
 ];
 export const SYNTHESE = { cle: 'syn', nom: 'Synthèse', couleur: '#8fb8ff', ciel: ['#2f5f9e', '#122447'], pret: true };
-export const MODES = { syn: [], docs: ['Tous les documents', 'En attente', 'Délai dépassé', 'Où ça bloque'] };
+export const MODES = { syn: [], docs: ['Tous les documents', 'En attente', 'Délai dépassé', 'Où ça bloque'], gmao: MODES_GMAO, achats: MODES_ACHATS };
 export const SATELLITES = DOMAINES.map((d, i) => {
   const t = (i / DOMAINES.length) * 6.2832 + 1.5708;
   return { cle: d.cle, couleur: d.couleur, actif: d.pret, x: Math.cos(t) * 8.4, z: Math.sin(t) * 7.4 };
@@ -21,14 +22,6 @@ export const SATELLITES = DOMAINES.map((d, i) => {
 
 const BLEU = DOMAINES[0].couleur;
 const FEUILLES_MAX = 46, TYPES_MAX = 8;
-const nf = new Intl.NumberFormat('fr-FR');
-const n0 = (x) => nf.format(Math.round(x));
-const n1 = (x) => x.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-const pl = (n, s, p = `${s}s`) => `${n0(n)} ${n > 1 ? p : s}`;
-const grille = (i, n, cols, dx, dz) => [((i % cols) - (cols - 1) / 2) * dx, (Math.floor(i / cols) - (Math.ceil(n / cols) - 1) / 2) * dz];
-const boite = (x, y, z, sx, sy, sz, col, info, a = 1) => ({ k: 0, x, y, z, sx, sy, sz, col, info, a });
-const socle = (x, y, z, r, h, col, info, a = 1) => ({ k: 1, x, y, z, sx: r, sy: h, sz: r, col, info, a });
-
 export function nomPeriode(p) {
   if (p.cle === '30j') return '30 derniers jours';
   const [a, m] = p.cle.split('-').map(Number);
@@ -61,12 +54,11 @@ export function preparer(data) {
     for (const t of p.types) maxPile = Math.max(maxPile, pile(t));
     for (const s of p.postes) maxPoste = Math.max(maxPoste, s.attente + s.expires);
   }
-  return { periodes, lateDays: data.lateDays, parFeuille: Math.ceil(maxPile / FEUILLES_MAX), parBloc: Math.ceil(maxPoste / FEUILLES_MAX) };
+  return { ...preparerActivite(data), periodes, lateDays: data.lateDays, parFeuille: Math.ceil(maxPile / FEUILLES_MAX), parBloc: Math.ceil(maxPoste / FEUILLES_MAX) };
 }
 
 const aTraiter = (t) => t.retard + t.expires;
 const quand = (p) => (p.cle === '30j' ? 'Sur les 30 derniers jours' : `À la fin de ${p.nom}`);
-const paquets = (n, par) => (n ? Math.max(1, Math.round(n / par)) : 0);
 const unite = (par, objet) => (par > 1 ? `${objet} représente environ ${par} documents.` : `${objet} représente un document.`);
 
 function documents(d, p, mode) {
@@ -134,34 +126,56 @@ function documents(d, p, mode) {
   };
 }
 
-function synthese(d, p) {
-  const T = p.total, points = aTraiter(T), simple = T.attente - T.retard, somme = points + simple;
+function synthese(d, i) {
+  const p = d.periodes[i], T = p.total, G = alertesMaintenance(d, i), R = retardsAchats(d, i);
+  const points = aTraiter(T) + G.total + R, simple = T.attente - T.retard, somme = points + simple;
   const info = {
     titre: pl(points, 'point à traiter', 'points à traiter'),
     choix: [
-      { nom: 'Délai de signature expiré', valeur: n0(T.expires), aller: 'docs', mode: 2 },
-      { nom: 'Signatures en retard', valeur: n0(T.retard), aller: 'docs', mode: 2 },
-      { nom: 'Voir qui bloque', valeur: '', aller: 'docs', mode: 3 },
-    ],
-    note: 'Une ligne ouvre la scène concernée, déjà filtrée.',
+      { nom: 'Délai de signature expiré', n: T.expires, aller: 'docs', mode: 2 },
+      { nom: 'Signatures en retard', n: T.retard, aller: 'docs', mode: 2 },
+      { nom: 'Travaux en pause, en retard', n: G.travaux, aller: 'gmao', mode: 4 },
+      { nom: 'Équipements hors service', n: G.horsService, aller: 'gmao', mode: 2 },
+      { nom: 'Pièces à commander', n: G.pieces, aller: 'gmao', mode: 3 },
+      { nom: 'Livraisons en retard', n: R, aller: 'achats', mode: 1 },
+    ].filter((c) => c.n).map((c) => ({ ...c, valeur: n0(c.n) })).concat({ nom: 'Voir qui bloque les signatures', valeur: '', aller: 'docs', mode: 3 }),
+    note: `Une ligne ouvre la scène concernée, déjà filtrée.${G.connu ? '' : ' Maintenance : points connus pour la période la plus récente seulement.'}`,
   };
+  const vues = { docs: documents(d, p, 0), gmao: maintenance(d, i, 0), achats: achats(d, i, 0) };
+  const chiffres = { docs: n0(T.crees), gmao: `${n0(d.nbEquipements)} équip.`, achats: `${mf(d.achats[i].montant)} F` };
   return {
     couleur: SYNTHESE.couleur, cam: [0.3, 0.5, 25], it: [], info,
     sphere: somme ? [[points / somme, ROUGE], [1, AMBRE]] : [[1, SYNTHESE.couleur]],
-    nuages: SATELLITES.filter((s) => s.actif).map((s) => ({ x: s.x, z: s.z, it: documents(d, p, 0).it })),
+    nuages: SATELLITES.filter((s) => s.actif).map((s) => ({ x: s.x, z: s.z, it: vues[s.cle].it })),
     lab: [
-      ...DOMAINES.map((dom, i) => ({
-        p: [SATELLITES[i].x, dom.pret ? 3.1 : 0.9, SATELLITES[i].z], n: dom.nom, v: dom.pret ? n0(T.crees) : 'bientôt',
+      ...DOMAINES.map((dom, k) => ({
+        p: [SATELLITES[k].x, dom.pret ? 3.1 : 0.9, SATELLITES[k].z], n: dom.nom, v: dom.pret ? chiffres[dom.cle] : 'bientôt',
         c: dom.couleur, cible: dom.pret ? { aller: dom.cle } : null, w: dom.pret ? 5 : 1,
       })),
       { p: [0, 5.6, 0], n: 'À traiter', v: n0(points), c: points ? ROUGE : SYNTHESE.couleur, cible: { info }, w: 1e9 },
     ],
     titre: points ? `${pl(points, 'point à traiter', 'points à traiter')} dans la GED` : 'Rien à traiter dans la GED',
-    texte: `${quand(p)} : ${pl(T.expires, 'délai de signature expiré', 'délais de signature expirés')} et ${pl(T.retard, 'signature')} en retard. Sphère en rouge : à traiter. En jaune : en attente, dans les temps.`,
-    entetes: ['Documents', 'Nombre'],
-    lignes: [['Créés', n0(T.crees)], ['Signés', n0(T.signes)], ['En attente de signature', n0(T.attente)], ['Dont en retard', n0(T.retard)], ['Délai expiré sans signature', n0(T.expires)]],
+    texte: `${quand(p)} : ${[
+      aTraiter(T) && pl(aTraiter(T), 'signature en retard ou expirée', 'signatures en retard ou expirées'),
+      G.total && pl(G.total, 'point de maintenance', 'points de maintenance'),
+      R && pl(R, 'livraison en retard', 'livraisons en retard'),
+    ].filter(Boolean).join(', ') || 'aucun retard connu'}. Sphère en rouge : à traiter. En jaune : signature en attente, dans les temps.`,
+    entetes: ['Domaine et mesure', 'Nombre'],
+    lignes: [
+      ['Documents créés', n0(T.crees)], ['Documents signés', n0(T.signes)], ['En attente de signature', n0(T.attente)], ['Dont en retard', n0(T.retard)], ['Délai expiré sans signature', n0(T.expires)],
+      ['Équipements (aujourd’hui)', n0(d.nbEquipements)],
+      ...(G.connu ? [['Équipements hors service', n0(G.horsService)], ['Pièces à commander', n0(G.pieces)], ['Travaux en pause, en retard', n0(G.travaux)]] : []),
+      ['Achats sur 12 mois (FCFA)', n0(d.achats[i].montant)], ['Livraisons en retard', n0(R)],
+    ],
   };
 }
 
-export const composer = (d, scene, periode, mode) => (scene === 'syn' ? synthese(d, d.periodes[periode]) : documents(d, d.periodes[periode], mode));
-export const alertes = (d, periode) => ({ docs: aTraiter(d.periodes[periode].total) });
+export function composer(d, scene, i, mode) {
+  if (scene === 'syn') return synthese(d, i);
+  if (scene === 'gmao') return maintenance(d, i, mode);
+  if (scene === 'achats') return achats(d, i, mode);
+  return documents(d, d.periodes[i], mode);
+}
+export const alertes = (d, i) => ({ docs: aTraiter(d.periodes[i].total), gmao: alertesMaintenance(d, i).total, achats: retardsAchats(d, i) });
+/** Hauteurs de la barre du temps : ce que compte la scène affichée, période par période. */
+export const barres = (d, scene) => ({ gmao: d.travauxRecus, achats: d.achats.map((a) => a.montantPeriode) }[scene] || d.periodes.map((p) => p.total.crees));

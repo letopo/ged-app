@@ -198,10 +198,12 @@ export function creerMoteur({ canvas, calque, satellites, zone, surChoix, surSur
       i++;
     };
     if (vue.sphere) {
+      // part de chaque domaine : il doit en rester un tiers pour la sphère
+      const part = Math.min(0.3, 0.56 / vue.nuages.length);
       for (const n of vue.nuages) {
         if (!n.it.length) continue;
         const cumul = poids(n.it), f = 2.35 / (Math.max(...n.it.map((o) => Math.hypot(o.x, o.z))) + 1);
-        for (let q = Math.floor(N * 0.3); q > 0; q--) { const [x, y, z, o] = tirer(r, n.it, cumul); poser1(n.x + x * f, 0.05 + y * f * 1.15, n.z + z * f, o.col, 0.6); }
+        for (let q = Math.floor(N * part); q > 0; q--) { const [x, y, z, o] = tirer(r, n.it, cumul); poser1(n.x + x * f, 0.05 + y * f * 1.15, n.z + z * f, o.col, 0.6); }
       }
       const ns = Math.floor(N * 0.32);
       for (let n = 0; n < ns; n++) {

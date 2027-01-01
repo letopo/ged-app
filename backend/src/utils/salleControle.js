@@ -1,8 +1,8 @@
 // backend/src/utils/salleControle.js — chiffres de la « Salle de contrôle » (/salle-de-controle).
 //
-// Étape 1 : les documents et leurs signatures. Tout est recalculé depuis les
-// tables documents et workflows : l'historique est donc exact pour les mois
-// passés, sans relevé à conserver.
+// Les documents et leurs signatures (maintenance et achats : salleControleActivite.js).
+// Tout est recalculé depuis les tables documents et workflows : l'historique est
+// donc exact pour les mois passés, sans relevé à conserver.
 //
 // Une période = un mois terminé, ou les 30 derniers jours (la dernière, toujours
 // remplie même le 1er du mois). À la fin d'une période, un document est :
@@ -14,6 +14,7 @@
 // Seuls des nombres sortent d'ici : ni titre de document, ni nom de personne.
 import sequelize from '../config/database.js';
 import { getTenantSettings } from './tenantSettings.js';
+import { calculerAchats, calculerMaintenance } from './salleControleActivite.js';
 
 const MOIS_MAX = 23;
 const DECALAGE_DOUALA = 3600_000; // UTC+1 toute l'année
@@ -131,12 +132,22 @@ export async function calculerDocuments(tenantId, maintenant = new Date()) {
   };
 }
 
+/** Tous les domaines, sur les mêmes périodes. */
+export async function calculerChiffres(tenantId, maintenant = new Date()) {
+  const [{ premier }] = await q('SELECT MIN(created_at) AS premier FROM documents WHERE tenant_id = :t', { t: tenantId });
+  const periodes = construirePeriodes(premier, maintenant);
+  const [documents, gmao, achats] = await Promise.all([
+    calculerDocuments(tenantId, maintenant), calculerMaintenance(tenantId, periodes), calculerAchats(tenantId, periodes),
+  ]);
+  return { ...documents, gmao, achats };
+}
+
 // Un seul calcul par minute et par établissement, même avec plusieurs écrans ouverts
 const cache = new Map(); // tenantId -> { at, promesse }
-export function lireDocuments(tenantId) {
+export function lireChiffres(tenantId) {
   const vu = cache.get(tenantId);
   if (vu && Date.now() - vu.at < TTL_MS) return vu.promesse;
-  const promesse = calculerDocuments(tenantId);
+  const promesse = calculerChiffres(tenantId);
   cache.set(tenantId, { at: Date.now(), promesse });
   promesse.catch(() => cache.delete(tenantId));
   return promesse;

@@ -2550,7 +2550,18 @@ const RELEASE_NOTES = [
     items: [
       'Super Admin › Salle de contrôle : les documents de la GED en 3D, avec ce qui est signé, en attente ou au délai dépassé, et les postes où ça bloque.',
       'Les chiffres viennent directement de la GED et se mettent à jour tout seuls ; la barre du bas remonte le temps, mois par mois.',
-      'Personnel, GMAO, Achats et Caisse viendront ensuite.',
+    ],
+    access: (user) => user?.role === 'superadmin',
+  },
+  {
+    id: '2027-01-01-salle-de-controle-gmao-achats',
+    date: '2027-01-01',
+    target: 'app',
+    title: 'Salle de contrôle : maintenance et achats',
+    items: [
+      'GMAO : chaque équipement par service, ce qui est en réparation ou hors service, les pièces à commander et les demandes de travaux ouvertes ou en retard.',
+      'Achats : le montant commandé par fournisseur sur 12 mois, les livraisons en retard et l’étape de chaque commande.',
+      'La Synthèse réunit les points à traiter des trois domaines. Personnel et Caisse viendront ensuite.',
     ],
     access: (user) => user?.role === 'superadmin',
   },

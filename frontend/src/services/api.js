@@ -816,7 +816,7 @@ export const systemAPI = {
 
 // Salle de contrôle (super-admin) : chiffres du tableau de bord 3D
 export const salleControleAPI = {
-  documents: () => api.get('/salle-controle/documents'),
+  chiffres: () => api.get('/salle-controle/chiffres'),
 };
 
 // Journal système (super-admin) : erreurs du serveur et événements de sécurité
