@@ -32,6 +32,7 @@ import calendarRoutes from './routes/calendar.js';
 import healthRouter from './routes/health.js';
 import systemRouter from './routes/system.js'; // État des sauvegardes et du serveur
 import journalSystemeRouter from './routes/journalSysteme.js';
+import salleControleRouter from './routes/salleControle.js';
 import { demarrerJournalSysteme, noterRefus } from './utils/journalSysteme.js';
 import mailSettingsRouter from './routes/mailSettings.js'; // Paramètres › Messagerie (SMTP par tenant)
 import tenantSettingsRouter from './routes/tenantSettings.js'; // Paramètres › Délais et session
@@ -265,6 +266,7 @@ app.use('/api/calendar', requireModule('calendrier'), calendarRoutes);
 app.use('/api', healthRouter);
 app.use('/api', systemRouter);
 app.use('/api/journal-systeme', journalSystemeRouter);
+app.use('/api/salle-controle', salleControleRouter);
 app.use('/api', mailSettingsRouter);
 app.use('/api', tenantSettingsRouter);
 app.use('/api', integrationsRouter);

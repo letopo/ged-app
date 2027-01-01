@@ -2542,6 +2542,18 @@ const RELEASE_NOTES = [
     ],
     access: (user) => user?.role === 'superadmin',
   },
+  {
+    id: '2027-01-01-salle-de-controle',
+    date: '2027-01-01',
+    target: 'app',
+    title: 'Salle de contrôle en 3D',
+    items: [
+      'Super Admin › Salle de contrôle : les documents de la GED en 3D, avec ce qui est signé, en attente ou au délai dépassé, et les postes où ça bloque.',
+      'Les chiffres viennent directement de la GED et se mettent à jour tout seuls ; la barre du bas remonte le temps, mois par mois.',
+      'Personnel, GMAO, Achats et Caisse viendront ensuite.',
+    ],
+    access: (user) => user?.role === 'superadmin',
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances
