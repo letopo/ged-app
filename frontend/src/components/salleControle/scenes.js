@@ -4,20 +4,20 @@
 import { hasard } from './moteur';
 import { AMBRE, boite, GRIS, grille, mf, n0, n1, paquets, pl, ROUGE, socle } from './outils';
 import { achats, alertesMaintenance, maintenance, MODES_ACHATS, MODES_GMAO, preparerActivite, retardsAchats } from './scenesActivite';
+import { alertesCaisse, alertesPersonnel, caisse, MODES_CAISSE, MODES_RH, personnel, preparerGestion } from './scenesGestion';
 
-// `pret: false` = domaine prévu, pas encore branché sur les vrais chiffres
 export const DOMAINES = [
-  { cle: 'docs', nom: 'Documents', couleur: '#7cc4ff', ciel: ['#25669c', '#0d2340'], pret: true },
-  { cle: 'rh', nom: 'Personnel', couleur: '#f09ad6', pret: false },
-  { cle: 'gmao', nom: 'GMAO', couleur: '#3fdcc4', ciel: ['#1b7274', '#0a2633'], pret: true },
-  { cle: 'achats', nom: 'Achats', couleur: '#a8df68', ciel: ['#4f7340', '#142a26'], pret: true },
-  { cle: 'caisse', nom: 'Caisse', couleur: '#a79bff', pret: false },
+  { cle: 'docs', nom: 'Documents', couleur: '#7cc4ff', ciel: ['#25669c', '#0d2340'] },
+  { cle: 'rh', nom: 'Personnel', couleur: '#f09ad6', ciel: ['#84487f', '#2a1534'] },
+  { cle: 'gmao', nom: 'GMAO', couleur: '#3fdcc4', ciel: ['#1b7274', '#0a2633'] },
+  { cle: 'achats', nom: 'Achats', couleur: '#a8df68', ciel: ['#4f7340', '#142a26'] },
+  { cle: 'caisse', nom: 'Caisse', couleur: '#a79bff', ciel: ['#5448a3', '#1a1740'] },
 ];
-export const SYNTHESE = { cle: 'syn', nom: 'Synthèse', couleur: '#8fb8ff', ciel: ['#2f5f9e', '#122447'], pret: true };
-export const MODES = { syn: [], docs: ['Tous les documents', 'En attente', 'Délai dépassé', 'Où ça bloque'], gmao: MODES_GMAO, achats: MODES_ACHATS };
+export const SYNTHESE = { cle: 'syn', nom: 'Synthèse', couleur: '#8fb8ff', ciel: ['#2f5f9e', '#122447'] };
+export const MODES = { syn: [], docs: ['Tous les documents', 'En attente', 'Délai dépassé', 'Où ça bloque'], rh: MODES_RH, gmao: MODES_GMAO, achats: MODES_ACHATS, caisse: MODES_CAISSE };
 export const SATELLITES = DOMAINES.map((d, i) => {
   const t = (i / DOMAINES.length) * 6.2832 + 1.5708;
-  return { cle: d.cle, couleur: d.couleur, actif: d.pret, x: Math.cos(t) * 8.4, z: Math.sin(t) * 7.4 };
+  return { cle: d.cle, couleur: d.couleur, actif: true, x: Math.cos(t) * 8.4, z: Math.sin(t) * 7.4 };
 });
 
 const BLEU = DOMAINES[0].couleur;
@@ -54,7 +54,7 @@ export function preparer(data) {
     for (const t of p.types) maxPile = Math.max(maxPile, pile(t));
     for (const s of p.postes) maxPoste = Math.max(maxPoste, s.attente + s.expires);
   }
-  return { ...preparerActivite(data), periodes, lateDays: data.lateDays, parFeuille: Math.ceil(maxPile / FEUILLES_MAX), parBloc: Math.ceil(maxPoste / FEUILLES_MAX) };
+  return { ...preparerActivite(data), ...preparerGestion(data), periodes, lateDays: data.lateDays, parFeuille: Math.ceil(maxPile / FEUILLES_MAX), parBloc: Math.ceil(maxPoste / FEUILLES_MAX) };
 }
 
 const aTraiter = (t) => t.retard + t.expires;
@@ -127,8 +127,8 @@ function documents(d, p, mode) {
 }
 
 function synthese(d, i) {
-  const p = d.periodes[i], T = p.total, G = alertesMaintenance(d, i), R = retardsAchats(d, i);
-  const points = aTraiter(T) + G.total + R, simple = T.attente - T.retard, somme = points + simple;
+  const p = d.periodes[i], T = p.total, G = alertesMaintenance(d, i), R = retardsAchats(d, i), H = alertesPersonnel(d, i), C = alertesCaisse(d, i), K = d.caisse[i];
+  const points = aTraiter(T) + G.total + R + H + C, simple = T.attente - T.retard, somme = points + simple;
   const info = {
     titre: pl(points, 'point à traiter', 'points à traiter'),
     choix: [
@@ -138,19 +138,21 @@ function synthese(d, i) {
       { nom: 'Équipements hors service', n: G.horsService, aller: 'gmao', mode: 2 },
       { nom: 'Pièces à commander', n: G.pieces, aller: 'gmao', mode: 3 },
       { nom: 'Livraisons en retard', n: R, aller: 'achats', mode: 1 },
+      { nom: 'Échéances du personnel dépassées', n: H, aller: 'rh', mode: 2 },
+      { nom: 'Journées de caisse sans folio envoyé', n: C, aller: 'caisse', mode: 3 },
     ].filter((c) => c.n).map((c) => ({ ...c, valeur: n0(c.n) })).concat({ nom: 'Voir qui bloque les signatures', valeur: '', aller: 'docs', mode: 3 }),
-    note: `Une ligne ouvre la scène concernée, déjà filtrée.${G.connu ? '' : ' Maintenance : points connus pour la période la plus récente seulement.'}`,
+    note: `Une ligne ouvre la scène concernée, déjà filtrée.${G.connu ? '' : ' Maintenance et personnel : points connus pour la période la plus récente seulement.'}`,
   };
-  const vues = { docs: documents(d, p, 0), gmao: maintenance(d, i, 0), achats: achats(d, i, 0) };
-  const chiffres = { docs: n0(T.crees), gmao: `${n0(d.nbEquipements)} équip.`, achats: `${mf(d.achats[i].montant)} F` };
+  const vues = { docs: documents(d, p, 0), gmao: maintenance(d, i, 0), achats: achats(d, i, 0), rh: personnel(d, i, 0), caisse: caisse(d, i, 0) };
+  const chiffres = { docs: n0(T.crees), gmao: `${n0(d.nbEquipements)} équip.`, achats: `${mf(d.achats[i].montant)} F`, rh: `${n0(d.rh.effectif)} pers.`, caisse: K.tenu ? `${mf(K.recettes)} F` : K.totalRub ? `${mf(K.totalRub)} F` : 'non tenue' };
   return {
     couleur: SYNTHESE.couleur, cam: [0.3, 0.5, 25], it: [], info,
     sphere: somme ? [[points / somme, ROUGE], [1, AMBRE]] : [[1, SYNTHESE.couleur]],
-    nuages: SATELLITES.filter((s) => s.actif).map((s) => ({ x: s.x, z: s.z, it: vues[s.cle].it })),
+    nuages: SATELLITES.map((s) => ({ x: s.x, z: s.z, it: vues[s.cle].it })),
     lab: [
       ...DOMAINES.map((dom, k) => ({
-        p: [SATELLITES[k].x, dom.pret ? 3.1 : 0.9, SATELLITES[k].z], n: dom.nom, v: dom.pret ? chiffres[dom.cle] : 'bientôt',
-        c: dom.couleur, cible: dom.pret ? { aller: dom.cle } : null, w: dom.pret ? 5 : 1,
+        p: [SATELLITES[k].x, 3.1, SATELLITES[k].z], n: dom.nom, v: chiffres[dom.cle],
+        c: dom.couleur, cible: { aller: dom.cle }, w: 5,
       })),
       { p: [0, 5.6, 0], n: 'À traiter', v: n0(points), c: points ? ROUGE : SYNTHESE.couleur, cible: { info }, w: 1e9 },
     ],
@@ -159,6 +161,8 @@ function synthese(d, i) {
       aTraiter(T) && pl(aTraiter(T), 'signature en retard ou expirée', 'signatures en retard ou expirées'),
       G.total && pl(G.total, 'point de maintenance', 'points de maintenance'),
       R && pl(R, 'livraison en retard', 'livraisons en retard'),
+      H && pl(H, 'échéance du personnel dépassée', 'échéances du personnel dépassées'),
+      C && pl(C, 'journée de caisse sans folio', 'journées de caisse sans folio'),
     ].filter(Boolean).join(', ') || 'aucun retard connu'}. Sphère en rouge : à traiter. En jaune : signature en attente, dans les temps.`,
     entetes: ['Domaine et mesure', 'Nombre'],
     lignes: [
@@ -166,6 +170,9 @@ function synthese(d, i) {
       ['Équipements (aujourd’hui)', n0(d.nbEquipements)],
       ...(G.connu ? [['Équipements hors service', n0(G.horsService)], ['Pièces à commander', n0(G.pieces)], ['Travaux en pause, en retard', n0(G.travaux)]] : []),
       ['Achats sur 12 mois (FCFA)', n0(d.achats[i].montant)], ['Livraisons en retard', n0(R)],
+      ['Personnel en poste (aujourd’hui)', n0(d.rh.effectif)], ['Personnes absentes sur la période', n0(d.rh.absents[i])], ...(G.connu ? [['Échéances du personnel dépassées', n0(H)]] : []),
+      ...(K.tenu ? [['Recettes de caisse en espèces (FCFA)', n0(K.recettes)], ['Dépenses de caisse (FCFA)', n0(K.depenses)], ['Solde de la caisse (FCFA)', n0(K.solde)]] : []),
+      ['Journées de caisse sans folio envoyé', n0(C)],
     ],
   };
 }
@@ -174,8 +181,10 @@ export function composer(d, scene, i, mode) {
   if (scene === 'syn') return synthese(d, i);
   if (scene === 'gmao') return maintenance(d, i, mode);
   if (scene === 'achats') return achats(d, i, mode);
+  if (scene === 'rh') return personnel(d, i, mode);
+  if (scene === 'caisse') return caisse(d, i, mode);
   return documents(d, d.periodes[i], mode);
 }
-export const alertes = (d, i) => ({ docs: aTraiter(d.periodes[i].total), gmao: alertesMaintenance(d, i).total, achats: retardsAchats(d, i) });
+export const alertes = (d, i) => ({ docs: aTraiter(d.periodes[i].total), gmao: alertesMaintenance(d, i).total, achats: retardsAchats(d, i), rh: alertesPersonnel(d, i), caisse: alertesCaisse(d, i) });
 /** Hauteurs de la barre du temps : ce que compte la scène affichée, période par période. */
-export const barres = (d, scene) => ({ gmao: d.travauxRecus, achats: d.achats.map((a) => a.montantPeriode) }[scene] || d.periodes.map((p) => p.total.crees));
+export const barres = (d, scene) => ({ gmao: d.travauxRecus, achats: d.achats.map((a) => a.montantPeriode), rh: d.rh.absents, caisse: d.caisse.map((c) => c.total || c.totalRub) }[scene] || d.periodes.map((p) => p.total.crees));

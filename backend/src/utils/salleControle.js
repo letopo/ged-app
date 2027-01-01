@@ -1,6 +1,7 @@
 // backend/src/utils/salleControle.js — chiffres de la « Salle de contrôle » (/salle-de-controle).
 //
-// Les documents et leurs signatures (maintenance et achats : salleControleActivite.js).
+// Les documents et leurs signatures (maintenance et achats : salleControleActivite.js ;
+// personnel et caisse : salleControleGestion.js).
 // Tout est recalculé depuis les tables documents et workflows : l'historique est
 // donc exact pour les mois passés, sans relevé à conserver.
 //
@@ -15,6 +16,7 @@
 import sequelize from '../config/database.js';
 import { getTenantSettings } from './tenantSettings.js';
 import { calculerAchats, calculerMaintenance } from './salleControleActivite.js';
+import { calculerCaisse, calculerPersonnel } from './salleControleGestion.js';
 
 const MOIS_MAX = 23;
 const DECALAGE_DOUALA = 3600_000; // UTC+1 toute l'année
@@ -136,10 +138,11 @@ export async function calculerDocuments(tenantId, maintenant = new Date()) {
 export async function calculerChiffres(tenantId, maintenant = new Date()) {
   const [{ premier }] = await q('SELECT MIN(created_at) AS premier FROM documents WHERE tenant_id = :t', { t: tenantId });
   const periodes = construirePeriodes(premier, maintenant);
-  const [documents, gmao, achats] = await Promise.all([
+  const [documents, gmao, achats, rh, caisse] = await Promise.all([
     calculerDocuments(tenantId, maintenant), calculerMaintenance(tenantId, periodes), calculerAchats(tenantId, periodes),
+    calculerPersonnel(tenantId, periodes), calculerCaisse(tenantId, periodes),
   ]);
-  return { ...documents, gmao, achats };
+  return { ...documents, gmao, achats, rh, caisse };
 }
 
 // Un seul calcul par minute et par établissement, même avec plusieurs écrans ouverts

@@ -2561,7 +2561,19 @@ const RELEASE_NOTES = [
     items: [
       'GMAO : chaque équipement par service, ce qui est en réparation ou hors service, les pièces à commander et les demandes de travaux ouvertes ou en retard.',
       'Achats : le montant commandé par fournisseur sur 12 mois, les livraisons en retard et l’étape de chaque commande.',
-      'La Synthèse réunit les points à traiter des trois domaines. Personnel et Caisse viendront ensuite.',
+      'La Synthèse réunit les points à traiter des trois domaines.',
+    ],
+    access: (user) => user?.role === 'superadmin',
+  },
+  {
+    id: '2027-01-01-salle-de-controle-personnel-caisse',
+    date: '2027-01-01',
+    target: 'app',
+    title: 'Salle de contrôle : personnel et caisse',
+    items: [
+      'Personnel : l’effectif de chaque service, les absences mois par mois et les échéances dépassées ou proches, sans aucun nom affiché.',
+      'Caisse : recettes, dépenses et solde d’après le Brouillard de caisse, la part d’Orange Money et les recettes par rubrique.',
+      'La Synthèse réunit maintenant les points à traiter des cinq domaines.',
     ],
     access: (user) => user?.role === 'superadmin',
   },

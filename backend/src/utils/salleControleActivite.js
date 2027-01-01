@@ -12,10 +12,11 @@ import sequelize from '../config/database.js';
 import { PRIORITES } from './dtPriorite.js';
 
 const q = (sql, replacements) => sequelize.query(sql, { replacements, type: sequelize.QueryTypes.SELECT });
-// j = dernier jour de la période, à Douala (UTC+1)
-const enJson = (periodes) => JSON.stringify(periodes.map((p, i) => ({
-  i, a: p.debut, t: p.fin, ja: new Date(p.debut.getTime() + 3600_000).toISOString().slice(0, 10), j: new Date(p.fin.getTime() + 3600_000 - 1).toISOString().slice(0, 10),
-})));
+/** Premier et dernier jour d'une période, à Douala (UTC+1). */
+export const joursPeriode = (p) => ({
+  ja: new Date(p.debut.getTime() + 3600_000).toISOString().slice(0, 10), j: new Date(p.fin.getTime() + 3600_000 - 1).toISOString().slice(0, 10),
+});
+const enJson = (periodes) => JSON.stringify(periodes.map((p, i) => ({ i, a: p.debut, t: p.fin, ...joursPeriode(p) })));
 const P = `p AS MATERIALIZED (
     SELECT (x->>'i')::int AS i, (x->>'a')::timestamptz AS a, (x->>'t')::timestamptz AS t, (x->>'ja')::date AS ja, (x->>'j')::date AS j
       FROM jsonb_array_elements(CAST(:periodes AS jsonb)) x
