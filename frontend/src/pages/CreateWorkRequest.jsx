@@ -9,6 +9,7 @@ import DemandeTravaux from './templates/DemandeTravaux';
 import { Loader, Send, ArrowRight, CheckCircle, Info, Users } from 'lucide-react';
 import { construireCircuitDT, etapesChoisies } from '../components/dt/circuitDT';
 import { creerDemandeTravaux, motifFinal } from '../components/dt/creerDemandeTravaux';
+import ChoixEquipements, { choixVide, choixFait, choixPourEnvoi, lignesEquipements, useEquipementsDT } from '../components/dt/ChoixEquipements';
 import VisibilityChoice, { useDocumentVisibility } from '../components/VisibilityChoice';
 import toast from 'react-hot-toast';
 
@@ -40,6 +41,9 @@ const CreateWorkRequest = () => {
     const [visibility, setVisibility, visibilityContext] = useDocumentVisibility('Demande de travaux');
     const [error, setError] = useState('');
     const [circuit, setCircuit] = useState(null);
+    const biomedical = formData.type === 'Biomedical';
+    const [equipement, setEquipement] = useState(choixVide());
+    const { liste: equipements, actif: gmao } = useEquipementsDT(biomedical);
 
     // Charger les services avec leurs membres au démarrage
     useEffect(() => {
@@ -116,6 +120,9 @@ const CreateWorkRequest = () => {
         if (step === 2 && !formData.type) {
             return setError(t("Veuillez choisir un type de problème."));
         }
+        if (step === 3 && biomedical && gmao && !choixFait(equipement)) {
+            return setError(t("Choisissez l'équipement en panne, ou « Pas dans la liste »."));
+        }
         if (step === 3 && !formData.motifId) {
             return setError(t("Veuillez choisir ou créer un motif."));
         }
@@ -166,7 +173,7 @@ const CreateWorkRequest = () => {
             const motif = await motifFinal({ ...formData, type: formData.type });
             await creerDemandeTravaux({
                 element: pdfContainerRef.current,
-                infos: { service: formData.service, type: formData.type, motif, demandeur: formData.demandeur, priorite: formData.priorite },
+                infos: { service: formData.service, type: formData.type, motif, demandeur: formData.demandeur, priorite: formData.priorite, equipement: biomedical ? choixPourEnvoi(equipement) : null },
                 etapes: etapesChoisies(dynamicValidators, selectedValidators),
                 visibility,
                 origine: 'page',
@@ -188,7 +195,8 @@ const CreateWorkRequest = () => {
         demandeur: formData.demandeur,
         description_travaux: formData.motifId === 'autre' ? formData.customMotif : formData.motifText,
         priorite: formData.priorite,
-        [formData.type?.toLowerCase()]: true
+        [formData.type?.toLowerCase()]: true,
+        equipements: biomedical ? lignesEquipements(equipement) : [],
     };
 
     return (
@@ -294,6 +302,13 @@ const CreateWorkRequest = () => {
                                 <Loader className="animate-spin mx-auto" />
                             ) : (
                                 <div className="space-y-4">
+                                    {biomedical && gmao && (
+                                        <div>
+                                            <p className="font-medium mb-2" style={{ color: 'var(--fg)' }}>{t('Quel équipement est en panne ?')}</p>
+                                            <ChoixEquipements key={formData.serviceId} liste={equipements} service={formData.service} value={equipement} onChange={(c) => { setEquipement(c); setError(''); }} />
+                                            <p className="font-medium mt-4" style={{ color: 'var(--fg)' }}>{t('Que se passe-t-il ?')}</p>
+                                        </div>
+                                    )}
                                     <select
                                         value={formData.motifId}
                                         onChange={handleMotifChange}

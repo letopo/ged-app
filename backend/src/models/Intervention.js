@@ -32,6 +32,8 @@ const Intervention = sequelize.define('Intervention', {
   pieces_remplacees: { type: DataTypes.TEXT, allowNull: true },
   duree_reelle: { type: DataTypes.FLOAT, allowNull: true },
   observations: { type: DataTypes.TEXT, allowNull: true },
+  // Demande de travaux d'où vient l'intervention (utils/dtEquipement.js)
+  document_id: { type: DataTypes.UUID, allowNull: true },
   signale_par: { type: DataTypes.STRING(255), allowNull: true },
   tenantId: {
     type: DataTypes.UUID,

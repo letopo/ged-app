@@ -2577,6 +2577,27 @@ const RELEASE_NOTES = [
     ],
     access: (user) => user?.role === 'superadmin',
   },
+  {
+    id: '2027-01-01-dt-equipement-en-panne',
+    date: '2027-01-01',
+    target: 'app',
+    title: 'Demande de travaux Biomédical : choisissez l’appareil en panne',
+    items: [
+      'En cochant « Biomédical », la liste des appareils de votre service s’affiche, avec la marque, le n° de série et la salle. Vous pouvez en choisir plusieurs.',
+      'L’appareil n’y est pas ? Cochez « Pas dans la liste » : la demande part quand même. C’est pareil depuis la Discussion (/dt).',
+    ],
+  },
+  {
+    id: '2027-01-01-gmao-emplacement-fiche-de-vie',
+    date: '2027-01-01',
+    target: '/gmao',
+    title: 'Fiche de vie : les demandes de travaux y entrent toutes seules',
+    items: [
+      'Le rapport d’intervention d’une demande Biomédical s’ajoute à la fiche de vie de l’appareil : panne, travaux, pièces et durée, avec un lien vers la demande.',
+      'Nouveau champ « Emplacement » (salle 2, lit 4…) : remplissez-le, les services s’en servent pour reconnaître leurs appareils.',
+      'Dans « Mes tâches », vous pouvez corriger l’appareil choisi par le demandeur.',
+    ],
+  },
 ];
 
 // Parc véhicules : les notes de la page concernent les équipes des ambulances

@@ -68,7 +68,17 @@ const DemandeTravaux = ({ formData, setFormData, pdfContainerRef }) => {
                 </h3>
                 <div>
                     <textarea name="description_travaux" value={formData.description_travaux || ''} onChange={handleChange} className="not-printable" style={{ width: '100%', border: '1px solid #9ca3af', padding: 16, minHeight: 200, fontSize: 13, outline: 'none', resize: 'vertical' }} />
-                    <div className="print-only" style={{ border: '1px solid #9ca3af', padding: 16, minHeight: 200, fontSize: 13, whiteSpace: 'pre-wrap' }}>{formData.description_travaux || t('Aucune description fournie')}</div>
+                    {/* Équipements (Biomédical) dans le même cadre : les signatures gardent leur place */}
+                    <div className="print-only" style={{ border: '1px solid #9ca3af', padding: 16, minHeight: 200, fontSize: 13, whiteSpace: 'pre-wrap' }}>
+                        {formData.description_travaux || t('Aucune description fournie')}
+                        {formData.equipements?.length > 0 && (
+                            <div style={{ marginTop: 12 }}>
+                                <strong>{formData.equipements.length > 1 ? t('Équipements :') : t('Équipement :')}</strong>
+                                {formData.equipements.slice(0, 5).map((l, i) => <div key={i} style={{ marginTop: 2 }}>{l}</div>)}
+                                {formData.equipements.length > 5 && <div style={{ marginTop: 2 }}>{t('et {{n}} autre(s), à voir dans la GED', { n: formData.equipements.length - 5 })}</div>}
+                            </div>
+                        )}
+                    </div>
                 </div>
             </div>
 

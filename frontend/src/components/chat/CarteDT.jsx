@@ -70,6 +70,7 @@ export default function CarteDT({ documentId }) {
       {data.accessible ? (
         <>
           {data.motif && <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{data.motif}</div>}
+          {data.equipements && <div style={{ color: 'var(--fg-muted)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>🩺 {data.equipements}</div>}
           {data.blocage && <div style={{ color: 'var(--danger)' }}>⏸ {data.blocage}</div>}
           {data.etat === 'termine' && data.resultat && (
             <div style={{ color: 'var(--success)' }}>

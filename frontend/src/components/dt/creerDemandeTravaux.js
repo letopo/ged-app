@@ -35,7 +35,8 @@ export async function motifFinal({ motifId, motifText, customMotif, type }) {
 /**
  * Envoie le PDF dans la GED et lance le circuit.
  * @param element   conteneur du formulaire DemandeTravaux déjà rendu avec les bonnes valeurs
- * @param infos     { service, type, motif, demandeur, priorite }
+ * @param infos     { service, type, motif, demandeur, priorite, equipement } — equipement : choixPourEnvoi()
+ *                   (ChoixEquipements.jsx), demandes Biomédical seulement
  * @param etapes    étapes retenues, dans l'ordre (etapesChoisies)
  * @param origine   'page' | 'discussion'
  * @returns id du document créé
@@ -54,6 +55,7 @@ export async function creerDemandeTravaux({ element, infos, etapes, visibility, 
     motif: infos.motif,
     demandeur: infos.demandeur,
     priorite: infos.priorite,
+    ...(infos.equipement || {}),
     cadresParEtape: cadresParEtape(etapes),
     origine,
   }));

@@ -20,6 +20,7 @@ import { isManuallySigned } from './manualSignatureController.js';
 import { getThumbnail, deleteThumbnails } from '../utils/thumbnails.js';
 import { permissionEarliestStart, isPermissionNoticeExempt } from '../utils/permissionRules.js';
 import { resolveStoredFile, resolveStoredFileOrNull } from '../utils/storedFiles.js';
+import { CATEGORIE_DT, metadataAvecEquipements } from '../utils/dtEquipement.js';
 import { autoSignCertificatAptitude, CERTIFICAT_CATEGORY } from '../utils/certificatAptitudeSign.js';
 
 export const uploadDocument = async (req, res) => {
@@ -72,6 +73,9 @@ export const uploadDocument = async (req, res) => {
       }
     }
     
+    // Demande de travaux Biomédical : équipements relus dans la GMAO, jamais crus sur parole
+    if (category === CATEGORIE_DT) parsedMetadata = await metadataAvecEquipements(req.tenantId, parsedMetadata);
+
     console.log('📥 Données reçues du frontend:');
     console.log('   Body:', req.body);
     console.log('   linkedDocumentId (unifié):', linkedDocId);
@@ -442,7 +446,7 @@ const SERVER_DOCUMENT_FIELDS = ['filePath', 'fileName', 'originalName', 'fileSiz
   'linkedDocumentId', 'extractedText', 'archived', 'visibility', 'serviceId', 'invoiceFolderId'];
 // Métadonnées posées par le serveur : conservées telles quelles
 const SERVER_METADATA_KEYS = ['manualSignature', 'verification_hash', 'autoSigned', 'has_signature', 'has_stamp', 'interim', 'mergedFrom', 'paye', 'signatureZones',
-  'sourceType', 'vehicleId', 'missionId', 'checkId', 'inventoryId'];
+  'sourceType', 'vehicleId', 'missionId', 'checkId', 'inventoryId', 'equipements', 'equipementHorsListe'];
 
 export const updateDocument = async (req, res) => {
   try {

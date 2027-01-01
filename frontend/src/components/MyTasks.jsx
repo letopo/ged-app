@@ -9,6 +9,7 @@ import { workflowAPI, listsAPI, documentsAPI, missionMealAPI } from '../services
 import RapportIntervention, { rapportVide, rapportPourEnvoi } from './dt/RapportIntervention';
 import FormulaireBlocage, { motifsBlocage } from './dt/FormulaireBlocage';
 import ConfirmationsDT from './dt/ConfirmationsDT';
+import { EquipementDeLaDemande } from './dt/ChoixEquipements';
 import { useAuth } from '../contexts/AuthContext';
 import DocumentViewer from './DocumentViewer';
 import WorkflowProgress from './WorkflowProgress';
@@ -68,6 +69,7 @@ const MyTasks = () => {
   const [reprise, setReprise] = useState(null);
   // Rapport d'intervention exigé pour valider l'étape du service technique (25/12/2026)
   const [rapportDT, setRapportDT] = useState(rapportVide());
+  const [equipementEnCours, setEquipementEnCours] = useState(false); // correction d'équipement non enregistrée
   const besoinRapport = (task) => task?.document?.category === 'Demande de travaux' && !!task?.poolServiceId && task?.status === 'pending';
   const [showFicheSuivi, setShowFicheSuivi] = useState(false);
   const [ficheSuiviData, setFicheSuiviData] = useState({
@@ -402,6 +404,15 @@ const MyTasks = () => {
     return lines.length ? lines : [{ refCompta: '', libelle: fallbackLabel, refGage: '', entrees: '', sorties: '' }];
   };
 
+  // Fiche de suivi : équipement choisi dans la GMAO, sinon le motif de la demande
+  const equipementPourFiche = (m) => {
+    const liste = m.equipements || [];
+    const joindre = (k) => [...new Set(liste.map((e) => e[k]).filter(Boolean))].join(', ');
+    return liste.length
+      ? { equipement: joindre('nom'), marque: joindre('marque'), ns: joindre('numeroSerie') }
+      : { equipement: m.equipementHorsListe?.nom || m.motif || '', marque: '', ns: '' };
+  };
+
   const openProcessingModal = async (task) => {
     setTaskToProcess(task);
     setRapportDT(rapportVide());
@@ -434,7 +445,7 @@ const MyTasks = () => {
       setFicheSuiviData(prev => ({ 
         ...prev, 
         service: metadata.service || '', 
-        equipement: metadata.motif || '' 
+        ...equipementPourFiche(metadata),
       }));
     }
     
@@ -509,6 +520,7 @@ const MyTasks = () => {
     try {
       let payload = { comment, remplacantName: taskToProcess.document.metadata?.interim?.name ? undefined : remplacantName };
       if (besoinRapport(taskToProcess) && action !== 'reject') {
+        if (equipementEnCours) { toast.error(t('Enregistrez d’abord l’équipement choisi.')); setActionLoading(null); return; }
         const r = rapportPourEnvoi(rapportDT, t);
         if (r.erreur) { toast.error(r.erreur); setActionLoading(null); return; }
         payload.intervention = r.intervention;
@@ -1337,8 +1349,19 @@ const MyTasks = () => {
                 </div>
               )}
 
+              {isWorkRequest(taskToProcess) && taskToProcess.document.metadata?.type === 'Biomedical' && taskToProcess.poolServiceId && (
+                <EquipementDeLaDemande key={taskToProcess.document.id} documentId={taskToProcess.document.id} metadata={taskToProcess.document.metadata}
+                  onEdition={setEquipementEnCours}
+                  onChange={(e) => {
+                    const metadata = { ...taskToProcess.document.metadata, equipements: undefined, equipementHorsListe: undefined, ...e };
+                    setTaskToProcess(prev => (prev ? { ...prev, document: { ...prev.document, metadata } } : prev));
+                    setTasks(prev => prev.map(x => (x.id === taskToProcess.id ? { ...x, document: { ...x.document, metadata } } : x)));
+                    setFicheSuiviData(prev => ({ ...prev, ...equipementPourFiche(metadata) }));
+                  }} />
+              )}
+
               {besoinRapport(taskToProcess) && !blocage && (
-                <RapportIntervention value={rapportDT} onChange={setRapportDT} />
+                <RapportIntervention equipementConnu={!!taskToProcess.document.metadata?.equipements?.length} value={rapportDT} onChange={setRapportDT} />
               )}
 
               <div style={{ marginBottom: 16 }}>

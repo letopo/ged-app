@@ -8,6 +8,7 @@
 //   il valide son étape (travail terminé) ou la rejette → « Terminé »
 // L'état est recalculé à partir du circuit à chaque événement
 // (synchroniserCarteDT) : une seule règle, appelée partout, jamais bloquante.
+import { texteEquipements } from './dtEquipement.js';
 import { signalerCartesDT } from './dtDiscussion.js';
 import { Op } from 'sequelize';
 import sequelize, { tenantNamespace } from '../config/database.js';
@@ -115,7 +116,8 @@ function descriptionCarte(document) {
     `Demandeur : ${m.demandeur || '—'}`,
     `Service : ${m.service || '—'}`,
     `Motif : ${m.motif || '—'}`,
-  ].join('\n');
+    texteEquipements(m) ? `Équipement : ${texteEquipements(m)}` : null,
+  ].filter(Boolean).join('\n');
 }
 
 /**
