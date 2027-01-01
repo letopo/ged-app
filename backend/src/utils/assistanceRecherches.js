@@ -9,6 +9,7 @@ import { Op, QueryTypes } from 'sequelize';
 import { sequelize, Document, Workflow, User, Service, ServiceMember, Poste, UserPoste } from '../models/index.js';
 import { readableWhere } from './documentVisibility.js';
 import { normaliser, dateFr } from './assistanceQuestions.js';
+import { etatCaisse } from './assistanceCaisse.js';
 
 const ACCENTS = ['àâäáãçéèêëíìîïñóòôöõúùûüýÿ’', "aaaaaceeeeiiiinooooouuuuyy'"];
 const MAX_LISTE = 8;
@@ -175,8 +176,12 @@ async function enAttente(a, user, voc, tenantId) {
 }
 
 // ── Retrouver ────────────────────────────────────────────────────────────────
-async function chercher(a, user, voc) {
+async function chercher(question, user, voc, tenantId) {
+  let a = question;
   const { c, dits } = await conditions(a, user, voc);
+  // « envoyé par la comptable » : l'auteur occupe ce poste
+  const poste = a.par && a.mots.length ? await titulaires(a.mots, tenantId) : null;
+  if (poste) { a = { ...a, mots: poste.reste }; c.push({ userId: { [Op.in]: poste.ids } }); dits.push(`émis par : ${poste.label}`); }
   if (a.mots.length) { c.push(...contient(a.mots)); dits.push(`contenant ${a.mots.map((m) => `« ${m} »`).join(' et ')}`); }
   if (a.etat && a.moi !== 'valideur') { c.push(filtreEtat(a.etat)); dits.push({ expire: 'délai de signature dépassé', valide: 'validés', rejete: 'rejetés', brouillon: 'brouillons', en_attente: 'en attente' }[a.etat]); }
   if (!c.length) return 'Donnez-moi un nom, un numéro, un type de document ou une période, et je cherche dans la GED.';
@@ -190,7 +195,7 @@ async function chercher(a, user, voc) {
 }
 
 export const CE_QUE_JE_SAIS = 'Je peux compter les documents de la GED, lister ceux qui attendent une signature et retrouver un document. Par exemple :\n'
-  + '• « Combien de documents ont été validés en novembre ? »\n• « Quels documents attendent une signature depuis plus de 7 jours ? »\n• « Trouve la pièce de caisse de … »';
+  + '• « Combien de documents ont été validés en novembre ? »\n• « Quels documents attendent une signature depuis plus de 7 jours ? »\n• « Trouve la pièce de caisse de … »\n• « Le brouillard de caisse d’hier a-t-il été fait ? »';
 
 /** Exécute une question analysée ; renvoie le texte de la réponse. */
 export async function repondreAvecGed(question, user, voc, tenantId) {
@@ -203,7 +208,8 @@ export async function repondreAvecGed(question, user, voc, tenantId) {
     const au = new Date(Date.now() - a.seuilJours * 86_400_000);
     a = { ...a, periode: { du: null, au, libelle: `il y a plus de ${pluriel(a.seuilJours, 'jour', 'jours')}` } };
   }
+  if (a.outil === 'caisse') return await etatCaisse(a, user, tenantId) || chercher({ ...a, outil: 'chercher', type: a.type || 'Brouillard de caisse', etat: null, mots: [] }, user, voc, tenantId);
   if (a.outil === 'en_attente') return enAttente(a, user, voc, tenantId);
-  if (a.outil === 'chercher') return chercher(a, user, voc);
+  if (a.outil === 'chercher') return chercher(a, user, voc, tenantId);
   return compter(a, user, voc);
 }
