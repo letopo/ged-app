@@ -34,7 +34,7 @@ export default function SalleControle() {
   const lire = useCallback(async () => {
     try {
       const { data: d } = await salleControleAPI.chiffres();
-      const texte = JSON.stringify([d.crees, d.bloques, d.gmao, d.achats, d.periodes.map((p) => p.cle), d.lateDays]);
+      const texte = JSON.stringify([d.crees, d.bloques, d.gmao, d.achats, d.rh, d.caisse, d.periodes.map((p) => p.cle), d.lateDays]);
       if (texte !== brut.current) { brut.current = texte; setData(preparer(d)); } // rien de neuf : rien à redessiner
       setLuA(new Date(d.calculeLe));
       setErreur(false);
@@ -119,6 +119,12 @@ export default function SalleControle() {
     return () => window.removeEventListener('keydown', echap);
   }, []);
 
+  // Sur téléphone, l'onglet et le filtre ouverts peuvent être hors de la barre
+  useEffect(() => {
+    document.querySelectorAll('.sdc-nav [aria-current="true"], .sdc-modes [aria-pressed="true"]')
+      .forEach((b) => b.scrollIntoView({ block: 'nearest', inline: 'center' }));
+  }, [scene, mode, !data]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const courant = ONGLETS.find((o) => o.cle === scene);
   const aVoir = data ? alertes(data, periode) : {};
   const hauteurs = useMemo(() => (data ? barres(data, scene) : []), [data, scene]);
@@ -127,7 +133,7 @@ export default function SalleControle() {
 
   return (
     <div className="sdc" style={{ '--h': courant.couleur }}>
-      {ONGLETS.filter((o) => o.ciel).map((o) => (
+      {ONGLETS.map((o) => (
         <div key={o.cle} className="sdc-ciel" style={{ opacity: o.cle === scene ? 1 : 0, background: `linear-gradient(${o.ciel[0]},${o.ciel[1]} 46%,#060c1a)` }} />
       ))}
       <canvas ref={canvas} className="sdc-gl" aria-label="Vue 3D. Les mêmes chiffres sont disponibles avec le bouton Tableau." />
@@ -142,8 +148,8 @@ export default function SalleControle() {
         <button type="button" className="sdc-retour" onClick={() => navigate('/dashboard')}><ArrowLeft size={16} /> Retour à la GED</button>
         <b>Salle de contrôle</b>
         {ONGLETS.map((o) => (
-          <button key={o.cle} type="button" disabled={!o.pret} aria-current={o.cle === scene} onClick={() => aller(o.cle)}>
-            {o.nom}<em>{o.pret ? aVoir[o.cle] || '' : 'bientôt'}</em>
+          <button key={o.cle} type="button" aria-current={o.cle === scene} onClick={() => aller(o.cle)}>
+            {o.nom}<em>{aVoir[o.cle] || ''}</em>
           </button>
         ))}
         <p>{luA && `Chiffres de ${luA.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}${erreur ? ', serveur injoignable depuis' : ', relus chaque minute'}.`}</p>
