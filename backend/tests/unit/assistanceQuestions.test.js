@@ -78,3 +78,18 @@ test('suite de question, et document partagé', () => {
   garde(c({ texte: '', document: 'x' }, 'Quel est le numéro de la facture ?'), { fort: false });
   garde(c({ texte: '', document: 'x' }, 'Combien de documents sont en attente ?'), { fort: true, outil: 'en_attente' });
 });
+
+test('« déjà fait ? » : état de la caisse, ou document et son état', () => {
+  const a = (q) => analyserQuestion(q, { ...ctx, types: [...ctx.types, 'Brouillard de caisse', 'Folio de caisse', 'Ordre de mission'] });
+  for (const q of ['et le brouillard de caisse a deja ete effectuer par la comtable?', 'Le brouillard de caisse d\'hier est-il signé ?', 'la caissière a envoyé le folio ?', 'Où en est le brouillard de caisse ?', 'le brouillard de caisse n\'est pas encore validé ?']) assert.equal(a(q).outil, 'caisse', q);
+  assert.equal(a('combien de brouillards de caisse validés en décembre ?').outil, 'compter');
+  assert.equal(a('trouve le brouillard de caisse du 30/12/2026').outil, 'chercher');
+  assert.equal(a('comment est fait le brouillard de caisse ?').outil, null);
+  assert.equal(a('comment est établi un ordre de mission ?').outil, null);
+  const om = a('L\'ordre de mission de Martin a déjà été envoyé ?');
+  assert.deepEqual([om.outil, om.type, om.etat, om.mots], ['chercher', 'Ordre de mission', null, ['martin']]);
+  const suite = comprendreConversation([{ texte: 'Combien de documents validés en octobre ?' }, { texte: 'Et le brouillard de caisse a déjà été fait ?' }, { texte: 'et hier ?' }].slice(0, 2), ctx);
+  assert.deepEqual([suite.outil, suite.periode], ['caisse', null]);
+  const hier = comprendreConversation([{ texte: 'Le brouillard de caisse a déjà été fait ?' }, { texte: 'et hier ?' }], ctx);
+  assert.deepEqual([hier.outil, hier.periodeCitee], ['caisse', true]);
+});

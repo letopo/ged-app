@@ -2532,6 +2532,17 @@ const RELEASE_NOTES = [
     access: (user) => hasModule(user, 'commandes'),
   },
   {
+    id: '2026-12-31-assistance-caisse',
+    date: '2026-12-31',
+    target: '/chat',
+    title: 'Assistance sait où en est la caisse',
+    items: [
+      'Demandez « Le brouillard de caisse d’hier a-t-il été fait ? » : elle répond jour par jour, avec le nom, l’heure d’envoi et la signature.',
+      'Elle comprend aussi « … a-t-il déjà été envoyé ? » pour les autres documents de la GED.',
+    ],
+    access: (user) => user?.role === 'superadmin',
+  },
+  {
     id: '2027-01-01-salle-de-controle',
     date: '2027-01-01',
     target: 'app',
