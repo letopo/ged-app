@@ -814,6 +814,11 @@ export const systemAPI = {
   saveThresholds:  (data) => api.put('/system/server-health/seuils', data),
 };
 
+// Salle de contrôle (super-admin) : chiffres du tableau de bord 3D
+export const salleControleAPI = {
+  documents: () => api.get('/salle-controle/documents'),
+};
+
 // Journal système (super-admin) : erreurs du serveur et événements de sécurité
 export const journalSystemeAPI = {
   resume:   () => api.get('/journal-systeme/resume'),

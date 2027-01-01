@@ -1,5 +1,6 @@
 // frontend/src/App.jsx - VERSION AVEC TOUS LES RÔLES
 
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, HashRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 // Electron charge via file:// → HashRouter requis. Navigateur → BrowserRouter.
 const Router = window.electronAPI?.isElectron ? HashRouter : BrowserRouter;
@@ -90,6 +91,9 @@ import SessionWarning from './components/SessionWarning';
 import useSessionTimeout from './hooks/useSessionTimeout';
 import { isRememberedSession } from './utils/authSession';
 import { SyncProvider } from './contexts/SyncContext';
+
+// Chargée à l'ouverture seulement : elle embarque un moteur 3D (three)
+const SalleControle = lazy(() => import('./pages/SalleControle'));
 
 // ✅ NOUVEAUX DASHBOARDS
 import PortailDashboard from './pages/PortailDashboard';
@@ -381,6 +385,9 @@ function App() {
         <Route path="/signer/:token" element={<SignerPage />} />
         {/* Tablette du guichet connectée, qui reçoit les demandes de signature */}
         <Route path="/borne-signature" element={<ProtectedRoute><ModuleRoute module="signature_patient"><SignatureKiosk /></ModuleRoute></ProtectedRoute>} />
+
+        {/* ── Salle de contrôle (plein écran, hors AppShell) ── */}
+        <Route path="/salle-de-controle" element={<SuperAdminRoute><Suspense fallback={<RouteLoader />}><SalleControle /></Suspense></SuperAdminRoute>} />
 
         {/* ── Form Designer (plein écran, hors AppShell) ───── */}
         <Route path="/forms/:id/designer" element={

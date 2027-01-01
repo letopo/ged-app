@@ -11,7 +11,7 @@ import {
   ShoppingCart, Wrench, Stethoscope, Pill, Shield, Archive, Scissors,
   Search, Sun, Moon, GitBranch, Menu, MoreHorizontal,
   Activity, X, ChevronRight, ClipboardList, Briefcase, Calculator,
-  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen, Glasses, ScrollText, PackageCheck, UserCog, IdCard, CalendarDays, CalendarClock,
+  MessageSquare, FileSpreadsheet, Link2, Undo2, Sparkles, Ambulance, HardDrive, Server, Smartphone, BookOpen, Glasses, ScrollText, PackageCheck, UserCog, IdCard, CalendarDays, CalendarClock, Radar,
 } from 'lucide-react';
 import { workflowAPI, tenantBrandingAPI, usersAPI, authAPI } from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -300,6 +300,7 @@ const Sidebar = ({ user, onLogout, pendingCount, chatUnread }) => {
     && !(path === '/rh' && /^\/rh\/(personnel|absences|echeances)/.test(location.pathname));
 
   const superAdminItems = [
+    { path: '/salle-de-controle', icon: Radar, label: t('Salle de contrôle'), superAdminOnly: true },
     { path: '/super-admin', icon: Shield, label: t('Clients SaaS'), superAdminOnly: true },
     { path: '/etat-serveur', icon: HardDrive, label: t('État du serveur'), superAdminOnly: true },
     { path: '/journal-systeme', icon: ScrollText, label: t('Journal système'), superAdminOnly: true },
