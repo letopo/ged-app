@@ -1,5 +1,6 @@
 // frontend/src/pages/GMAOPage.jsx
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { gmaoAPI, listsAPI } from '../services/api';
 import { useConfirm } from '../components/ConfirmModal';
@@ -48,7 +49,7 @@ const STATUT_CONFIG = {
 };
 
 const EMPTY_EQ = {
-  nom: '', reference: '', numero_serie: '', service: '', type_equipement: '',
+  nom: '', reference: '', numero_serie: '', service: '', emplacement: '', type_equipement: '',
   marque: '', modele: '', date_mise_en_service: '', statut: 'actif', notes: '',
   matricule: '', origine: '', fournisseur: '', date_mise_au_rebus: ''
 };
@@ -214,6 +215,18 @@ function EquipementModal({ open, onClose, initial, onSave, services = [] }) {
                 )}
                 {services.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium mb-1" style={{ color: 'var(--fg-muted)' }} htmlFor="eq-emplacement">{t('Emplacement')}</label>
+              <input
+                id="eq-emplacement"
+                maxLength={150}
+                className="w-full rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-blue-500" style={{ border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--fg)' }}
+                value={form.emplacement || ''}
+                onChange={e => set('emplacement', e.target.value)}
+                placeholder={t('Ex: Salle 2, lit 4')}
+              />
             </div>
 
             <div>
@@ -1250,6 +1263,8 @@ function EquipementsTab({ equipements, stats, loading, onRefresh, services = [],
       return (eq.nom || '').toLowerCase().includes(q) ||
              (eq.reference || '').toLowerCase().includes(q) ||
              (eq.marque || '').toLowerCase().includes(q) ||
+             (eq.emplacement || '').toLowerCase().includes(q) ||
+             (eq.numero_serie || '').toLowerCase().includes(q) ||
              (eq.modele || '').toLowerCase().includes(q);
     }
     return true;
@@ -1402,6 +1417,7 @@ function EquipementsTab({ equipements, stats, loading, onRefresh, services = [],
                         {eq.service ? (
                           <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold" style={{ background: sc.bg, color: sc.text }}>{eq.service}</span>
                         ) : <span style={{ color: 'var(--fg-subtle)' }}>—</span>}
+                        {eq.emplacement && <p className="text-xs mt-1" style={{ color: 'var(--fg-muted)' }}>{eq.emplacement}</p>}
                       </td>
                       <td className="px-4 py-3" style={{ color: 'var(--fg-muted)' }}>{eq.type_equipement || <span style={{ color: 'var(--fg-subtle)' }}>—</span>}</td>
                       <td className="px-4 py-3" style={{ color: 'var(--fg-muted)' }}>
@@ -1979,6 +1995,7 @@ const RapportModal = ({ rapport, loading, onClose }) => {
                 {rapport.equipement.marque && <div><span style={{ color: '#9ca3af' }}>{t('Marque')}:</span> <span className="font-medium">{rapport.equipement.marque}</span></div>}
                 {rapport.equipement.modele && <div><span style={{ color: '#9ca3af' }}>{t('Modèle')}:</span> <span className="font-medium">{rapport.equipement.modele}</span></div>}
                 {rapport.equipement.numero_serie && <div><span style={{ color: '#9ca3af' }}>{t('N° Série')}:</span> <span className="font-medium">{rapport.equipement.numero_serie}</span></div>}
+                {rapport.equipement.emplacement && <div><span style={{ color: '#9ca3af' }}>{t('Emplacement')}:</span> <span className="font-medium">{rapport.equipement.emplacement}</span></div>}
                 {rapport.equipement.date_mise_en_service && <div><span style={{ color: '#9ca3af' }}>{t('Mise en service')}:</span> <span className="font-medium">{new Date(rapport.equipement.date_mise_en_service).toLocaleDateString(BCP47_LOCALES[i18n.language] || 'fr-FR')}</span></div>}
               </div>
             </div>
@@ -2022,6 +2039,7 @@ const RapportModal = ({ rapport, loading, onClose }) => {
                     <td className="p-2" style={{ border: '1px solid #e5e7eb' }}>{i.duree_reelle ? `${i.duree_reelle}h` : '—'}</td>
                     <td className="p-2 max-w-[200px]" style={{ border: '1px solid #e5e7eb' }}>
                       <div className="truncate">{i.actions_effectuees || i.observations || i.description || '—'}</div>
+                      {i.document_id && <Link to={`/documents/${i.document_id}`} style={{ color: '#1e40af', textDecoration: 'underline' }}>{t('Demande de travaux')}</Link>}
                     </td>
                   </tr>
                 ))}
@@ -2045,7 +2063,7 @@ function PanoramaPanel({ equipements = [], onRefresh }) {
   const [loadingR, setLoadingR] = useState(false);
 
   const filtered = equipements.filter(eq =>
-    !search || [eq.nom, eq.reference, eq.matricule, eq.service].some(v =>
+    !search || [eq.nom, eq.reference, eq.matricule, eq.service, eq.emplacement, eq.numero_serie].some(v =>
       (v || '').toLowerCase().includes(search.toLowerCase())
     )
   );
@@ -2173,6 +2191,7 @@ function PanoramaPanel({ equipements = [], onRefresh }) {
                   [t('Marque'), eq.marque], [t('Modèle'), eq.modele],
                   [t('Type'), eq.type_equipement], [t('Référence'), eq.reference],
                   [t('N° Série'), eq.numero_serie], [t('Fournisseur'), eq.fournisseur],
+                  [t('Emplacement'), eq.emplacement],
                 ].map(([label, val]) => val ? (
                   <div key={label}>
                     <span className="text-xs block" style={{ color: 'var(--fg-subtle)' }}>{label}</span>
@@ -2254,7 +2273,8 @@ function PanoramaPanel({ equipements = [], onRefresh }) {
                         <span className="text-xs px-2 py-0.5 rounded flex-shrink-0" style={iv.type === 'corrective' ? { background: 'rgba(234,88,12,0.1)', color: '#c2410c' } : { background: 'var(--accent-teal-soft)', color: 'var(--accent-teal)' }}>
                           {t(iv.type)}
                         </span>
-                        <span className="truncate" style={{ color: 'var(--fg-muted)' }}>{iv.description || '—'}</span>
+                        <span className="truncate flex-1" style={{ color: 'var(--fg-muted)' }}>{iv.description || '—'}</span>
+                        {iv.document_id && <Link to={`/documents/${iv.document_id}`} className="text-xs font-semibold flex-shrink-0" style={{ color: 'var(--brand)' }}>{t('Voir la demande')}</Link>}
                       </div>
                     );
                   })}
@@ -2285,7 +2305,7 @@ function LocalisationPanel({ equipements = [] }) {
 
   const filtered = equipements.filter(eq => {
     if (filterStatut && eq.statut !== filterStatut) return false;
-    if (search && ![eq.nom, eq.service, eq.matricule, eq.reference].some(v =>
+    if (search && ![eq.nom, eq.service, eq.matricule, eq.reference, eq.emplacement, eq.numero_serie].some(v =>
       (v || '').toLowerCase().includes(search.toLowerCase())
     )) return false;
     return true;
@@ -2375,6 +2395,9 @@ function LocalisationPanel({ equipements = [] }) {
                       <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: STATUT_DOT_COLOR[eq.statut] || 'var(--fg-subtle)' }} />
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-medium truncate" style={{ color: 'var(--fg)' }}>{eq.nom}</div>
+                        {eq.emplacement && (
+                          <div className="text-xs truncate" style={{ color: 'var(--fg-muted)' }}>{eq.emplacement}</div>
+                        )}
                         {eq.matricule && (
                           <div className="text-xs font-mono" style={{ color: 'var(--fg-subtle)' }}>{eq.matricule}</div>
                         )}
@@ -2527,6 +2550,9 @@ function HistoriquePanel({ equipements = [] }) {
                             <p className="mt-1 text-xs" style={{ color: 'var(--fg-subtle)' }}>
                               Pièces : {iv.pieces_remplacees}
                             </p>
+                          )}
+                          {iv.document_id && (
+                            <Link to={`/documents/${iv.document_id}`} className="mt-1 inline-block text-xs font-semibold" style={{ color: 'var(--brand)' }}>{t('Voir la demande de travaux')}</Link>
                           )}
                           {(iv.technicien?.firstName || iv.signale_par) && (
                             <p className="mt-1 text-xs" style={{ color: 'var(--fg-subtle)' }}>

@@ -10,6 +10,7 @@ import {
   bulkValidateTask,
   reassignTask,
   prendreTache, reprendreApresBlocage, getConfirmationsDT, confirmerTravauxDT, nouveauRapportDT,
+  getEquipementsDT, corrigerEquipementsDT,
   getWorkflowComments,
   addWorkflowComment,
   relancerValidation,
@@ -35,6 +36,9 @@ router.post('/:taskId/reprise', protect, reprendreApresBlocage);
 router.get('/dt/confirmations', protect, getConfirmationsDT);
 router.post('/dt/:documentId/confirmation', protect, confirmerTravauxDT);
 router.post('/dt/:documentId/rapport', protect, nouveauRapportDT);
+// Demandes Biomédical : équipement en panne (GMAO)
+router.get('/dt/equipements', protect, getEquipementsDT);
+router.put('/dt/:documentId/equipements', protect, corrigerEquipementsDT);
 router.get('/document/:documentId', protect, getDocumentWorkflow);
 router.get('/document/:documentId/ordre-mission-preview', protect, getOrdreMissionPreview);
 router.get('/document/:documentId/piece-de-caisse-preview', protect, getPieceDeCaisseChainPreview);

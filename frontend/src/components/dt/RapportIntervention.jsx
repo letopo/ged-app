@@ -38,7 +38,8 @@ export const dureeLisible = (min) => {
 const champ = { width: '100%', padding: '8px 10px', border: '1px solid var(--border)', borderRadius: 'var(--radius-2)', background: 'var(--surface)', color: 'var(--fg)', fontSize: 13, boxSizing: 'border-box', outline: 'none' };
 const etiquette = { fontSize: 12, fontWeight: 600, color: 'var(--fg-muted)', display: 'block', marginBottom: 4 };
 
-export default function RapportIntervention({ value, onChange, titre }) {
+// equipementConnu : choisi dans la GMAO, son nom et son n° de série sont repris par le serveur
+export default function RapportIntervention({ value, onChange, titre, equipementConnu = false }) {
   const { t } = useTranslation();
   const set = (k) => (e) => onChange({ ...value, [k]: e.target.value });
   return (
@@ -73,16 +74,17 @@ export default function RapportIntervention({ value, onChange, titre }) {
             <span style={{ fontSize: 12, color: 'var(--fg-muted)' }}>min</span>
           </div>
         </div>
-        <div>
+        {!equipementConnu && <div>
           <label style={etiquette}>{t('Équipement')}</label>
           <input style={champ} maxLength={200} value={value.equipement} onChange={set('equipement')} placeholder={t('Facultatif')} />
-        </div>
-        <div>
+        </div>}
+        {!equipementConnu && <div>
           <label style={etiquette}>{t('N° de série')}</label>
           <input style={champ} maxLength={100} value={value.numeroSerie} onChange={set('numeroSerie')} placeholder={t('Facultatif')} />
-        </div>
+        </div>}
       </div>
       <p style={{ fontSize: 11, color: 'var(--fg-muted)', margin: 0 }}>
+        {equipementConnu && <>{t('L’intervention sera ajoutée à la fiche de vie de l’équipement.')} </>}
         {t('Le service demandeur devra ensuite confirmer que tout fonctionne.')}
       </p>
     </div>

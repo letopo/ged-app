@@ -36,6 +36,7 @@ import {
   lireRapport, rapportExige, metadataAvecRapport, apresRapport, enregistrerConfirmation, nouveauRapport,
   peutConfirmer, membreDuServiceDeLaDT, listesConfirmation,
 } from '../utils/dtIntervention.js';
+import { listeEquipements, corrigerEquipements, texteEquipements } from '../utils/dtEquipement.js';
 import { suivreSignaturesPlanning } from '../utils/planningSigne.js';
 import { isPoolMember, notifyStep, takeablePoolTasks, poolMembers, motifIndisponible } from '../utils/workflowPool.js';
 import { Service } from '../models/index.js';
@@ -1730,6 +1731,41 @@ export const confirmerTravauxDT = async (req, res) => {
   } catch (error) {
     if (error.status) return res.status(error.status).json({ success: false, message: error.message });
     console.error('❌ Confirmation DT :', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur.' });
+  }
+};
+
+// Équipements à choisir dans une demande Biomédical (identité seulement) : ouvert
+// à tout compte connecté, la GMAO elle-même reste réservée à ses utilisateurs.
+export const getEquipementsDT = async (req, res) => {
+  try {
+    res.json({ success: true, ...(await listeEquipements(req.tenantId)) });
+  } catch (error) {
+    console.error('❌ Équipements DT :', error);
+    res.status(500).json({ success: false, message: 'Erreur serveur.' });
+  }
+};
+
+// Le service qui traite la demande corrige l'équipement choisi par le demandeur.
+export const corrigerEquipementsDT = async (req, res) => {
+  try {
+    const document = await chargerDT(req);
+    if (!(await membreDuServiceDeLaDT(document.id, req.user.id))) {
+      return res.status(403).json({ success: false, message: 'Réservé au service qui traite la demande.' });
+    }
+    const avant = texteEquipements(document.metadata);
+    const metadata = await corrigerEquipements(document, req.body);
+    const apres = texteEquipements(metadata);
+    if (apres !== avant) {
+      postDocumentEvent(document.id, `🩺 ${personName(req.user)} a précisé l’équipement : ${apres || 'pas dans la liste'}`);
+    }
+    res.json({
+      success: true, message: 'Équipement enregistré.',
+      equipements: metadata.equipements || null, equipementHorsListe: metadata.equipementHorsListe || null,
+    });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ success: false, message: error.message });
+    console.error('❌ Équipement DT :', error);
     res.status(500).json({ success: false, message: 'Erreur serveur.' });
   }
 };

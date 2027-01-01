@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 import { CheckCircle, XCircle, Wrench, Loader } from 'lucide-react';
 import { workflowAPI } from '../../services/api';
 import RapportIntervention, { rapportVide, rapportPourEnvoi, libelleResultat, dureeLisible } from './RapportIntervention';
+import { EquipementDeLaDemande } from './ChoixEquipements';
 
 const carte = { border: '1px solid var(--border)', borderRadius: 'var(--radius-3)', padding: 12, background: 'var(--surface)', display: 'grid', gap: 6 };
 const bouton = (fond, couleur = '#fff') => ({ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 'var(--radius-2)', border: fond === 'transparent' ? '1px solid var(--border)' : 'none', background: fond, color: couleur, fontSize: 12, fontWeight: 600, cursor: 'pointer' });
@@ -50,6 +51,7 @@ export default function ConfirmationsDT({ onChange }) {
   };
 
   const envoyerRapport = async () => {
+    if (rapport.equipementEnCours) { toast.error(t('Enregistrez d’abord l’équipement choisi.')); return; }
     const r = rapportPourEnvoi(rapport.valeur, t);
     if (r.erreur) { toast.error(r.erreur); return; }
     setEnvoi(rapport.documentId);
@@ -128,7 +130,12 @@ export default function ConfirmationsDT({ onChange }) {
                 <Rapport r={d.intervention} t={t} />
                 {rapport?.documentId === d.documentId ? (
                   <>
-                    <RapportIntervention value={rapport.valeur} onChange={(valeur) => setRapport({ ...rapport, valeur })} titre={t('Nouveau rapport d’intervention')} />
+                    {d.type === 'Biomedical' && (
+                      <EquipementDeLaDemande documentId={d.documentId} metadata={d}
+                        onEdition={(enCours) => setRapport((r) => (r ? { ...r, equipementEnCours: enCours } : r))}
+                        onChange={(e) => setListes((l) => ({ ...l, aReprendre: l.aReprendre.map((x) => (x.documentId === d.documentId ? { ...x, ...{ equipements: null, equipementHorsListe: null }, ...e } : x)) }))} />
+                    )}
+                    <RapportIntervention equipementConnu={!!d.equipements?.length} value={rapport.valeur} onChange={(valeur) => setRapport({ ...rapport, valeur })} titre={t('Nouveau rapport d’intervention')} />
                     <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                       <button style={bouton('transparent', 'var(--fg)')} onClick={() => setRapport(null)}>{t('Annuler')}</button>
                       <button style={bouton('var(--brand)')} disabled={envoi === d.documentId} onClick={envoyerRapport}>

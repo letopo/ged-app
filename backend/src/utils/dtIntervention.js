@@ -17,6 +17,7 @@ import sequelize from '../config/database.js';
 import { Document, Workflow, User, TrelloCard, TrelloComment } from '../models/index.js';
 import { postDocumentEvent } from './documentChatEvents.js';
 import { majCarteDT } from './dtSuiviTechnique.js';
+import { enregistrerInterventions } from './dtEquipement.js';
 import { currentCycleSteps } from './workflowEngine.js';
 import { sendPushNotification } from '../services/pushNotificationService.js';
 import { sendNotificationEmail } from './mailer.js';
@@ -90,7 +91,12 @@ export const rapportExige = (document, task, effectiveStatus, validationType) =>
 /** Métadonnées à écrire avec la validation : rapport + confirmation attendue. */
 export function metadataAvecRapport(metadata, rapport, technicien) {
   const now = new Date().toISOString();
-  const intervention = { ...rapport, par: technicien.id, parNom: nom(technicien), le: now };
+  // Équipement choisi dans la GMAO : le rapport reprend son nom et son n° de série
+  const choisis = metadata?.equipements || [];
+  const identite = choisis.length
+    ? { equipement: txt(choisis.map((e) => e.nom).join(', '), 200), numeroSerie: txt(choisis.map((e) => e.numeroSerie).filter(Boolean).join(', '), 100) }
+    : {};
+  const intervention = { ...rapport, ...identite, par: technicien.id, parNom: nom(technicien), le: now };
   return {
     ...(metadata || {}),
     intervention,
@@ -132,6 +138,8 @@ async function commenterCarte(documentId, userId, texte) {
 
 /** Après la validation avec rapport : discussion, carte, demande de confirmation. */
 export async function apresRapport(documentId, technicien, { nouveau = false } = {}) {
+  // Fiche de vie de l'équipement dans la GMAO (ne bloque jamais la suite)
+  await enregistrerInterventions(documentId).catch((e) => console.error('[DT] fiche de vie de l’équipement :', e.message));
   try {
     const document = await Document.findByPk(documentId);
     const r = document?.metadata?.intervention;
@@ -235,6 +243,7 @@ export async function listesConfirmation(user, tenantId) {
   const forme = (d) => ({
     documentId: d.id, title: d.title, createdAt: d.createdAt,
     service: d.metadata?.service || null, demandeur: d.metadata?.demandeur || null, motif: d.metadata?.motif || null,
+    type: d.metadata?.type || null, equipements: d.metadata?.equipements || null, equipementHorsListe: d.metadata?.equipementHorsListe || null,
     intervention: d.metadata?.intervention || null, confirmation: d.metadata?.confirmation || null,
   });
   return { aConfirmer: aConfirmer.map(forme), aReprendre: aReprendre.map(forme) };

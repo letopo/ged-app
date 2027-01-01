@@ -8,6 +8,8 @@ const Equipement = sequelize.define('Equipement', {
   reference: { type: DataTypes.STRING, allowNull: true },
   numero_serie: { type: DataTypes.STRING, allowNull: true },
   service: { type: DataTypes.STRING, allowNull: true },
+  // Où se trouve l'appareil dans le service (salle 2, lit 4…)
+  emplacement: { type: DataTypes.STRING(150), allowNull: true },
   type_equipement: { type: DataTypes.STRING, allowNull: true },
   marque: { type: DataTypes.STRING, allowNull: true },
   modele: { type: DataTypes.STRING, allowNull: true },

@@ -8,6 +8,7 @@
 //    conversations qui la montrent reçoivent « chat:carte_updated » (carteDocument.js).
 //  - Qui ne peut pas lire la demande voit seulement son type, sa priorité et
 //    son état (pas le titre, le service, le motif ni les noms).
+import { texteEquipements } from './dtEquipement.js';
 import { Document, Workflow, User, Service } from '../models/index.js';
 import { hasDocumentReadAccess } from './documentVisibility.js';
 import { voitUneCarte, signalerCartes, publierCarteDansFilDocument } from './carteDocument.js';
@@ -81,6 +82,7 @@ export async function suiviDT(documentId, user) {
     titre: doc.title,
     service: meta.service || null,
     motif: meta.motif || null,
+    equipements: texteEquipements(meta),
     demandeur: meta.demandeur || null,
     etapes: etapes.map((s) => ({
       step: s.step,

@@ -15,6 +15,7 @@ import { useDocumentVisibility } from '../VisibilityChoice';
 import DemandeTravaux from '../../pages/templates/DemandeTravaux';
 import { construireCircuitDT, etapesChoisies, TYPES_DT, PRIORITES_DT } from '../dt/circuitDT';
 import { creerDemandeTravaux, motifFinal } from '../dt/creerDemandeTravaux';
+import ChoixEquipements, { choixVide, choixFait, choixPourEnvoi, lignesEquipements, useEquipementsDT } from '../dt/ChoixEquipements';
 
 const champ = { width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--fg)', fontSize: 14, boxSizing: 'border-box' };
 const titre = { fontSize: 12.5, fontWeight: 600, color: 'var(--fg-muted)', marginBottom: 4 };
@@ -35,6 +36,9 @@ export default function DtDepuisDiscussion({ conversationId, description = '', o
   const [avecChef, setAvecChef] = useState(false);
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState('');
+  const biomedical = type === 'Biomedical';
+  const [equipement, setEquipement] = useState(choixVide());
+  const { liste: equipements, actif: gmao } = useEquipementsDT(biomedical);
 
   useEffect(() => {
     Promise.all([listsAPI.getServicesWithMembers(), workflowAPI.getValidators()])
@@ -68,8 +72,10 @@ export default function DtDepuisDiscussion({ conversationId, description = '', o
     date_demande: new Date().toLocaleDateString('fr-FR'),
     service: service?.name || '', demandeur, description_travaux, priorite,
     ...(type ? { [type.toLowerCase()]: true } : {}),
+    equipements: biomedical ? lignesEquipements(equipement) : [],
   };
-  const pret = service && type && (motifId === 'autre' ? customMotif.trim().length >= 3 : !!motifId) && etapes.length > 0;
+  const pret = service && type && (motifId === 'autre' ? customMotif.trim().length >= 3 : !!motifId) && etapes.length > 0
+    && (!biomedical || !gmao || choixFait(equipement));
 
   const envoyer = async () => {
     if (!pret || envoi) return;
@@ -79,7 +85,7 @@ export default function DtDepuisDiscussion({ conversationId, description = '', o
       const motif = await motifFinal({ motifId, motifText, customMotif, type });
       const documentId = await creerDemandeTravaux({
         element: pdfRef.current,
-        infos: { service: service.name, type, motif, demandeur, priorite },
+        infos: { service: service.name, type, motif, demandeur, priorite, equipement: biomedical ? choixPourEnvoi(equipement) : null },
         etapes, visibility, origine: 'discussion',
       });
       // Carte de suivi dans la conversation (et dans le fil du document, côté serveur)
@@ -134,6 +140,13 @@ export default function DtDepuisDiscussion({ conversationId, description = '', o
                 ))}
               </div>
             </div>
+
+            {biomedical && gmao && (
+              <div>
+                <div style={titre}>{t('Quel équipement est en panne ?')}</div>
+                <ChoixEquipements key={serviceId} liste={equipements} service={service?.name} value={equipement} onChange={setEquipement} />
+              </div>
+            )}
 
             {type && (
               <label>
