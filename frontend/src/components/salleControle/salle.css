@@ -34,6 +34,7 @@
 .sdc-modes button { min-height: 40px; padding: 0 14px; border-radius: 8px; white-space: nowrap; color: var(--sdc-mut); font-size: 14px; font-weight: 500; }
 .sdc-modes button[aria-pressed=true] { background: var(--h); color: #08122a; font-weight: 600; }
 .sdc-temps { display: flex; align-items: center; gap: 12px; background: var(--sdc-pan); border: 1px solid var(--sdc-line); border-radius: 12px; padding: 8px 12px; width: min(660px, 100%); }
+.sdc-actuel { justify-content: center; width: auto; max-width: 100%; color: var(--sdc-mut); font-size: 14px; text-align: center; }
 .sdc .sdc-lire { width: 44px; height: 44px; border-radius: 9px; background: var(--h); color: #08122a; flex: none; display: grid; place-items: center; }
 .sdc-barres { flex: 1; min-width: 0; height: 44px; display: flex; align-items: flex-end; gap: 2px; cursor: pointer; touch-action: none; }
 .sdc-barres i { flex: 1; min-width: 0; min-height: 2px; background: #8392b2; border-radius: 2px 2px 0 0; }
